@@ -270,7 +270,7 @@ class LlmBuilder:
         if self.free and self._client is None:
             b = self._brain()
             if not b.enabled() or b.provider == "claude":
-                return False, "free builder needs brain_provider = ollama or free_api"
+                return False, "free builder needs brain_provider = ollama, colibri or free_api"
         else:
             if self.co.policy.autonomy.get("zero_spend_mode", True):
                 return False, "zero_spend_mode is on (the Claude builder is paid; use llm_builder_provider = 'free')"

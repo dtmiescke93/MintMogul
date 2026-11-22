@@ -21,6 +21,27 @@ docker compose up -d
 docker compose exec ollama ollama pull qwen2.5:7b-instruct
 ```
 
+## 1b. Local frontier models on ordinary hardware: `brain_provider = "colibri"`
+[colibri](https://github.com/JustVugg/colibri) (Apache-2.0) is a C inference engine for big mixture-of-experts models:
+hot experts on the GPU, warm ones in RAM, cold ones streamed from NVMe. It serves an OpenAI-compatible API, which
+MintMogul calls at `COLIBRI_URL/v1/chat/completions`. Costs $0 per call; runs on your own machine.
+
+```bash
+git clone https://github.com/JustVugg/colibri && cd colibri
+./start-here.sh --model qwen36-35b       # 23 GB download, 10-20 GB RAM, CPU works (GPU faster)
+# MintMogul: policy.toml social.brain_provider = "colibri"; .env COLIBRI_URL=http://127.0.0.1:8000
+```
+
+| colibri model | Download / RAM | Note |
+|---|---|---|
+| `qwen36-35b` (default) | 23 GB / 10-20 GB | chat + tools, about 6-30 tokens/s |
+| `qwen3-coder-30b` | 19 GB / 8-18 GB | best for the free LLM builder (code) |
+| `deepseek-v4-flash`, `glm-5.2` | 167-429 GB / 16-32 GB | frontier quality, slow (about 1 token/s) without big GPUs |
+
+Plain `http://` is accepted only for `127.0.0.1`, `localhost` or a compose host named `colibri`; anything else must be
+https. Set `COLI_API_KEY` only if you started colibri with one. Its Qwen-Image picture model is **non-commercial**,
+so MintMogul does not use it for NFTs or anything it sells.
+
 ## 2. Free API tiers (no hardware): `brain_provider = "free_api"`
 These use the OpenAI-compatible chat endpoint. Set `FREE_LLM_BASE_URL`, `FREE_LLM_API_KEY` and `FREE_LLM_MODEL` as host secrets.
 
