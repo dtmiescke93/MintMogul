@@ -33,7 +33,7 @@ def security_scan(root: Path) -> list[str]:
     plaintext HTTP endpoints."""
     issues = []
     for p in sorted(root.rglob("*")):
-        if not p.is_file() or "__pycache__" in p.parts or p.suffix in (".zip", ".png"):
+        if not p.is_file() or "__pycache__" in p.parts or p.suffix in (".zip", ".png", ".glb"):
             continue
         try:
             text = p.read_text(errors="replace")

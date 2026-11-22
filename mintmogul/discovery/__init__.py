@@ -63,7 +63,10 @@ def store_signals(db: DB, signals: list[Signal]) -> dict:
             if level in ("explicit_buy", "request"):
                 s.signal_type = "request"
         dup = None
-        row = db.one("SELECT id FROM signals WHERE fingerprint=? AND duplicate_of IS NULL LIMIT 1", (fp,))
+        # Same text from the SAME author (or anonymous) is a duplicate; the same need voiced by DIFFERENT agents is
+        # independent demand and must be counted, not collapsed.
+        row = db.one("SELECT id FROM signals WHERE fingerprint=? AND duplicate_of IS NULL AND (author=? OR author='' "
+                     "OR ?='') LIMIT 1", (fp, s.author or "", s.author or ""))
         if row:
             dup = row["id"]
         elif s.author and s.signal_type == "request":

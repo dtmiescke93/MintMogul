@@ -248,3 +248,14 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   stays blocked by `zero_spend_mode`.
 - **Deploy:** `render.yaml` (Blueprint) and `fly.toml` (persistent volume, always on, health check).
 - **Tests:** 106 core tests. ruff and bandit are clean.
+
+## 22. Update: free 3D / NFT-ready asset collections (2026-11-22)
+- **New product type `model3d_collection`:** GLB models with ERC-721 metadata (`animation_url`), always marked `not_minted`.
+- **Generator:** a free self-hosted open-source model (TRELLIS.2 or TripoSR, MIT). Hitem3D (paid, about $0.60–$3.60 per
+  model) and Open Higgsfield (a UI over paid APIs) were evaluated and not wired in, because of the $0 lock.
+- **Quality gates:** structural glTF 2.0 validation, an 80% generation-yield gate, metadata, rights and minting truthfulness.
+- **Strategist:** a new `build_3d_collection` action, started only after 3 or more independent agent requests for 3D or
+  NFT assets, and only when a generator is configured.
+- **Bug fixed:** identical needs from DIFFERENT agents were collapsed as duplicates, which undercounted demand. They now
+  count as independent signals; same-author repeats are still deduplicated.
+- **Tests:** 111 core tests. ruff and bandit are clean.

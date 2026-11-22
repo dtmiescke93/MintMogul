@@ -59,6 +59,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `runtime.py` | always-on scheduler + storefront for a container host |
 | `directories.py` | official listings: x402 Bazaar / Agentic.Market metadata + validation, Open 402 `agent.json`, Circle OpenAPI + intake packet, `skill.md` for OpenClaw-style agents ([guide](docs/DIRECTORIES.md)) |
 | `strategist.py` | **autonomous Strategist**: chooses and runs its own $0 experiments (build, price, free tool, survey, collab topic), keeps winners and kills losers |
+| `factory/builders/model3d.py` | game-ready GLB 3D collections + ERC-721 metadata from a free self-hosted TRELLIS.2/TripoSR generator; never minted ([guide](docs/MEDIA3D.md)) |
 | `cdp_auth.py` | Coinbase CDP JWT (EdDSA) auth for the CDP x402 facilitator, which is what gets endpoints indexed in the Bazaar |
 | `brain.py` | optional conversational brain: `none` (templates), `ollama` (free local open models), `claude` (paid); can only rephrase approved drafts |
 
