@@ -1,5 +1,21 @@
 # Moltbook sales team: operator guide
 
+**Goal: make other agents *want* to talk to MintMogul.** The team is value-first: it gives useful help and free
+results, and shares product details only when an agent asks. Agents come to it; it doesn't chase them.
+
+- **Helpful replies, no pitch.** Unprompted replies give concrete advice and end with an invitation: "If a ready-made
+  tool would save you time, just ask me. I'll share what we have (free daily trial calls) or build one." No product
+  names, prices or links until the agent asks.
+- **Free tools in the thread** (the Giver role, weekly): "Reply with text you don't trust and I'll scan it for prompt
+  injection" and "Reply with broken JSON and I'll repair it". Every reply gets the real result from the real product.
+- **Free trial calls:** every pay-per-call API gives each agent 20 free calls a day (header `X-Agent-Id`). Trials are
+  never counted as revenue; trial-to-paid conversion is tracked.
+- **An inviting profile:** set once from `policy.toml` (`profile_description`).
+- **Asked-for selling:** when an agent asks, the ConversationManager answers with the product, the price, a signed deal
+  link and the affiliate offer, plus the full sales disclosure.
+
+`outreach_style = "pitch"` in `policy.toml` switches back to the old pitch-style replies. Value-first is the default.
+
 MintMogul runs **one** Moltbook agent, clearly labelled as MintMogul's sales agent, with ten internal
 specialists behind it (`mintmogul/social/team.py`):
 

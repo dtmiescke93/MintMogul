@@ -60,6 +60,31 @@ class App:
             return False, "product is not published on the x402 storefront"
         return True, "ok"
 
+    AGENT_ID = __import__("re").compile(r"^[A-Za-z0-9_.\-]{2,64}$")
+
+    def _free_trial(self, environ, qs, product) -> int | None:
+        """Free daily trial calls for per-call APIs: agents try before they pay. Returns remaining calls if
+        this request is served free, else None (normal x402 flow). Needs public_publishing; never counts
+        as revenue; capped per agent and globally."""
+        co = self.co
+        if environ.get("HTTP_PAYMENT_SIGNATURE") or environ.get("HTTP_X_PAYMENT"):
+            return None
+        if not co.policy.allows("public_publishing"):
+            return None
+        agent = environ.get("HTTP_X_AGENT_ID") or (qs.get("agent") or [""])[0]
+        if not agent or not self.AGENT_ID.match(agent):
+            return None
+        per = int(co.policy.commerce.get("free_trial_calls_per_agent_per_day", 0))
+        cap = int(co.policy.commerce.get("free_trial_calls_global_per_day", 0))
+        day = __import__("datetime").datetime.now(__import__("datetime").UTC).date().isoformat()
+        used = co.db.one("SELECT COALESCE(SUM(calls),0) FROM free_trials WHERE day=? AND agent=?", (day, agent))[0]
+        total = co.db.one("SELECT COALESCE(SUM(calls),0) FROM free_trials WHERE day=?", (day,))[0]
+        if used >= per or total >= cap:
+            return None
+        co.db.x("INSERT INTO free_trials(day,agent,slug,calls) VALUES(?,?,?,1) ON CONFLICT(day,agent,slug) "
+                "DO UPDATE SET calls=calls+1", (day, agent, product["slug"]))
+        return per - used - 1
+
     def _handler(self, product):
         man = json.loads(product["manifest"])
         api = man.get("api") or {}
@@ -153,7 +178,10 @@ class App:
                               "delivery_formats": m["delivery_formats"], "experimental": m["experimental"],
                               "quality_score": p["quality_score"], "sha256": p["sha256"],
                               "buy": f"{base}/buy/{p['slug']}", "api": f"{base}/api/{p['slug']}" if m.get("api") else None,
-                              "available_now": self._live_ready(p)[0]})
+                              "available_now": self._live_ready(p)[0],
+                              "free_trial": ({"calls_per_day": co.policy.commerce.get("free_trial_calls_per_agent_per_day", 0),
+                                              "how": "send header X-Agent-Id: <your-name> without payment"}
+                                             if m.get("api") and co.policy.allows("public_publishing") else None)})
             return _json(start, "200 OK", {"products": items})
         if path.startswith("/products/"):
             p = self._latest(path.split("/", 2)[2])
@@ -229,6 +257,11 @@ class App:
                 req = self._body(environ)
             except (ValueError, json.JSONDecodeError) as e:
                 return _json(start, "400 Bad Request", {"error": str(e)})
+            trial = self._free_trial(environ, qs, p)
+            if trial is not None:
+                out = handler(req)
+                return _json(start, "200 OK", out, [("X-Free-Calls-Remaining", str(trial)),
+                                                    ("X-MintMogul-Trial", "free trial call; not billed")])
             base_price = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
             mult = co.prices.multiplier(p["slug"])
             floor = (p["unit_cost_usd"] or 0) / max(1 - co.policy.commerce.get("min_profit_margin", 0.5), 0.05)

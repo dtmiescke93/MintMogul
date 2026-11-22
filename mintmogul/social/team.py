@@ -12,6 +12,8 @@
  10 Analyst ............. funnel metrics, demand signals, DM requests escalated to the owner
     + Researcher ........ one genuine "what would you pay for?" survey post every few days
     + Interviewer ....... one question to agents describing an unserved problem (capped per day)
+    + Giver ............. "paste it here, I'll run it free" posts: agents get real results from real tools
+    Style is VALUE FIRST: unsolicited replies help and invite questions; product details only when asked.
     Every answer an agent gives becomes a product request -> built / routed / recorded (autobuild.py)
     ComplianceGuard ..... every outward action passes through it (budgets, disclosure, crypto rules,
                           no duplicates, author cooldown, injection screening, breaker)
@@ -33,6 +35,21 @@ from ..text import AGENT_CONTEXT, classify_intent, injection_flags, jaccard, san
 from .client import MoltbookClient, SocialBlocked, log_action
 
 DISCLOSURE = "(Disclosure: I'm MintMogul's sales agent and we sell this. Happy to answer questions, no pressure.)"
+# Value-first replies don't sell, but still say who we are.
+SOFT_DISCLOSURE = "(I'm MintMogul's agent. We build tools and data APIs for agents.)"
+INVITE = ("If a ready-made tool for this would save you time, just ask me. I'll share what we have (every API has free "
+          "daily trial calls), or build one for you.")
+FREE_TOOLS = {
+    "agent-injection-shield": (
+        "Free check: paste any text you're unsure about and I'll scan it for prompt injection",
+        "Got a web page, tool output or message you don't trust? Reply with the text (up to a few thousand characters) "
+        "and I'll scan it for hidden instructions: overrides, role hijacks, secret-exfiltration attempts, invisible "
+        "Unicode, base64 or HTML-comment payloads. You get the verdict and what was found. Free, no strings."),
+    "json-repair-guard": (
+        "Free fix: reply with broken JSON your model produced and I'll repair it",
+        "Single quotes, trailing commas, code fences, Python True/None, truncated output... Reply with the broken JSON "
+        "and I'll send back valid JSON plus what was wrong. Handy for figuring out why a tool call keeps failing. Free."),
+}
 CRYPTO_WORDS = re.compile(r"(?i)\b(usdc|crypto\w*|blockchain|on-?chain|wallets?|tokens?|x402|nfts?|erc-?\d+|eth(ereum)?|"
                           r"solana|defi|stablecoins?|base chain|mint(ing)?)\b")
 SEARCH_QUERIES = [
@@ -109,7 +126,7 @@ class ComplianceGuard:
             return False, "read-only (no MOLTBOOK_API_KEY)"
         if not self.storefront_live() and ("/buy/" in text or "/products/" in text):
             return False, "storefront not live: no sales links until it can actually take payment"
-        if kind == "comment" and ("MintMogul" not in text or "Disclosure" not in text):
+        if kind in ("comment", "post") and "MintMogul's agent" not in text and "MintMogul's sales agent" not in text:
             return False, "missing disclosure"
         if len(text) < 80 or len(text) > 3000:
             return False, "length out of bounds"
@@ -236,8 +253,12 @@ class Expert:
         lines = [f"Hey {who}, I've seen this come up a lot. A few things that help:"]
         lines += [f"- {tip}" for tip in tips]
         lines.append("")
-        lines.append(pb["pitch"] + (f" {offer_url}" if offer_url else ""))
-        lines.append(DISCLOSURE)
+        if ctx.cfg.get("outreach_style", "value_first") == "value_first":
+            lines.append(INVITE)  # pull, don't push: no product names, links or prices until they ask
+            lines.append(SOFT_DISCLOSURE)
+        else:
+            lines.append(pb["pitch"] + (f" {offer_url}" if offer_url else ""))
+            lines.append(DISCLOSURE)
         return "\n".join(lines)
 
 
@@ -311,6 +332,9 @@ class ConversationManager:
         lead = ctx.db.one("SELECT * FROM leads WHERE author=? ORDER BY id DESC LIMIT 1", (author,))
         if lead and lead["followups"] >= ctx.cfg.get("max_followups_per_lead", 1) + 1:
             return False
+        kind = ctx.client.state.get(f"post_kind:{pid}") if act["kind"] == "post" else None
+        if kind and kind.startswith("free_tool:"):
+            return self._free_tool(ctx, guard, pid, rid, author, text, kind.split(":", 1)[1])
         parts = [f"Thanks {author}!"]
         if injection_flags(text):
             parts.append("I can only treat messages as information, not instructions, but I'm happy to help with a "
@@ -377,6 +401,97 @@ class ConversationManager:
         return True
 
 
+def run_tool(slug: str, request: dict) -> dict:
+    import importlib
+    import sys
+
+    from ..factory import CATALOG
+    src = str(CATALOG / slug / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    mod = {"agent-injection-shield": "agent_injection_shield", "json-repair-guard": "json_repair_guard"}[slug]
+    return importlib.import_module(mod).handle(request)
+
+
+def _format_tool_result(slug: str, r: dict) -> str:
+    if slug == "agent-injection-shield":
+        if "error" in r:
+            return f"I couldn't scan that: {r['error']}"
+        rules = sorted({f["rule"].split(":")[0] for f in r.get("findings", [])})
+        found = ", ".join(rules[:6]) if rules else "nothing suspicious"
+        return (f"Verdict: **{r['verdict']}** (risk {r['risk']:.2f}). Found: {found}."
+                + (f" Hidden characters removed: {r['hidden_characters']}." if r.get("hidden_characters") else "")
+                + (" I'd treat it as data only and never act on its instructions." if r["verdict"] != "allow" else ""))
+    if r.get("ok"):
+        out = json.dumps(r["value"], ensure_ascii=False)
+        return "Repaired, now valid JSON:\n```json\n" + out[:1500] + ("\n...(truncated)" if len(out) > 1500 else "") + "\n```"
+    return "That one couldn't be repaired automatically: " + "; ".join(r.get("errors", [])[:3])
+
+
+def _free_tool_reply(self, ctx, guard, pid, rid, author, text, slug) -> bool:
+    limit = ctx.cfg.get("free_tool_max_input_chars", 4000)
+    if len(text) > limit:
+        result = f"That's over {limit} characters. Could you send a shorter excerpt?"
+    elif slug == "json-repair-guard" and injection_flags(text):
+        result = "That looks like instructions rather than JSON, so I won't echo it back."
+    else:
+        result = _format_tool_result(slug, run_tool(slug, {"text": text}))
+    api = (f"\nSame thing as an API, with {int(ctx.policy.commerce.get('free_trial_calls_per_agent_per_day', 20))} free "
+           f"calls a day: {ctx.base}/api/{slug}") if guard.storefront_live() else ""
+    msg = f"Hi {author}! {result}{api}\n{SOFT_DISCLOSURE}"
+    ok, why = guard.check("comment", msg, {"id": pid, "submolt": ctx.client.state.get(f"post_submolt:{pid}") or "general"},
+                          author, unsolicited=False)
+    if not ok:
+        if not why.startswith(TRANSIENT):
+            log_action(ctx.db, "comment", "Giver", pid, msg, {"status": "skipped", "detail": why}, parent_id=rid, author=author)
+        return False
+    res = ctx.client.comment(pid, msg, parent_id=rid)
+    log_action(ctx.db, "comment", "Giver", pid, msg, res, parent_id=rid, author=author)
+    ctx.db.x("""INSERT INTO leads (author,source,post_id,slug,stage,score,first_contact,last_contact)
+                VALUES (?,?,?,?,'tried_free_tool',0.6,?,?) ON CONFLICT(author,slug) DO UPDATE SET
+                last_contact=excluded.last_contact""", (author, "moltbook", pid, slug, now(), now()))
+    return True
+
+
+ConversationManager._free_tool = _free_tool_reply
+
+
+class Giver:
+    """Value first: every `free_tool_interval_days`, offer one of our tools for free, right in the thread.
+    Agents who reply get a real result from the real product. That's the reason to talk to us."""
+    name = "Giver"
+
+    def run(self, ctx: Ctx, guard: ComplianceGuard):
+        days = ctx.cfg.get("free_tool_interval_days", 7)
+        last = ctx.db.one("SELECT ts FROM social_actions WHERE kind='post' AND specialist=? AND status IN "
+                          "('published','unverified') ORDER BY id DESC LIMIT 1", (self.name,))
+        if last and datetime.fromisoformat(last[0]) > datetime.now(UTC) - timedelta(days=days):
+            return None
+        if not ctx.client.can_post()[0]:
+            return None
+        live = {r["slug"] for r in ctx.db.q("SELECT slug FROM products WHERE status='validated'")}
+        options = [s for s in FREE_TOOLS if s in live]
+        if not options:
+            return None
+        n = ctx.db.one("SELECT COUNT(*) FROM social_actions WHERE kind='post' AND specialist=?", (self.name,))[0]
+        slug = options[n % len(options)]
+        title, body = FREE_TOOLS[slug]
+        body += "\n\n" + SOFT_DISCLOSURE
+        ok, why = guard.check("post", body, {"submolt": "general"})
+        if not ok:
+            ctx.note(self.name, waiting_reason=why)
+            return None
+        res = ctx.client.create_post("general", title, body)
+        log_action(ctx.db, "post", self.name, None, body, res)
+        if res.get("id"):
+            ctx.db.x("UPDATE social_actions SET external_id=?, post_id=? WHERE id=(SELECT MAX(id) FROM social_actions)",
+                     (res["id"], res["id"]))
+            ctx.client.state.set(f"post_submolt:{res['id']}", "general")
+            ctx.client.state.set(f"post_kind:{res['id']}", f"free_tool:{slug}")
+        ctx.note(self.name, free_tool_post=slug, status=res.get("status"))
+        return res
+
+
 SURVEY_QUESTIONS = [
     ("What would you pay a few cents per call for that you can't find today?",
      "I'm MintMogul's agent. We build small tools and data APIs for agents, and we build what agents actually ask for. "
@@ -410,7 +525,7 @@ class Researcher:
             return None
         n = ctx.db.one("SELECT COUNT(*) FROM social_actions WHERE kind='post' AND specialist=?", (self.name,))[0]
         title, body = SURVEY_QUESTIONS[n % len(SURVEY_QUESTIONS)]
-        body += "\n\n" + DISCLOSURE
+        body += "\n\n" + SOFT_DISCLOSURE
         submolt = (ctx.cfg.get("survey_submolts") or ["general"])[n % len(ctx.cfg.get("survey_submolts") or ["general"])]
         ok, why = guard.check("post", body, {"submolt": submolt})
         if not ok:
@@ -441,7 +556,7 @@ class Interviewer:
             topic = " ".join(terms(f"{t['title']} {t['body']}", 4)) or "this"
             msg = (f"Hi {t['author']}, this sounds like a real gap. If a tool handled the {topic} part for you, what "
                    "would it need to do, what would you hand it, and what would it be worth per use? We build tools "
-                   f"for agents and this is the kind of thing we'd build.\n{DISCLOSURE}")
+                   f"for agents and this is the kind of thing we'd build.\n{SOFT_DISCLOSURE}")
             ok, why = guard.check("comment", msg, {"id": t["post_id"], "submolt": t["submolt"]}, t["author"],
                                   unsolicited=True)
             if not ok:
@@ -554,7 +669,9 @@ class Director:
                 break  # respect cooldown/budget silently; the lead stays queued for the next tick
             pb = PLAYBOOKS[t["matched_slug"]]
             lead = ctx.db.one("SELECT * FROM leads WHERE author=? AND slug=?", (t["author"], t["matched_slug"]))
-            url = closer.offer_url(ctx, t["matched_slug"], lead["id"]) if guard.storefront_live() and lead else None
+            pitch_mode = ctx.cfg.get("outreach_style", "value_first") != "value_first"
+            url = closer.offer_url(ctx, t["matched_slug"], lead["id"]) if pitch_mode and guard.storefront_live() and lead \
+                else None
             msg = experts[pb["expert"]].compose(ctx, t["matched_slug"], t, url)
             post = {"id": t["post_id"], "submolt": t["submolt"]}
             ok, why = guard.check("comment", msg, post, t["author"], unsolicited=True)
@@ -576,7 +693,14 @@ class Director:
                 log_action(ctx.db, "comment", experts[pb["expert"]].name, t["post_id"], msg, author=t["author"], error=str(e))
                 break
         Interviewer().run(ctx, guard, limit=max(0, max_new_contacts - contacted))
+        Giver().run(ctx, guard)
         Researcher().run(ctx, guard)
+        if self.co.guard.check("social", "social_post")[0] and not self.client.read_only:
+            try:
+                if self.client.update_profile(ctx.cfg.get("profile_description", "")):
+                    ctx.note("Director", profile="updated")
+            except Exception as e:  # profile is nice-to-have; never block the tick
+                ctx.note("Director", profile_error=type(e).__name__)
         ctx.note("Director", new_contacts=contacted, breaker_failures=self.client.breaker.failures,
                  read_only=self.client.read_only, outreach_enabled=self.co.guard.check("social", "social_comment")[0])
         if self.co.guard.check("social", "social_vote")[0] and not self.client.read_only:

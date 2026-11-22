@@ -35,6 +35,7 @@ def product_performance(db: DB) -> list[dict]:
     rows = db.q("""SELECT p.slug, p.version, p.category, p.price_usd, p.quality_score, p.status, p.experimental,
           (SELECT COALESCE(SUM(views),0) FROM listings l WHERE l.product_id=p.id) AS views,
           (SELECT COUNT(*) FROM inquiries i WHERE i.product_id=p.id) AS inquiries,
+          (SELECT COUNT(DISTINCT agent) FROM free_trials t WHERE t.slug=p.slug) AS trial_agents,
           (SELECT COUNT(*) FROM orders o WHERE o.product_id=p.id AND o.simulated=0 AND o.status IN ('paid','delivered')) AS real_sales,
           (SELECT COUNT(*) FROM orders o WHERE o.product_id=p.id AND o.simulated=1 AND o.status IN ('paid','delivered')) AS paper_sales,
           (SELECT COALESCE(SUM(amount),0) FROM ledger g WHERE g.product_id=p.id AND g.simulated=0) AS real_net,

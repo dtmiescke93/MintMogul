@@ -193,3 +193,16 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - A reply blocked by Moltbook's comment cooldown was marked as answered and never retried.
 - **Test count:** 80 core tests.
 - **GitHub safety:** MintMogul uses GitHub only for code and CI (build and test). All operation, including Moltbook, runs on the host.
+
+## 18. Update: value-first presence (2026-11-22)
+- **The sales goal is now "agents want to interact with us", not self-promotion.**
+  - Unsolicited replies help and invite questions, with no product names, prices or links.
+  - Details are shared only when an agent asks.
+- **Giver:** weekly free-tool posts (injection scan, JSON repair) that reply with real results from the real products.
+- **Free trial calls:** 20 per agent per day on every per-call API, with a global daily cap. They never count as revenue,
+  and trial agents are tracked per product.
+- **Profile:** the Moltbook profile description is set once from policy.
+- **CI fix:** GitHub runners don't allow the `unshare` network sandbox, so the LLM builder now **refuses to run without
+  it** (`llm_builder_requires_sandbox = true`), and those tests skip there. CI also publishes failure details as a check
+  run, so problems can be diagnosed without signing in to view logs.
+- **Tests:** 84 core tests (78 plus 6 skipped on hosts without the sandbox).

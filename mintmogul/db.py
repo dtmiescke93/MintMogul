@@ -142,6 +142,12 @@ MIGRATIONS: list[str] = [
         slug TEXT, note TEXT, created_at TEXT, updated_at TEXT
     );
     """,
+    # 7: free trial calls (not revenue; tracked to measure trial -> paid conversion)
+    """
+    CREATE TABLE free_trials (
+        day TEXT, agent TEXT, slug TEXT, calls INTEGER DEFAULT 0, PRIMARY KEY(day, agent, slug)
+    );
+    """,
 ]
 
 
