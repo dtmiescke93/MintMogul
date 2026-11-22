@@ -300,7 +300,13 @@ class Strategist:
                "trend_radar": __import__("mintmogul.trend_sources", fromlist=["trend_radar"]).trend_radar(self.db)[:10],
                "past_experiments": [dict(r) for r in self.db.q(
                    "SELECT action, params, status, baseline, result FROM experiments ORDER BY id DESC LIMIT 10")]}
-        proposals = sorted(self.propose_from_data() + self.propose_from_brain(ctx), key=lambda p: -p.get("score", 0))
+        from .ventures import Ventures
+        ven = Ventures(self.co)
+        proposals = self.propose_from_data() + self.propose_from_brain(ctx)
+        for p in proposals:  # ventures that earn get their experiments run first (the reward loop)
+            words = terms(" ".join(str(v) for v in p.get("params", {}).values()) + " " + p.get("hypothesis", ""), 20)
+            p["score"] = p.get("score", 0) * ven.weight_for(words)
+        proposals.sort(key=lambda p: -p.get("score", 0))
         started, rejected = [], []
         for p in proposals:
             if started_today + len(started) >= cap:

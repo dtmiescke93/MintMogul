@@ -388,6 +388,10 @@ class ConversationManager:
                                        discount=max(0.0, 1 - price / item["price_usd"])) if lead else None
                 parts.append(f"{item['name']} is ${price:.2f}" + (f": {url}" if url else "")
                              + (f". Limits: {item['limitations'][0]}" if item["limitations"] else ""))
+                from ..ventures import pitch_line
+                proof = pitch_line(ctx.co, item["slug"])  # verified numbers only, with an on-chain proof link
+                if proof:
+                    parts.append(proof)
         if REFERRAL_CUES.search(text):
             parts.append(referral.pitch(ctx))
         if PARTNER_CUES.search(text) and not injection_flags(text):

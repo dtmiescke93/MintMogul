@@ -335,7 +335,10 @@ class App:
             base_price = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
             mult = co.prices.multiplier(p["slug"])
             floor = (p["unit_cost_usd"] or 0) / max(1 - co.policy.commerce.get("min_profit_margin", 0.5), 0.05)
-            price = round(max(base_price * mult, floor, 0.001), 6)
+            from .ventures import surge
+            sm, why = surge(co, p["slug"])
+            price = round(min(max(base_price * mult * sm, floor, 0.001), 0.25), 6)
+            surge_hdr = [("X-Price-Reason", why)] if why else []
             r = self._x402_flow(environ, start, dict(p), price, f"{base}{path}", "api call", ref,
                                 on_quote=lambda: co.prices.record_quote(p["slug"], mult))
             if not isinstance(r, tuple):
@@ -347,7 +350,7 @@ class App:
             co.db.x("""INSERT OR IGNORE INTO deliveries (order_id,product_id,version,status,attempts,delivered_at,simulated)
                        VALUES (?,?,?,'delivered',1,datetime('now'),0)""", (order["id"], p["id"], p["version"]))
             co.db.x("UPDATE orders SET status='delivered' WHERE id=?", (order["id"],))
-            return _json(start, "200 OK", out, hdrs)
+            return _json(start, "200 OK", out, hdrs + surge_hdr)
         if path.startswith("/packs/"):
             from .revenue import PACKS, pack_price
             p = self._latest(path.split("/", 2)[2])
@@ -447,6 +450,15 @@ class App:
             except (ValueError, IndexError, json.JSONDecodeError):
                 return _json(start, "400 Bad Request", {"error": "bad request"})
             return _json(start, "200 OK", Broker(co).settle(sid, str(b.get("tx_hash", "")), co.evm))
+        if path.startswith("/proof/"):
+            from .ventures import evidence
+            slug = path.split("/", 2)[2]
+            if not self._latest(slug):
+                return _json(start, "404 Not Found", {"error": "unknown product"})
+            return _json(start, "200 OK", evidence(co, slug))
+        if path == "/ventures.json":
+            from .ventures import Ventures
+            return _json(start, "200 OK", {"ventures": Ventures(co).board()})
         if path == "/status.json":
             from .revenue import Stats
             from .liveness import check
