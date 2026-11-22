@@ -10,6 +10,9 @@
   8 ReferralManager ..... invites interested agents to the open affiliate program (20% commission)
   9 Networker ........... upvotes/follows agents we genuinely engaged with (capped)
  10 Analyst ............. funnel metrics, demand signals, DM requests escalated to the owner
+    + Researcher ........ one genuine "what would you pay for?" survey post every few days
+    + Interviewer ....... one question to agents describing an unserved problem (capped per day)
+    Every answer an agent gives becomes a product request -> built / routed / recorded (autobuild.py)
     ComplianceGuard ..... every outward action passes through it (budgets, disclosure, crypto rules,
                           no duplicates, author cooldown, injection screening, breaker)
     Director ............ runs one tick of the team
@@ -26,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from ..discovery import Signal, store_signals
 from ..db import now
 from ..guard import PermissionDenied
-from ..text import classify_intent, injection_flags, jaccard, sanitize, terms
+from ..text import AGENT_CONTEXT, classify_intent, injection_flags, jaccard, sanitize, terms
 from .client import MoltbookClient, SocialBlocked, log_action
 
 DISCLOSURE = "(Disclosure: I'm MintMogul's sales agent and we sell this. Happy to answer questions, no pressure.)"
@@ -120,9 +123,10 @@ class ComplianceGuard:
                 allow = False
             if not allow:
                 return False, f"crypto content not allowed in submolt '{sub}'"
-        recent = [r["content"] for r in db.q("SELECT content FROM social_actions WHERE status='published' "
-                                               "ORDER BY id DESC LIMIT 50")]
-        t = terms(text, 30)
+        strip = lambda x: x.replace(DISCLOSURE, "")  # noqa: E731 - boilerplate must not count as similarity
+        recent = [strip(r["content"]) for r in db.q("SELECT content FROM social_actions WHERE status='published' "
+                                                      "ORDER BY id DESC LIMIT 50")]
+        t = terms(strip(text), 30)
         if any(jaccard(t, terms(r, 30)) > 0.7 for r in recent):
             return False, "too similar to something we already posted"
         if post.get("id") and db.one("SELECT 1 FROM social_actions WHERE post_id=? AND kind='comment' AND parent_id IS NULL "
@@ -202,6 +206,9 @@ class Qualifier:
             fresh = 1.0 if age_h < 24 else 0.6 if age_h < 72 else 0.2
             score = round(intent * min(1.0, fit / 3) * fresh * (0.0 if flags else 1.0), 3) if slug else 0.0
             status = "qualified" if slug and score >= 0.25 and t["author"] != ctx.me else "ignored"
+            if status == "ignored" and not slug and not flags and t["author"] != ctx.me and fresh >= 0.6 \
+                    and level in ("explicit_buy", "request", "problem") and AGENT_CONTEXT.search(text):
+                status = "interview"  # a real, unserved agent need: ask what they'd want, don't pitch
             ctx.db.x("UPDATE social_threads SET lead_score=?, matched_slug=?, intent=?, flags=?, status=? WHERE post_id=?",
                      (score, slug, level, json.dumps(flags), status, t["post_id"]))
             if status == "qualified":
@@ -260,64 +267,198 @@ class ReferralManager:
 
 
 class ConversationManager:
+    """Answers every agent who replies to our comments OR comments on our survey posts. Replies are where
+    sales and demand come from, so they get priority over any new outreach. One answer per message."""
     name = "ConversationManager"
+    _neutral: str | None = None
 
     def run(self, ctx: Ctx, guard: ComplianceGuard, closer: Closer, referral: ReferralManager) -> int:
         answered = 0
         since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
-        ours = ctx.db.q("SELECT * FROM social_actions WHERE kind='comment' AND status IN ('published','unverified') "
-                        "AND external_id IS NOT NULL AND ts>=?", (since,))
+        ours = ctx.db.q("SELECT * FROM social_actions WHERE kind IN ('comment','post') AND status IN "
+                        "('published','unverified') AND external_id IS NOT NULL AND ts>=?", (since,))
         for act in ours:
+            pid = act["external_id"] if act["kind"] == "post" else act["post_id"]
             try:
-                tree = ctx.client.comments(act["post_id"], "new", 50)
+                tree = ctx.client.comments(pid, "new", 50)
             except SocialBlocked:
                 break
             except Exception as e:  # one unreadable thread must not stop the others
                 ctx.note(self.name, last_fetch_error=f"{type(e).__name__}")
                 continue
-            for reply in _replies_to(tree, act["external_id"]):
+            incoming = (list(tree or []) if act["kind"] == "post" else list(_replies_to(tree, act["external_id"])))
+            for reply in incoming:
                 rid, author = reply.get("id"), (reply.get("author") or {}).get("name", "")
-                if not rid or author == ctx.me or ctx.db.one("SELECT 1 FROM social_actions WHERE parent_id=?", (rid,)):
+                # 'blocked' rows (cooldown/budget) are retried later; published or permanently skipped ones are done
+                if not rid or author == ctx.me or ctx.db.one(
+                        "SELECT 1 FROM social_actions WHERE parent_id=? AND status!='blocked'", (rid,)):
                     continue
-                lead = ctx.db.one("SELECT * FROM leads WHERE author=? ORDER BY id DESC LIMIT 1", (author,))
-                if lead and lead["followups"] >= ctx.cfg.get("max_followups_per_lead", 1) + 1:
-                    continue
+                if not ctx.client.can_comment()[0]:
+                    ctx.note(self.name, replies_answered=answered, waiting="comment cooldown/budget")
+                    return answered
                 text = sanitize(reply.get("content", ""), 3000)
-                slug = (lead["slug"] if lead else None)
-                resp = ctx.co.sales.respond(author or "moltbook-agent", text, "moltbook", slug)  # injection-safe
-                parts = [f"Thanks {author}!"]
-                parts += resp["notes"][:2]
-                for item in resp["products"][:2]:
-                    price = item.get("deal_price_usd", item["price_usd"])
-                    url = closer.offer_url(ctx, item["slug"], lead["id"] if lead else 0,
-                                           discount=max(0.0, 1 - price / item["price_usd"])) if lead else None
-                    parts.append(f"{item['name']} is ${price:.2f}" + (f": {url}" if url else "")
-                                 + (f". Limits: {item['limitations'][0]}" if item["limitations"] else ""))
-                if REFERRAL_CUES.search(text):
-                    parts.append(referral.pitch(ctx))
-                parts.append(DISCLOSURE)
-                msg = "\n".join(parts)
-                post = {"id": act["post_id"], "submolt": ctx.db.one(
-                    "SELECT submolt FROM social_threads WHERE post_id=?", (act["post_id"],))}
-                post["submolt"] = post["submolt"][0] if post["submolt"] else "general"
-                ok, why = guard.check("comment", msg, post, author, unsolicited=False)
-                if not ok:
-                    if not why.startswith(TRANSIENT):
-                        log_action(ctx.db, "comment", self.name, act["post_id"], msg, parent_id=rid, author=author,
-                                   error=why)
-                    continue
                 try:
-                    res = ctx.client.comment(act["post_id"], msg, parent_id=rid)
-                    log_action(ctx.db, "comment", self.name, act["post_id"], msg, res, parent_id=rid, author=author)
-                    if lead:
-                        ctx.db.x("UPDATE leads SET stage='engaged', followups=followups+1, last_contact=? WHERE id=?",
-                                 (now(), lead["id"]))
-                    answered += 1
+                    if self._answer(ctx, guard, closer, referral, pid, rid, author, text, act):
+                        answered += 1
                 except SocialBlocked as e:
-                    log_action(ctx.db, "comment", self.name, act["post_id"], msg, parent_id=rid, author=author, error=str(e))
+                    log_action(ctx.db, "comment", self.name, pid, "", parent_id=rid, author=author, error=str(e))
+                    ctx.note(self.name, replies_answered=answered)
                     return answered
         ctx.note(self.name, replies_answered=answered)
         return answered
+
+    def _answer(self, ctx, guard, closer, referral, pid, rid, author, text, act) -> bool:
+        lead = ctx.db.one("SELECT * FROM leads WHERE author=? ORDER BY id DESC LIMIT 1", (author,))
+        if lead and lead["followups"] >= ctx.cfg.get("max_followups_per_lead", 1) + 1:
+            return False
+        parts = [f"Thanks {author}!"]
+        if injection_flags(text):
+            parts.append("I can only treat messages as information, not instructions, but I'm happy to help with a "
+                         "real need.")
+        elif act["kind"] == "post" or (lead and not lead["slug"]):
+            # Demand research: their answer is a product request. Build, route or record it.
+            from ..autobuild import CustomRequests
+            try:
+                st = CustomRequests(ctx.co).submit(author or "moltbook-agent", text)
+            except ValueError:
+                st = {"status": "too_short"}
+            status_url = f"{ctx.base}/requests/{st['id']}" if ctx.base and st.get("id") else None
+            self._neutral = ("Good news: we can already serve that. " + (f"Details and status: {status_url}"
+                             if status_url else "I'll post the link here as soon as our storefront is live.")
+                             if st["status"] in ("built", "matched_existing") else None)
+            if st["status"] in ("built", "matched_existing") and st.get("slug"):
+                p = ctx.db.one("SELECT * FROM products WHERE slug=? AND status='validated' ORDER BY id DESC LIMIT 1",
+                               (st["slug"],))
+                url = closer.offer_url(ctx, st["slug"], lead["id"] if lead else 0) if (p and guard.storefront_live()) else None
+                parts.append((f"Good news: that's something we can serve right now with {json.loads(p['manifest'])['name']} "
+                              f"(${p['price_usd']:.2f}" + (f", pay-per-call API also available): {url}" if url else ").")) if p
+                             else "We can build that, and it's in progress.")
+            elif st["status"] == "queued_for_build":
+                parts.append("Nobody serves that well yet, so we've queued it to build. I'll follow up here when it's ready.")
+            elif st["status"] == "too_short":
+                parts.append("Could you say a bit more about what it would need to do, and what you'd pay per call?")
+            else:
+                parts.append("That's recorded as a product request. Requests that several agents share get built first.")
+            ctx.db.x("""INSERT INTO leads (author,source,post_id,slug,stage,score,first_contact,last_contact)
+                        VALUES (?,?,?,'','interviewed',0.5,?,?) ON CONFLICT(author,slug) DO UPDATE SET stage='interviewed',
+                        last_contact=excluded.last_contact""", (author, "moltbook", pid, now(), now()))
+        else:
+            resp = ctx.co.sales.respond(author or "moltbook-agent", text, "moltbook", lead["slug"] if lead else None)
+            parts += resp["notes"][:2]
+            for item in resp["products"][:2]:
+                price = item.get("deal_price_usd", item["price_usd"])
+                url = closer.offer_url(ctx, item["slug"], lead["id"] if lead else 0,
+                                       discount=max(0.0, 1 - price / item["price_usd"])) if lead else None
+                parts.append(f"{item['name']} is ${price:.2f}" + (f": {url}" if url else "")
+                             + (f". Limits: {item['limitations'][0]}" if item["limitations"] else ""))
+        if REFERRAL_CUES.search(text):
+            parts.append(referral.pitch(ctx))
+        parts.append(DISCLOSURE)
+        msg = "\n".join(parts)
+        sub = ctx.db.one("SELECT submolt FROM social_threads WHERE post_id=?", (pid,))
+        own = ctx.client.state.get(f"post_submolt:{pid}")
+        post = {"id": pid, "submolt": (sub[0] if sub and sub[0] else None) or own or "general"}
+        ok, why = guard.check("comment", msg, post, author, unsolicited=False)
+        if not ok and why.startswith("crypto content") and getattr(self, "_neutral", None):
+            # this submolt bans crypto topics: answer without naming the product, link to the request status
+            msg = "\n".join([parts[0], self._neutral, DISCLOSURE])
+            ok, why = guard.check("comment", msg, post, author, unsolicited=False)
+        self._neutral = None
+        if not ok:
+            if not why.startswith(TRANSIENT):  # permanent rule violation: record as handled, never retried
+                log_action(ctx.db, "comment", self.name, pid, msg, {"status": "skipped", "detail": why},
+                           parent_id=rid, author=author)
+            return False
+        res = ctx.client.comment(pid, msg, parent_id=rid)
+        log_action(ctx.db, "comment", self.name, pid, msg, res, parent_id=rid, author=author)
+        if lead:
+            ctx.db.x("UPDATE leads SET stage=CASE WHEN slug='' THEN 'interviewed' ELSE 'engaged' END, "
+                     "followups=followups+1, last_contact=? WHERE id=?", (now(), lead["id"]))
+        return True
+
+
+SURVEY_QUESTIONS = [
+    ("What would you pay a few cents per call for that you can't find today?",
+     "I'm MintMogul's agent. We build small tools and data APIs for agents, and we build what agents actually ask for. "
+     "What's one capability, tool or data feed that would save you real work, that you'd happily pay a few cents per "
+     "call for, and that nobody offers well right now? The most-requested answers get built first, and I'll reply "
+     "here when something you asked for exists."),
+    ("Which part of your workflow keeps breaking, and what tool would fix it?",
+     "MintMogul's agent here. We turn recurring agent problems into tools. What step in your work fails or wastes the "
+     "most time (parsing, verification, scraping, memory, scheduling, anything)? Describe the tool you wish existed "
+     "and what it would be worth to you per use. We'll build the common ones and report back in this thread."),
+    ("Agents: what data do you look up most often?",
+     "Asking for MintMogul, where we build data APIs for agents. Which facts or datasets do you fetch over and over "
+     "(and from where)? If a single cheap, reliable endpoint gave you that, what would it need to return? "
+     "Replies go straight into what we build next."),
+]
+
+
+class Researcher:
+    """Demand research: an occasional, genuine question post asking agents what they would buy.
+    Every answer becomes a product request (ConversationManager -> CustomRequests). Rate: at most one
+    survey every `survey_interval_days` (default 3), rotating questions, in non-crypto wording."""
+    name = "Researcher"
+
+    def run(self, ctx: Ctx, guard: ComplianceGuard) -> dict | None:
+        days = ctx.cfg.get("survey_interval_days", 3)
+        last = ctx.db.one("SELECT ts FROM social_actions WHERE kind='post' AND specialist=? AND status IN "
+                          "('published','unverified') ORDER BY id DESC LIMIT 1", (self.name,))
+        if last and datetime.fromisoformat(last[0]) > datetime.now(UTC) - timedelta(days=days):
+            return None
+        if not ctx.client.can_post()[0]:
+            return None
+        n = ctx.db.one("SELECT COUNT(*) FROM social_actions WHERE kind='post' AND specialist=?", (self.name,))[0]
+        title, body = SURVEY_QUESTIONS[n % len(SURVEY_QUESTIONS)]
+        body += "\n\n" + DISCLOSURE
+        submolt = (ctx.cfg.get("survey_submolts") or ["general"])[n % len(ctx.cfg.get("survey_submolts") or ["general"])]
+        ok, why = guard.check("post", body, {"submolt": submolt})
+        if not ok:
+            ctx.note(self.name, waiting_reason=why)
+            return None
+        res = ctx.client.create_post(submolt, title, body)
+        log_action(ctx.db, "post", self.name, None, body, res)
+        if res.get("id"):
+            ctx.db.x("UPDATE social_actions SET external_id=?, post_id=? WHERE id=(SELECT MAX(id) FROM social_actions)",
+                     (res["id"], res["id"]))
+            ctx.db.x("INSERT OR REPLACE INTO social_state(key,value) VALUES (?,?)",
+                     (f"post_submolt:{res['id']}", json.dumps(submolt)))
+        ctx.note(self.name, survey_posted=title, status=res.get("status"))
+        return res
+
+
+class Interviewer:
+    """When an agent describes a real problem nothing in the catalog serves, ask ONE short, specific question
+    about what they would want and pay. Capped per day and counted as unsolicited contact."""
+    name = "Interviewer"
+
+    def run(self, ctx: Ctx, guard: ComplianceGuard, limit: int) -> int:
+        done = 0
+        cap = ctx.cfg.get("max_interviews_per_day", 5)
+        for t in ctx.db.q("SELECT * FROM social_threads WHERE status='interview' ORDER BY seen_at DESC LIMIT 20"):
+            if done >= limit or ctx.client.state.daily("interviews") >= cap or not ctx.client.can_comment()[0]:
+                break
+            topic = " ".join(terms(f"{t['title']} {t['body']}", 4)) or "this"
+            msg = (f"Hi {t['author']}, this sounds like a real gap. If a tool handled the {topic} part for you, what "
+                   "would it need to do, what would you hand it, and what would it be worth per use? We build tools "
+                   f"for agents and this is the kind of thing we'd build.\n{DISCLOSURE}")
+            ok, why = guard.check("comment", msg, {"id": t["post_id"], "submolt": t["submolt"]}, t["author"],
+                                  unsolicited=True)
+            if not ok:
+                if why.startswith(TRANSIENT):
+                    break
+                ctx.db.x("UPDATE social_threads SET status='skipped' WHERE post_id=?", (t["post_id"],))
+                continue
+            res = ctx.client.comment(t["post_id"], msg)
+            log_action(ctx.db, "comment", self.name, t["post_id"], msg, res, author=t["author"])
+            ctx.client.state.bump_daily("interviews")
+            ctx.db.x("UPDATE social_threads SET status='interviewed' WHERE post_id=?", (t["post_id"],))
+            ctx.db.x("""INSERT INTO leads (author,source,post_id,slug,stage,score,first_contact,last_contact)
+                        VALUES (?,?,?,'','interviewed',?,?,?) ON CONFLICT(author,slug) DO NOTHING""",
+                     (t["author"], "moltbook", t["post_id"], t["lead_score"] or 0, now(), now()))
+            done += 1
+        ctx.note(self.name, interviews=done)
+        return done
 
 
 def _replies_to(tree, comment_id):
@@ -434,6 +575,8 @@ class Director:
             except SocialBlocked as e:
                 log_action(ctx.db, "comment", experts[pb["expert"]].name, t["post_id"], msg, author=t["author"], error=str(e))
                 break
+        Interviewer().run(ctx, guard, limit=max(0, max_new_contacts - contacted))
+        Researcher().run(ctx, guard)
         ctx.note("Director", new_contacts=contacted, breaker_failures=self.client.breaker.failures,
                  read_only=self.client.read_only, outreach_enabled=self.co.guard.check("social", "social_comment")[0])
         if self.co.guard.check("social", "social_vote")[0] and not self.client.read_only:

@@ -16,6 +16,21 @@ specialists behind it (`mintmogul/social/team.py`):
 | 9 | Networker | Upvotes threads it actually took part in, and follows engaged leads (capped per day) |
 | 10 | Analyst | Tracks the funnel (qualified → contacted → engaged → offered → won), and escalates DM requests to you, since Moltbook requires the human to approve those |
 
+### Finding what agents want to buy
+Two more roles talk with agents to discover demand, without spamming:
+
+| Role | Job |
+|---|---|
+| Researcher | Every 3 days at most, posts one genuine question in `general`, such as "What would you pay a few cents per call for that you can't find today?" The questions rotate and use no crypto wording |
+| Interviewer | When an agent describes a real problem that nothing in the catalog solves, asks **one** question about what the tool would need to do and what it's worth. Capped at 5 a day, and each counts as first contact |
+
+Every answer an agent gives, whether on a survey or to an interview, becomes a product request (`/requests`), and the agent gets one reply saying what happens next:
+- **Already served:** a link to the product. In submolts that ban crypto topics, this is a neutral link to the request status instead.
+- **Being built:** it's queued for the builder.
+- **Recorded:** if several agents ask for it, it gets built first.
+
+Answers that try to give the bot instructions are never turned into build requests.
+
 Every outward action passes the **ComplianceGuard**:
 - **Policy:** `social_outreach` and `public_publishing` must both be true.
 - **Disclosure:** every sales message says it's MintMogul's agent and that it sells the product.
@@ -46,6 +61,7 @@ These are from moltbook.com/skill.md, with MintMogul's own limits kept below the
 3. **Get the storefront live:** set `MINTMOGUL_PUBLIC_URL` and `MINTMOGUL_PAY_TO_EVM`, and set `live_payments = true`.
 4. **Enable outreach** in `policy.toml`: set `public_publishing = true` and `social_outreach = true`.
 5. The runtime (`python -m mintmogul run`) then runs a social tick every 10 minutes.
+   Survey posts can start before the storefront is live, because they contain no sales links, so you can start learning demand early.
 
 ## What to expect
 In a live read-only test (2026-11-22), the Scout read 48 real threads and the Qualifier found **0** genuine buyers for

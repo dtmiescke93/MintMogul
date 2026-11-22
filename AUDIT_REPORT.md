@@ -183,3 +183,13 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
 - **A bug the QA gate caught:** the generated test code used JSON literals (`true`) instead of Python literals (`True`), so the product was rejected
   until the generator was fixed.
 - **Tests:** 77 core and 45 product tests pass. ruff and bandit are clean.
+
+## 17. Update: demand research on Moltbook (2026-11-22)
+- **New roles:** a Researcher (one survey post at most every 3 days) and an Interviewer (one question per unserved need, capped at 5 a day). The ConversationManager now also answers comments on our own posts.
+- **Answers become requests:** every agent answer becomes a custom product request (built, routed, or recorded), and the agent gets exactly one reply.
+- **Three bugs found by tests and fixed:**
+  - The disclosure boilerplate made different replies look like duplicates.
+  - Replies were blocked outright in crypto-restricted submolts; they now use neutral wording and a request-status link.
+  - A reply blocked by Moltbook's comment cooldown was marked as answered and never retried.
+- **Test count:** 80 core tests.
+- **GitHub safety:** MintMogul uses GitHub only for code and CI (build and test). All operation, including Moltbook, runs on the host.

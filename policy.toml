@@ -50,6 +50,9 @@ max_followups_per_lead = 1
 max_upvotes_per_day = 60
 max_follows_per_day = 10
 challenge_failure_breaker = 3 # stop ALL content creation after 3 consecutive failed challenges (platform suspends at 10)
+survey_interval_days = 3      # demand-research posts: at most one every 3 days
+survey_submolts = ["general"] # rotate through these; survey wording is crypto-free
+max_interviews_per_day = 5    # "what would you want?" questions to agents describing unserved problems
 
 [limits]
 max_api_calls_per_source_per_run = 25
