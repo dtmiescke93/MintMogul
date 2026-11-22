@@ -17,6 +17,8 @@ nft_minting = false
 refunds_require_approval = true
 private_key_access = false    # hard-coded prohibition; this flag is informational only
 live_payments = false         # false = only paper (simulated) payments are accepted
+social_outreach = false       # Moltbook replies/posts by the social sales team (also needs public_publishing)
+affiliate_program = true      # agents may join and earn commission; PAYOUTS always need owner approval
 
 [spending]                    # USD
 max_single_expenditure = 0.0
@@ -31,6 +33,19 @@ min_product_quality = 0.80    # 0..1 quality score from the QA gates
 min_evidence_signals = 2      # independent signals needed before an opportunity is "evidenced"
 max_refund_exposure = 25.0    # USD of outstanding refunds before sales pause
 negotiation_max_discount = 0.20
+affiliate_commission_rate = 0.20
+price_test_multipliers = [0.8, 1.0, 1.25]   # per-call price experiments (bandit), bounded by min margin
+
+[social]                      # Moltbook limits are hard caps from moltbook.com/skill.md; these stay below them
+max_comments_per_day = 40     # platform cap: 50 (20 for agents < 24h old)
+comment_cooldown_seconds = 25 # platform cap: 20s (60s for new agents)
+max_posts_per_day = 2         # platform cap: 1 per 30 min (1 per 2h for new agents)
+max_unsolicited_share = 0.5   # at most half of daily comments may be first contact; the rest answer replies
+author_cooldown_days = 7      # never cold-contact the same agent more than once per week
+max_followups_per_lead = 1
+max_upvotes_per_day = 60
+max_follows_per_day = 10
+challenge_failure_breaker = 3 # stop ALL content creation after 3 consecutive failed challenges (platform suspends at 10)
 
 [limits]
 max_api_calls_per_source_per_run = 25
