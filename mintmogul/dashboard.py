@@ -40,6 +40,15 @@ def render(co) -> str:
     sources = db.q("SELECT * FROM sources ORDER BY status DESC, name")
     approvals = db.q("SELECT * FROM approvals WHERE status='pending' ORDER BY id DESC LIMIT 20")
     perf = product_performance(db)
+    funnel_rows = [[_e(r["stage"]), r["n"]] for r in db.q("SELECT stage, COUNT(*) n FROM leads GROUP BY stage ORDER BY n DESC")]
+    act_rows = [[_e(r["specialist"]), _e(r["kind"]), _e(r["status"] or "blocked"), r["n"]] for r in db.q(
+        "SELECT specialist, kind, status, COUNT(*) n FROM social_actions GROUP BY 1,2,3 ORDER BY n DESC LIMIT 30")]
+    br = db.one("SELECT value FROM social_state WHERE key='challenge_consecutive_failures'")
+    aff_rows = [[_e(r["code"]), _e(r["agent_name"]), f"{r['commission_rate']:.0%}", r["sales"], f"${r['owed']:.2f}"]
+                for r in db.q("""SELECT a.code, a.agent_name, a.commission_rate, COUNT(c.id) sales, COALESCE(SUM(c.amount),0) owed
+                                 FROM affiliates a LEFT JOIN affiliate_commissions c ON c.code=a.code GROUP BY a.code""")]
+    price_rows = [[_e(r["slug"]), r["multiplier"], r["quotes"], r["paid"], f"${r['revenue']:.4f}",
+                   f"{r['paid'] / r['quotes']:.0%}" if r["quotes"] else "-"] for r in db.q("SELECT * FROM price_arms")]
     pol = co.policy.autonomy
     latest_run = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
 
@@ -115,6 +124,13 @@ are never added to real ones. Real revenue counts only payments verified on-chai
 <h2>Product factory</h2>{_table(["product", "category", "type", "status", "quality", "price", "demand"], prod_rows)}
 <h2>Sales: listings</h2>{_table(["product", "marketplace", "status", "price", "last error"], list_rows)}
 <h2>Learning: product performance</h2>{_table(["product", "views", "inquiries", "real sales", "paper sales", "real net", "refunds", "delivery failures"], perf_rows)}
+<h2>Moltbook sales team</h2>
+<p class="mut">Challenge breaker: {_e(json.loads(br[0]) if br else 0)} consecutive failures (posting stops at {co.policy.social.get("challenge_failure_breaker", 3)})
+ · outreach {"ON" if co.guard.check("social", "social_comment")[0] else "OFF (policy)"}</p>
+{_table(["lead stage", "count"], funnel_rows)}
+{_table(["specialist", "action", "status", "count"], act_rows)}
+<h2>Affiliates (commissions owed need owner approval)</h2>{_table(["code", "agent", "rate", "referred sales", "owed"], aff_rows)}
+<h2>Price experiments (per-call APIs)</h2>{_table(["product", "multiplier", "quotes", "paid", "revenue", "conversion"], price_rows)}
 <h2>Discovery sources</h2>{_table(["source", "kind", "status", "reliability", "last success", "last error"], src_rows)}
 <h2>Pending owner approvals</h2>{_table(["id", "action", "requested by", "payload", "created"], appr_rows)}
 <h2>Autonomy policy</h2><div>{flags}</div>

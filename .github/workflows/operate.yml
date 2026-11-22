@@ -1,9 +1,8 @@
 name: operate
-# Runs one MintMogul business cycle every hour, in the cloud, independent of any phone or laptop.
-# State (SQLite DB, built products) persists between runs via the Actions cache, with an artifact backup.
+# MANUAL ONLY. GitHub's Actions terms limit GitHub-hosted runners to building, testing and deploying
+# the project, so MintMogul's continuous operation runs on the container host (`mintmogul run`,
+# see Dockerfile). This workflow is a manual "run one cycle" button for diagnostics.
 on:
-  schedule:
-    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
