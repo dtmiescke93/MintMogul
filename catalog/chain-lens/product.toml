@@ -1,0 +1,30 @@
+name = "Chain Lens"
+slug = "chain-lens"
+version = "1.0.0"
+product_type = "python_package"
+category = "onchain-data"
+buyer_problem = "Agents constantly need on-chain facts (token balances, metadata, allowances, NFT owners, receipts, chain head) and today pay several single-purpose endpoints or run their own RPC plumbing."
+description = "Dependency-free JSON API and library for the most-paid-for on-chain reads across Base, Ethereum, Arbitrum, Optimism and Polygon: ERC-20 balance/metadata/allowance, native balance, ERC-721 owner, contract detection, decoded transaction receipts and chain head."
+license = "MintMogul-Commercial-1.0"
+delivery_formats = ["x402_api", "download"]
+module = "chain_lens"
+api_handler = "chain_lens:handle"
+dependencies = []
+demand_terms = ["erc20", "balance", "token", "wallet", "nft", "erc721", "eth", "ethereum", "contract", "transaction", "receipt", "block", "chain", "owner", "allowance", "supply"]
+usage_example = """
+from chain_lens import handle
+def rpc(m, p):
+    return {'eth_blockNumber': hex(123)}.get(m)
+r = handle({'op': 'block_number', 'chain': 'base'}, rpc=rpc)
+assert r['ok'] and r['block'] == 123, r
+print('OK', r)
+"""
+# offline contract probe: invalid op must produce structured JSON, no network call
+api_example = { op = "unknown_op" }
+known_limitations = [
+  "Read-only; never signs or sends transactions",
+  "Default public RPC endpoints are rate limited; errors are reported as retryable, never fabricated",
+  "ERC-721 ownership only (no ERC-1155 balances yet)",
+  "Reads at 'latest' block (subject to reorgs)",
+]
+claims = ["Reports the chain and chain id with every read", "Decodes ERC-20 Transfer logs in receipts"]
