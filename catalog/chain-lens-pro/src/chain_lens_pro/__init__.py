@@ -57,6 +57,7 @@ SEL = {"balanceOf": "70a08231", "decimals": "313ce567", "symbol": "95d89b41", "n
        "aggregate3": "82ad56cb"}
 ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
 MAX_BATCH, MAX_TOKENS = 100, 25
+NATIVE = "native"  # placeholder token id for the chain's native coin  # nosec B105 - not a credential
 PRICES_URL = "https://coins.llama.fi/prices/current/"
 
 
@@ -98,6 +99,7 @@ class Chain:
         self.chain = chain
         self.rpcs = rpcs or [make_rpc(u) for u in providers(chain)]
         self.rpc, self.block, self.block_hash, self.used = None, None, None, None
+        self.verify_errors: list[str] = []
         errors = []
         for i, r in enumerate(self.rpcs):
             try:
@@ -121,8 +123,8 @@ class Chain:
                 continue
             try:
                 return self.multicall(calls, rpc=r) == self.multicall(calls)
-            except Exception:  # noqa: S112 - try the next independent provider
-                continue
+            except Exception as e:  # this provider failed: record it and try the next independent one
+                self.verify_errors.append(type(e).__name__)
         return None
 
 
@@ -237,7 +239,7 @@ def op_portfolio(req, sessions, fetch_prices):
         verified = s.second_opinion(calls) if req.get("verify") else None
         n = len(toks)
         native = _uint(res[0][1]) if res[0][0] else None
-        holdings = [{"symbol": CHAINS[c]["native"], "token": "native", "raw": str(native) if native is not None else None,
+        holdings = [{"symbol": CHAINS[c]["native"], "token": NATIVE, "raw": str(native) if native is not None else None,
                      "amount": _human(native, 18), "price_key": f"{CHAINS[c]['llama']}:{CHAINS[c]['wrapped']}"}]
         for i, (sym, addr) in enumerate(toks.items()):
             ok_b, b = res[1 + i]
