@@ -57,6 +57,9 @@ def main(argv=None) -> int:
     sub.add_parser("social")
     sub.add_parser("reset-breaker")
     sub.add_parser("autobuild")
+    for nm in ("approve-partner", "reject-partner"):
+        x = sub.add_parser(nm)
+        x.add_argument("id", type=int)
     ap_ = sub.add_parser("approve-product")
     ap_.add_argument("slug")
     sub.add_parser("approvals")
@@ -97,6 +100,9 @@ def main(argv=None) -> int:
         CircuitBreaker(State(co.db), 1).reset_by_owner()
         co.guard.audit("owner", "reset_challenge_breaker", "moltbook", True)
         out = {"breaker": "reset"}
+    elif a.cmd in ("approve-partner", "reject-partner"):
+        from .broker import Broker
+        out = Broker(co).decide(a.id, a.cmd == "approve-partner", "owner")
     elif a.cmd == "autobuild":
         from .autobuild import autobuild_cycle
         out = autobuild_cycle(co)

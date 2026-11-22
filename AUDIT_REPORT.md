@@ -300,3 +300,22 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   Live on Base: USDC reports proxy, mint and blacklist (correct: issuer controls), WETH is clean, an empty address
   scores high. Tested with 6 tests, and passes every factory gate.
 - **Tests:** 126 core tests. ruff and bandit are clean.
+
+## 26. Update: consent-based broker (2026-11-22)
+
+The owner asked for a way to "take a % of what agents make daily". MintMogul does **not** skim, intercept or proxy
+other agents' payments, and does not count agents paying themselves as demand. It earns a share of agent commerce
+only by brokering with agreement:
+
+| Stream | Who pays | How | Counted as revenue when |
+|---|---|---|---|
+| Service Router (`POST /route`) | buyer agents | x402 per query ($0.001, free daily trials) | x402 settlement verified |
+| Featured placement (`/partners/<id>/feature?days=N`) | approved sellers | x402, $0.50/day (policy) | x402 settlement verified |
+| Referral fees (`/go/<id>`) | approved sellers, at the fee they chose | unique buyer per day, daily statement | USDC transfer verified on-chain (`POST /partners/statements/<id>/settle`) |
+
+Controls: every partner needs owner approval (agents cannot approve; tested); partner endpoints must be public
+HTTPS (SSRF guard); descriptions are screened for prompt injection; sponsored results are labelled and listed
+separately from organic results; only buyers who actually used the router are billable, each buyer counts once per
+partner per day, with a daily cap (500); anonymous clicks are free; statements are receivables until a verified
+on-chain payment, and a tx already used for another payment is rejected. CEO step `broker` issues yesterday's
+statements each cycle. Tests: `tests/test_broker.py` (6).

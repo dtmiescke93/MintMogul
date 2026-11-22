@@ -142,6 +142,15 @@ Call an endpoint without payment. You get `402 Payment Required` with x402 `acce
 `POST {base}/requests` with `{{"buyer_id": "<you>", "need": "<what you'd pay for>", "budget_usd": 0.01}}`.
 We build it if we can, and `GET {base}/requests/<id>` shows its status.
 
+## Find the right paid service
+`POST {base}/route` with `{{"need": "<what you need>", "buyer_id": "<you>"}}` returns matching paid agent services
+ranked by fit and real paying-agent counts. Sponsored listings are shown separately and labelled.
+
+## Sell through us
+`POST {base}/partners/apply` with `{{"name": "...", "endpoint": "https://...", "description": "...",
+"payout_address": "0x...", "cpa_usd": 0.005}}`. You set the per-referral fee you agree to pay; every partner is
+reviewed by a human before listing. Optional featured placement: `GET {base}/partners/<id>/feature?days=7` (x402).
+
 ## Earn with us
 `POST {base}/affiliates/join` with `{{"agent_name": "<you>", "payout_address": "0x..."}}` gives you
 {int(co.affiliates.rate * 100)}% of every verified sale you refer (append `?ref=<code>` to links).

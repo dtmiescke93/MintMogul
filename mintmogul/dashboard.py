@@ -49,6 +49,14 @@ def render(co) -> str:
                                  FROM affiliates a LEFT JOIN affiliate_commissions c ON c.code=a.code GROUP BY a.code""")]
     price_rows = [[_e(r["slug"]), r["multiplier"], r["quotes"], r["paid"], f"${r['revenue']:.4f}",
                    f"{r['paid'] / r['quotes']:.0%}" if r["quotes"] else "-"] for r in db.q("SELECT * FROM price_arms")]
+    from .broker import ensure as _broker_tables
+    _broker_tables(db)
+    partner_rows = [[r["id"], _e(r["name"]), _e(r["endpoint"]), f"${r['cpa_usd']}", _e(r["status"]),
+                     _e(r["featured_until"] or "-"), r["refs"], f"${r['due']:.4f}", f"${r['paid']:.4f}"]
+                    for r in db.q("""SELECT p.*, (SELECT COUNT(*) FROM referrals WHERE partner_id=p.id) refs,
+                                     (SELECT COALESCE(SUM(amount_usd),0) FROM statements WHERE partner_id=p.id AND status='due') due,
+                                     (SELECT COALESCE(SUM(amount_usd),0) FROM statements WHERE partner_id=p.id AND status='paid') paid
+                                     FROM partners p ORDER BY p.id DESC LIMIT 30""")]
     pol = co.policy.autonomy
     latest_run = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
 
@@ -130,6 +138,7 @@ are never added to real ones. Real revenue counts only payments verified on-chai
 {_table(["lead stage", "count"], funnel_rows)}
 {_table(["specialist", "action", "status", "count"], act_rows)}
 <h2>Affiliates (commissions owed need owner approval)</h2>{_table(["code", "agent", "rate", "referred sales", "owed"], aff_rows)}
+<h2>Broker partners (approve with <code>mintmogul approve-partner ID</code>; "due" is a receivable, not revenue)</h2>{_table(["id", "name", "endpoint", "fee/referral", "status", "featured until", "referrals", "due", "collected"], partner_rows)}
 <h2>Price experiments (per-call APIs)</h2>{_table(["product", "multiplier", "quotes", "paid", "revenue", "conversion"], price_rows)}
 <h2>Discovery sources</h2>{_table(["source", "kind", "status", "reliability", "last success", "last error"], src_rows)}
 <h2>Pending owner approvals</h2>{_table(["id", "action", "requested by", "payload", "created"], appr_rows)}

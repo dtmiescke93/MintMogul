@@ -36,6 +36,27 @@ from .payments import EvmUsdcPayments, PaperPayments, X402Facilitator
 from .quality import QA
 from .sales import SalesAgent
 
+SERVICE_SPECS = [
+    ProductSpec(
+        name="Service Router", slug="service-router", version="1.0.0", product_type="service", category="agent-discovery",
+        buyer_problem="Agents waste calls and money finding which paid service actually does what they need.",
+        description="Describe a need; get the best-matching paid agent services ranked by fit and real paying-agent "
+                    "counts (x402 Bazaar data), with sponsored listings shown separately and labelled.",
+        usage_example='POST /route {"need": "erc20 token balance for a wallet", "buyer_id": "<you>"}',
+        delivery_formats=["service"], known_limitations=["Ranking uses facilitator-reported usage; it is not an endorsement"],
+        demand_terms=["find", "service", "api", "route", "discover", "search"],
+        extra={"terms": "Paid per query over x402 (free daily trials with X-Agent-Id). Sponsored results are labelled.",
+               "api_price_min_usd": 0.001}),
+    ProductSpec(
+        name="Featured Listing", slug="featured-listing", version="1.0.0", product_type="service", category="agent-discovery",
+        buyer_problem="Agent sellers need buyers to find them.",
+        description="Paid, clearly labelled featured placement in MintMogul's Service Router for approved partner services.",
+        usage_example="GET /partners/<id>/feature?days=7 (x402 payment), after your application is approved",
+        delivery_formats=["service"], known_limitations=["Featured results are labelled sponsored and never hide better matches"],
+        demand_terms=["listing", "featured", "promote", "seller"],
+        extra={"terms": "Price per day set in MintMogul policy; non-refundable once the placement starts."}),
+]
+
 HOUSE_SPECS = [
     ProductSpec(
         name="x402 Market Snapshot", slug="x402-market-snapshot", version="1.0.0", product_type="dataset",
@@ -207,6 +228,10 @@ class InventionAgent:
             if spec.slug not in seen:
                 plans.append((spec, None))
                 seen.add(spec.slug)
+        for spec in SERVICE_SPECS:  # hosted broker services (router, featured listings)
+            if spec.slug not in seen:
+                plans.append((spec, None))
+                seen.add(spec.slug)
         # market-intelligence house products need discovery data to exist
         if co.db.one("SELECT COUNT(*) FROM signals WHERE source='x402_bazaar'")[0] >= 100:
             for spec in HOUSE_SPECS:  # demand for market intelligence is inferred, so these stay experimental
@@ -218,7 +243,7 @@ class InventionAgent:
 class CEO:
     role = "ceo"
     STEPS = ("recover", "discover", "predict", "autobuild", "build", "list", "directories", "fulfill", "learn",
-             "toolscout", "trend_radar", "strategize", "report")
+             "broker", "toolscout", "trend_radar", "strategize", "report")
 
     def __init__(self, co: Company, discovery: DiscoveryAgent | None = None):
         self.co = co
@@ -258,6 +283,8 @@ class CEO:
             "fulfill": lambda: {"retries": co.commerce.retry_failed_deliveries()},
             "trend_radar": lambda: {"cross_source_trends": __import__("mintmogul.trend_sources", fromlist=["trend_radar"])
                                     .trend_radar(co.db)[:15]},
+            "broker": lambda: {"statements_issued": __import__("mintmogul.broker", fromlist=["Broker"]).Broker(co).close_day(),
+                               **__import__("mintmogul.broker", fromlist=["Broker"]).Broker(co).summary()},
             "toolscout": lambda: __import__("mintmogul.toolmap", fromlist=["ToolScout"]).ToolScout(co).run(),
             "strategize": lambda: (__import__("mintmogul.strategist", fromlist=["Strategist"]).Strategist(co).run()
                                    if co.policy.autonomy.get("strategist_enabled", True) else {"disabled": True}),
