@@ -1,9 +1,9 @@
 name: operate
-# Runs one MintMogul business cycle every 6 hours, in the cloud, independent of any phone or laptop.
+# Runs one MintMogul business cycle every hour, in the cloud, independent of any phone or laptop.
 # State (SQLite DB, built products) persists between runs via the Actions cache, with an artifact backup.
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
