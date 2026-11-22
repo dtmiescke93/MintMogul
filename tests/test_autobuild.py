@@ -1,7 +1,10 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from mintmogul.agents import CEO
+from mintmogul.factory.builders import python_package as pp
 from mintmogul.autobuild import Composer, CustomRequests, LlmBuilder, autobuild_cycle, capability_for
 
 from .test_security_sales_server import call
@@ -65,6 +68,9 @@ class FakeClaude:
         return FakeStream(self.payloads.pop(0), self.stop)
 
 
+needs_sandbox = pytest.mark.skipif(not pp.sandbox_prefix(), reason="host has no network sandbox (unshare -rn)")
+
+
 def llm_company(make_company, **extra):
     return make_company({"llm_builder": True, "paid_services": True, "max_single_expenditure": 5.0,
                          "max_daily_expenditure": 10.0, "max_monthly_expenditure": 50.0, **extra})
@@ -111,6 +117,7 @@ def test_custom_request_endpoint(built):
     assert call(app, "GET", "/requests/999")["status"].startswith("404")
 
 
+@needs_sandbox
 def test_llm_builder_disabled_and_spend_gated(co, make_company):
     assert LlmBuilder(co).build_for("anything")["status"] == "disabled"
     co2 = make_company({"llm_builder": True, "paid_services": True})  # spending limits still $0
@@ -119,6 +126,7 @@ def test_llm_builder_disabled_and_spend_gated(co, make_company):
     assert co2.db.one("SELECT status FROM approvals WHERE id=?", (r["approval_id"],))[0] == "pending"
 
 
+@needs_sandbox
 def test_llm_builder_builds_validates_and_waits_for_owner(make_company):
     co = llm_company(make_company)
     fake = FakeClaude([GOOD_PRODUCT])
@@ -137,6 +145,7 @@ def test_llm_builder_builds_validates_and_waits_for_owner(make_company):
     assert co.factory.build(spec, {"db": co.db})["status"] == "validated"
 
 
+@needs_sandbox
 def test_llm_builder_rejects_unsafe_output_and_repairs(make_company):
     co = llm_company(make_company)
     evil = dict(GOOD_PRODUCT, files=[{"path": "../../etc/x.py", "content": "x=1"}])
@@ -153,6 +162,7 @@ def test_llm_builder_rejects_unsafe_output_and_repairs(make_company):
     assert r2["status"] == "rejected" and any("security_scan" in g for g in r2["failed_gates"])
 
 
+@needs_sandbox
 def test_llm_builder_handles_refusal_and_infeasible(make_company):
     co = llm_company(make_company)
     assert LlmBuilder(co, client=FakeClaude([{}], stop="refusal")).build_for("x" * 30)["status"] == "failed"
@@ -166,10 +176,17 @@ def test_generated_code_runs_without_network(make_company):
     net["files"][1]["content"] += ("def test_network_blocked():\n    import urllib.request\n    try:\n"
                                    "        urllib.request.urlopen('https://example.com', timeout=3)\n        reached = True\n"
                                    "    except Exception:\n        reached = False\n    assert not reached\n")
-    from mintmogul.factory.builders.python_package import sandbox_prefix
+    if not pp.sandbox_prefix():
+        pytest.skip("host has no network sandbox")
     r = LlmBuilder(co, client=FakeClaude([net])).build_for("unit conversion")
-    if sandbox_prefix():  # sandbox available on this host
-        assert r["status"] == "needs_owner_review", r
+    assert r["status"] == "needs_owner_review", r
+
+
+def test_llm_builder_refuses_without_sandbox(make_company, monkeypatch):
+    co = llm_company(make_company)
+    monkeypatch.setattr(pp, "_SANDBOX", [])
+    ok, why = LlmBuilder(co, client=FakeClaude([GOOD_PRODUCT])).enabled()
+    assert not ok and "sandbox" in why
 
 
 def test_autobuild_in_cycle(make_company):

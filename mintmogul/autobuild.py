@@ -260,6 +260,9 @@ class LlmBuilder:
             return False, "policy flag 'llm_builder' is disabled"
         if not self.co.policy.allows("paid_services"):
             return False, "policy flag 'paid_services' is disabled"
+        from .factory.builders.python_package import sandbox_prefix
+        if self.co.policy.autonomy.get("llm_builder_requires_sandbox", True) and not sandbox_prefix():
+            return False, "no network sandbox on this host (unshare -rn); LLM-written code will not be executed"
         if self._client is None:
             import importlib.util
             if importlib.util.find_spec("anthropic") is None:

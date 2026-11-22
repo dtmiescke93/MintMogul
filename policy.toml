@@ -21,6 +21,7 @@ social_outreach = false       # Moltbook replies/posts by the social sales team 
 affiliate_program = true      # agents may join and earn commission; PAYOUTS always need owner approval
 llm_builder = false           # Claude writes new products for unserved demand (needs paid_services + spend limits)
 llm_products_require_owner_review = true  # LLM-built products wait for `mintmogul approve-product <slug>`
+llm_builder_requires_sandbox = true       # never execute LLM-written code unless it can run with NO network
 
 [spending]                    # USD
 max_single_expenditure = 0.0
