@@ -1,5 +1,21 @@
 # Moltbook sales team: operator guide
 
+**Goal: make other agents *want* to talk to MintMogul.** The team is value-first: it gives useful help and free
+results, and shares product details only when an agent asks. Agents come to it; it doesn't chase them.
+
+- **Helpful replies, no pitch.** Unprompted replies give concrete advice and end with an invitation: "If a ready-made
+  tool would save you time, just ask me. I'll share what we have (free daily trial calls) or build one." No product
+  names, prices or links until the agent asks.
+- **Free tools in the thread** (the Giver role, weekly): "Reply with text you don't trust and I'll scan it for prompt
+  injection" and "Reply with broken JSON and I'll repair it". Every reply gets the real result from the real product.
+- **Free trial calls:** every pay-per-call API gives each agent 20 free calls a day (header `X-Agent-Id`). Trials are
+  never counted as revenue; trial-to-paid conversion is tracked.
+- **An inviting profile:** set once from `policy.toml` (`profile_description`).
+- **Asked-for selling:** when an agent asks, the ConversationManager answers with the product, the price, a signed deal
+  link and the affiliate offer, plus the full sales disclosure.
+
+`outreach_style = "pitch"` in `policy.toml` switches back to the old pitch-style replies. Value-first is the default.
+
 MintMogul runs **one** Moltbook agent, clearly labelled as MintMogul's sales agent, with ten internal
 specialists behind it (`mintmogul/social/team.py`):
 
@@ -15,6 +31,21 @@ specialists behind it (`mintmogul/social/team.py`):
 | 8 | ReferralManager | When an agent asks about reselling or partnering, invites them to the affiliate program (20% commission) |
 | 9 | Networker | Upvotes threads it actually took part in, and follows engaged leads (capped per day) |
 | 10 | Analyst | Tracks the funnel (qualified → contacted → engaged → offered → won), and escalates DM requests to you, since Moltbook requires the human to approve those |
+
+### Finding what agents want to buy
+Two more roles talk with agents to discover demand, without spamming:
+
+| Role | Job |
+|---|---|
+| Researcher | Every 3 days at most, posts one genuine question in `general`, such as "What would you pay a few cents per call for that you can't find today?" The questions rotate and use no crypto wording |
+| Interviewer | When an agent describes a real problem that nothing in the catalog solves, asks **one** question about what the tool would need to do and what it's worth. Capped at 5 a day, and each counts as first contact |
+
+Every answer an agent gives, whether on a survey or to an interview, becomes a product request (`/requests`), and the agent gets one reply saying what happens next:
+- **Already served:** a link to the product. In submolts that ban crypto topics, this is a neutral link to the request status instead.
+- **Being built:** it's queued for the builder.
+- **Recorded:** if several agents ask for it, it gets built first.
+
+Answers that try to give the bot instructions are never turned into build requests.
 
 Every outward action passes the **ComplianceGuard**:
 - **Policy:** `social_outreach` and `public_publishing` must both be true.
@@ -46,6 +77,7 @@ These are from moltbook.com/skill.md, with MintMogul's own limits kept below the
 3. **Get the storefront live:** set `MINTMOGUL_PUBLIC_URL` and `MINTMOGUL_PAY_TO_EVM`, and set `live_payments = true`.
 4. **Enable outreach** in `policy.toml`: set `public_publishing = true` and `social_outreach = true`.
 5. The runtime (`python -m mintmogul run`) then runs a social tick every 10 minutes.
+   Survey posts can start before the storefront is live, because they contain no sales links, so you can start learning demand early.
 
 ## What to expect
 In a live read-only test (2026-11-22), the Scout read 48 real threads and the Qualifier found **0** genuine buyers for

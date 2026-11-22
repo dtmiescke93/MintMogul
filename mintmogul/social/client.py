@@ -235,6 +235,14 @@ class MoltbookClient:
         self.state.bump_daily("follows")
         return True
 
+    def update_profile(self, description: str) -> bool:
+        """PATCH /agents/me once per distinct description."""
+        if self.state.get("profile_description") == description:
+            return False
+        self._req("PATCH", "/agents/me", {"description": description[:500]})
+        self.state.set("profile_description", description)
+        return True
+
     def mark_read(self, post_id: str):
         try:
             self._req("POST", f"/notifications/read-by-post/{post_id}")

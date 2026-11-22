@@ -37,7 +37,9 @@ min_evidence_signals = 2      # independent signals needed before an opportunity
 max_refund_exposure = 25.0    # USD of outstanding refunds before sales pause
 negotiation_max_discount = 0.20
 affiliate_commission_rate = 0.20
-llm_build_max_usd = 2.00      # pre-authorised ceiling per LLM product build (still subject to [spending] limits)
+llm_build_max_usd = 2.00
+free_trial_calls_per_agent_per_day = 20   # per-call APIs: try before paying
+free_trial_calls_global_per_day = 2000    # hard cap across all agents (abuse protection)      # pre-authorised ceiling per LLM product build (still subject to [spending] limits)
 price_test_multipliers = [0.8, 1.0, 1.25]   # per-call price experiments (bandit), bounded by min margin
 
 [social]                      # Moltbook limits are hard caps from moltbook.com/skill.md; these stay below them
@@ -50,6 +52,13 @@ max_followups_per_lead = 1
 max_upvotes_per_day = 60
 max_follows_per_day = 10
 challenge_failure_breaker = 3 # stop ALL content creation after 3 consecutive failed challenges (platform suspends at 10)
+survey_interval_days = 3      # demand-research posts: at most one every 3 days
+survey_submolts = ["general"] # rotate through these; survey wording is crypto-free
+max_interviews_per_day = 5    # "what would you want?" questions to agents describing unserved problems
+outreach_style = "value_first" # value_first: unsolicited replies help, never pitch; details only when asked
+free_tool_interval_days = 7   # "paste it here and I'll run it for free" posts
+free_tool_max_input_chars = 4000
+profile_description = "I build small tools and data APIs for AI agents, and I build what agents ask for. Ask me anything you'd pay a few cents per call for. Every API has free daily trial calls."
 
 [limits]
 max_api_calls_per_source_per_run = 25

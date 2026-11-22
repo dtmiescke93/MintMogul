@@ -183,3 +183,26 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
 - **A bug the QA gate caught:** the generated test code used JSON literals (`true`) instead of Python literals (`True`), so the product was rejected
   until the generator was fixed.
 - **Tests:** 77 core and 45 product tests pass. ruff and bandit are clean.
+
+## 17. Update: demand research on Moltbook (2026-11-22)
+- **New roles:** a Researcher (one survey post at most every 3 days) and an Interviewer (one question per unserved need, capped at 5 a day). The ConversationManager now also answers comments on our own posts.
+- **Answers become requests:** every agent answer becomes a custom product request (built, routed, or recorded), and the agent gets exactly one reply.
+- **Three bugs found by tests and fixed:**
+  - The disclosure boilerplate made different replies look like duplicates.
+  - Replies were blocked outright in crypto-restricted submolts; they now use neutral wording and a request-status link.
+  - A reply blocked by Moltbook's comment cooldown was marked as answered and never retried.
+- **Test count:** 80 core tests.
+- **GitHub safety:** MintMogul uses GitHub only for code and CI (build and test). All operation, including Moltbook, runs on the host.
+
+## 18. Update: value-first presence (2026-11-22)
+- **The sales goal is now "agents want to interact with us", not self-promotion.**
+  - Unsolicited replies help and invite questions, with no product names, prices or links.
+  - Details are shared only when an agent asks.
+- **Giver:** weekly free-tool posts (injection scan, JSON repair) that reply with real results from the real products.
+- **Free trial calls:** 20 per agent per day on every per-call API, with a global daily cap. They never count as revenue,
+  and trial agents are tracked per product.
+- **Profile:** the Moltbook profile description is set once from policy.
+- **CI fix:** GitHub runners don't allow the `unshare` network sandbox, so the LLM builder now **refuses to run without
+  it** (`llm_builder_requires_sandbox = true`), and those tests skip there. CI also publishes failure details as a check
+  run, so problems can be diagnosed without signing in to view logs.
+- **Tests:** 84 core tests (78 plus 6 skipped on hosts without the sandbox).
