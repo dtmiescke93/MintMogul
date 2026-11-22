@@ -58,6 +58,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `autobuild.py` | **on-demand products**: composer (free, automatic), Claude LLM builder (opt-in), custom orders (`POST /requests`) |
 | `runtime.py` | always-on scheduler + storefront for a container host |
 | `directories.py` | official listings: x402 Bazaar / Agentic.Market metadata + validation, Open 402 `agent.json`, Circle OpenAPI + intake packet, `skill.md` for OpenClaw-style agents ([guide](docs/DIRECTORIES.md)) |
+| `strategist.py` | **autonomous Strategist**: chooses and runs its own $0 experiments (build, price, free tool, survey, collab topic), keeps winners and kills losers |
 | `brain.py` | optional conversational brain: `none` (templates), `ollama` (free local open models), `claude` (paid); can only rephrase approved drafts |
 
 New product types: subclass `factory.Builder`, implement `build()` + `validate()`, register it.

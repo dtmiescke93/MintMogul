@@ -72,7 +72,8 @@ needs_sandbox = pytest.mark.skipif(not pp.sandbox_prefix(), reason="host has no 
 
 
 def llm_company(make_company, **extra):
-    return make_company({"llm_builder": True, "paid_services": True, "max_single_expenditure": 5.0,
+    return make_company({"llm_builder": True, "paid_services": True, "zero_spend_mode": False,
+                         "max_single_expenditure": 5.0,
                          "max_daily_expenditure": 10.0, "max_monthly_expenditure": 50.0, **extra})
 
 
@@ -120,7 +121,7 @@ def test_custom_request_endpoint(built):
 @needs_sandbox
 def test_llm_builder_disabled_and_spend_gated(co, make_company):
     assert LlmBuilder(co).build_for("anything")["status"] == "disabled"
-    co2 = make_company({"llm_builder": True, "paid_services": True})  # spending limits still $0
+    co2 = make_company({"llm_builder": True, "paid_services": True, "zero_spend_mode": False})  # limits still $0
     r = LlmBuilder(co2, client=FakeClaude([GOOD_PRODUCT])).build_for("unit conversion for agents")
     assert r["status"] == "needs_approval"
     assert co2.db.one("SELECT status FROM approvals WHERE id=?", (r["approval_id"],))[0] == "pending"

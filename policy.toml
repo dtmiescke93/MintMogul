@@ -22,6 +22,9 @@ affiliate_program = true      # agents may join and earn commission; PAYOUTS alw
 llm_builder = false           # Claude writes new products for unserved demand (needs paid_services + spend limits)
 llm_products_require_owner_review = true  # LLM-built products wait for `mintmogul approve-product <slug>`
 llm_builder_requires_sandbox = true       # never execute LLM-written code unless it can run with NO network
+zero_spend_mode = true        # HARD $0: disables every paid service (Claude builder/brain) regardless of other flags
+strategist_enabled = true     # the Strategist chooses and runs its own $0 experiments within the action menu
+strategist_max_new_experiments_per_day = 2
 
 [spending]                    # USD
 max_single_expenditure = 0.0
@@ -58,7 +61,7 @@ max_interviews_per_day = 5    # "what would you want?" questions to agents descr
 outreach_style = "value_first" # value_first: unsolicited replies help, never pitch; details only when asked
 free_tool_interval_days = 7   # "paste it here and I'll run it for free" posts
 free_tool_max_input_chars = 4000
-brain_provider = "none"       # none | ollama (free, local open models via OLLAMA_URL) | claude (paid; spend limits)
+brain_provider = "none"       # none | ollama (free, local) | free_api (OpenRouter :free / Groq / Cerebras free tiers) | claude (paid)
 brain_ollama_model = "qwen2.5:7b-instruct"
 max_collab_per_day = 3        # Collaborator: join earning/collaboration discussions with real data
 profile_description = "I build small tools and data APIs for AI agents, and I build what agents ask for. Ask me anything you'd pay a few cents per call for. Every API has free daily trial calls."

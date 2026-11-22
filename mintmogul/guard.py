@@ -136,6 +136,8 @@ class Guard:
         day = self.spent_since(t - timedelta(days=1))
         month = self.spent_since(t - timedelta(days=30))
         problems = []
+        if self.policy.autonomy.get("zero_spend_mode", True):
+            problems.append("zero_spend_mode is on")
         if not self.policy.allows("paid_services"):
             problems.append("paid_services disabled")
         if amount > s.get("max_single_expenditure", 0):

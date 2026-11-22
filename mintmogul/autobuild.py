@@ -258,6 +258,8 @@ class LlmBuilder:
     def enabled(self) -> tuple[bool, str]:
         if not self.co.policy.allows("llm_builder"):
             return False, "policy flag 'llm_builder' is disabled"
+        if self.co.policy.autonomy.get("zero_spend_mode", True):
+            return False, "zero_spend_mode is on (the LLM builder uses a paid model)"
         if not self.co.policy.allows("paid_services"):
             return False, "policy flag 'paid_services' is disabled"
         from .factory.builders.python_package import sandbox_prefix

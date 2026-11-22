@@ -114,6 +114,10 @@ class PriceExperiments:
         return datetime.now(UTC).strftime("%Y%m%d%H")
 
     def multiplier(self, slug: str) -> float:
+        from .strategist import active_params
+        for prm in active_params(type("C", (), {"db": self.db})(), "price_test"):
+            if prm.get("slug") == slug:
+                return float(prm["multiplier"])  # Strategist experiment in progress
         ep = self._epoch()
         r = self.db.one("SELECT multiplier FROM price_epochs WHERE slug=? AND epoch=?", (slug, ep))
         if r:

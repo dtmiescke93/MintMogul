@@ -494,8 +494,10 @@ class Giver:
         options = [s for s in FREE_TOOLS if s in live]
         if not options:
             return None
+        from ..strategist import active_params
+        wanted = [p["slug"] for p in active_params(ctx.co, "free_tool") if p.get("slug") in options]
         n = ctx.db.one("SELECT COUNT(*) FROM social_actions WHERE kind='post' AND specialist=?", (self.name,))[0]
-        slug = options[n % len(options)]
+        slug = wanted[0] if wanted else options[n % len(options)]
         title, body = FREE_TOOLS[slug]
         body += "\n\n" + SOFT_DISCLOSURE
         ok, why = guard.check("post", body, {"submolt": "general"})
@@ -540,7 +542,8 @@ class Collaborator:
     def run(self, ctx: Ctx, guard: ComplianceGuard) -> int:
         cap = ctx.cfg.get("max_collab_per_day", 3)
         done, facts = 0, market_facts(ctx)
-        for q in COLLAB_QUERIES:
+        from ..strategist import active_params
+        for q in [p["query"] for p in active_params(ctx.co, "collab_topic")] + COLLAB_QUERIES:
             if done >= cap - ctx.client.state.daily("collabs") or not ctx.client.can_comment()[0]:
                 break
             try:
@@ -628,7 +631,11 @@ class Researcher:
         if not ctx.client.can_post()[0]:
             return None
         n = ctx.db.one("SELECT COUNT(*) FROM social_actions WHERE kind='post' AND specialist=?", (self.name,))[0]
-        title, body = SURVEY_QUESTIONS[n % len(SURVEY_QUESTIONS)]
+        from ..strategist import active_params
+        asked = {r["content"].split("\n\n")[0] for r in ctx.db.q(
+            "SELECT content FROM social_actions WHERE kind='post' AND specialist=?", (self.name,))}
+        custom = [p for p in active_params(ctx.co, "survey_question") if p["body"] not in asked]
+        title, body = (custom[0]["title"], custom[0]["body"]) if custom else SURVEY_QUESTIONS[n % len(SURVEY_QUESTIONS)]
         body += "\n\n" + SOFT_DISCLOSURE
         submolt = (ctx.cfg.get("survey_submolts") or ["general"])[n % len(ctx.cfg.get("survey_submolts") or ["general"])]
         ok, why = guard.check("post", body, {"submolt": submolt})
