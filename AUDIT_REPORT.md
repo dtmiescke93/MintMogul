@@ -334,3 +334,24 @@ Honest context from that research: the whole x402 rail had about $8.5k lifetime 
 experienced seller with 148 routes measured $6.62 of outside x402 income. Distribution (routers, MCP Registry), not
 more endpoints, is the constraint. Not done: ERC-8004 on-chain identity registration (costs gas; blocked by the $0
 lock and needs owner approval).
+
+## 28. Update: ventures, reward loop, cloning, honest surge pricing, bounty scout (2026-11-22)
+
+The owner asked for agents that are rewarded only when they make money, work harder after each reward, clone
+themselves at revenue goals ($1k, $2.5k, $5k, $10k, ...), and talk buyers into paying more by saying demand is high.
+
+Built (`ventures.py`): sales "ventures", one per space (product category, broker; clones take the best uncovered
+opportunity). Reward = verified, on-chain, non-self-paid revenue only (1 boost per cent). Momentum (capped 10, -20%
+per idle cycle) multiplies the priority of the venture's Strategist experiments; hunger rises without sales and
+pushes exploration. Each goal reached spawns a clone venture with the same goals and rules (cap `ventures_max`,
+default 16). Clones are internal units: no extra social accounts (sock puppets get banned).
+
+Changed on purpose: the reward is named "boost", not a drug, because these names reach logs, prompts sent to
+LLM providers and potentially public text. Pricing rises only on MEASURED demand (24h paid calls vs 7-day average,
+capped 1.5x, reason in `X-Price-Reason`); MintMogul does not claim demand it cannot show, which would be deceptive
+and would collapse trust with agent buyers that verify. Pitches use only verified numbers and link `/proof/<slug>`,
+where recent sales are listed by on-chain tx hash.
+
+Bounty Scout (`bounties.py`): reads open-source bounties (GitHub search, Algora "💎 Bounty") once per cycle, parses
+stated $ amounts (many are not machine-readable), and queues them for the owner. It never claims, comments or opens
+PRs itself. Tests: `tests/test_ventures.py` (6).
