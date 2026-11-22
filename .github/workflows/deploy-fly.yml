@@ -1,0 +1,88 @@
+name: deploy-fly
+# MANUAL deploy button (works from the GitHub mobile app or a phone browser):
+#   Actions -> deploy-fly -> Run workflow.
+# Deploying is an intended use of GitHub Actions; MintMogul itself runs on Fly, not on GitHub's runners.
+#
+# One-time setup (Settings -> Secrets and variables -> Actions -> New repository secret):
+#   FLY_API_TOKEN           Fly dashboard -> Account -> Access Tokens -> Create token
+#   MINTMOGUL_PAY_TO_EVM    your PUBLIC receiving address (0x...)
+#   MINTMOGUL_OWNER_TOKEN   a long password you choose, for the owner dashboard
+# Optional (add later for real payments): CDP_API_KEY_ID, CDP_API_KEY_SECRET, MOLTBOOK_API_KEY
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Fly app name (becomes https://<name>.fly.dev; must be unique on Fly)"
+        required: true
+        default: "mintmogul-dt"
+      mainnet:
+        description: "Use Base mainnet with the CDP facilitator (needs CDP keys). false = Base Sepolia test network"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-fly
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: ${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check required secrets
+        env:
+          PAY_TO: ${{ secrets.MINTMOGUL_PAY_TO_EVM }}
+          OWNER: ${{ secrets.MINTMOGUL_OWNER_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$FLY_API_TOKEN" ] || missing="$missing FLY_API_TOKEN"
+          [ -n "$PAY_TO" ] || missing="$missing MINTMOGUL_PAY_TO_EVM"
+          [ -n "$OWNER" ] || missing="$missing MINTMOGUL_OWNER_TOKEN"
+          if [ -n "$missing" ]; then echo "::error::Add these repository secrets first:$missing"; exit 1; fi
+          echo "$APP" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "::error::app name: lowercase letters, digits, dashes"; exit 1; }
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Create app and volume if they don't exist
+        run: |
+          flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org personal
+          flyctl volumes list -a "$APP" --json | grep -qi '"name": *"mintmogul_data"' || \
+            flyctl volumes create mintmogul_data --size 1 --region iad -a "$APP" --yes
+      - name: Set settings (stored as Fly secrets, never in the repo)
+        env:
+          PAY_TO: ${{ secrets.MINTMOGUL_PAY_TO_EVM }}
+          OWNER: ${{ secrets.MINTMOGUL_OWNER_TOKEN }}
+          CDP_ID: ${{ secrets.CDP_API_KEY_ID }}
+          CDP_SECRET: ${{ secrets.CDP_API_KEY_SECRET }}
+          MOLTBOOK: ${{ secrets.MOLTBOOK_API_KEY }}
+          MAINNET: ${{ inputs.mainnet }}
+        run: |
+          args=("MINTMOGUL_PAY_TO_EVM=$PAY_TO" "MINTMOGUL_OWNER_TOKEN=$OWNER" "MINTMOGUL_PUBLIC_URL=https://$APP.fly.dev")
+          [ -n "$CDP_ID" ] && args+=("CDP_API_KEY_ID=$CDP_ID")
+          [ -n "$CDP_SECRET" ] && args+=("CDP_API_KEY_SECRET=$CDP_SECRET")
+          [ -n "$MOLTBOOK" ] && args+=("MOLTBOOK_API_KEY=$MOLTBOOK")
+          if [ "$MAINNET" = "true" ]; then
+            if [ -z "$CDP_ID" ] || [ -z "$CDP_SECRET" ]; then
+              echo "::error::mainnet needs CDP_API_KEY_ID and CDP_API_KEY_SECRET secrets"; exit 1
+            fi
+            args+=("MINTMOGUL_X402_NETWORK=eip155:8453" "MINTMOGUL_EVM_RPC=https://mainnet.base.org"
+                   "MINTMOGUL_X402_FACILITATOR=https://api.cdp.coinbase.com/platform/v2/x402")
+          else
+            args+=("MINTMOGUL_X402_NETWORK=eip155:84532" "MINTMOGUL_EVM_RPC=https://sepolia.base.org"
+                   "MINTMOGUL_X402_FACILITATOR=https://x402.org/facilitator")
+          fi
+          flyctl secrets set "${args[@]}" -a "$APP" --stage
+      - name: Deploy (one machine, built on Fly's remote builder)
+        run: flyctl deploy -a "$APP" --remote-only --ha=false --yes
+      - name: Health check
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "https://$APP.fly.dev/health"; then echo; echo "Live: https://$APP.fly.dev"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::deployed but /health did not answer; check 'flyctl logs -a $APP'"; exit 1
