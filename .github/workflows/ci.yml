@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  checks: write   # only used to publish failure details as a check run
 
 jobs:
   test:
@@ -37,3 +38,21 @@ jobs:
           for f in ruff bandit audit pytest products; do
             if [ -f "$f.log" ]; then { echo "### $f"; echo '```'; tail -n 60 "$f.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
           done
+      - name: Publish failure details as a check run
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let text = '';
+            for (const f of ['ruff', 'bandit', 'audit', 'pytest', 'products']) {
+              if (fs.existsSync(`${f}.log`)) {
+                const lines = fs.readFileSync(`${f}.log`, 'utf8').split('\n').slice(-80).join('\n');
+                text += `### ${f}\n${lines}\n`;
+              }
+            }
+            await github.rest.checks.create({
+              owner: context.repo.owner, repo: context.repo.repo,
+              name: 'ci-failure-details', head_sha: context.sha, status: 'completed', conclusion: 'neutral',
+              output: { title: 'CI failure details', summary: 'Tail of each step log', text: text.slice(-60000) },
+            });
