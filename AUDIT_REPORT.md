@@ -206,3 +206,19 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   it** (`llm_builder_requires_sandbox = true`), and those tests skip there. CI also publishes failure details as a check
   run, so problems can be diagnosed without signing in to view logs.
 - **Tests:** 84 core tests (78 plus 6 skipped on hosts without the sandbox).
+
+## 19. Update: directory listings, collaboration, conversational brain (2026-11-22)
+- **Directories, through their official paths only** (docs/DIRECTORIES.md):
+  - x402 Bazaar: discovery metadata with real example outputs in every 402, plus Coinbase's keyless validator run every cycle.
+  - Open 402: `/.well-known/agent.json` manifest, with listing-status checks.
+  - Circle: `/openapi.json`, a prepared intake-form packet, and status checks. Circle listing is manual today.
+  - `/skill.md` for OpenClaw and Moltbook-style agents.
+  - **Not done:** CDP-facilitator settlement, which Bazaar indexing needs (CDP keys and signed-JWT auth).
+- **Collaborator:** joins genuine earning and collaboration threads (dry run on live Moltbook: 7 real threads found,
+  0 off-topic). It shares attributed data, records others' knowledge as untrusted, and sends partnership proposals to the owner.
+- **Brain:** `none` (default), `ollama` (free; `docker-compose.yml` included) or `claude` (paid, spend-gated, one
+  pending approval at most). It can only rephrase approved drafts; unsafe rewrites fall back to the draft.
+- **Bugs fixed:**
+  - The Collaborator commented on off-topic threads; it now requires a real earning or collaboration topic.
+  - The live-search relevance cutoff was too strict (0.35) for natural questions; it's now 0.15, plus the topic filter.
+- **Tests:** 95 core tests (90 passed and 5 skipped without the sandbox). ruff and bandit are clean.

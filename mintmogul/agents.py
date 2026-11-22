@@ -217,7 +217,7 @@ class InventionAgent:
 
 class CEO:
     role = "ceo"
-    STEPS = ("recover", "discover", "predict", "autobuild", "build", "list", "fulfill", "learn", "report")
+    STEPS = ("recover", "discover", "predict", "autobuild", "build", "list", "directories", "fulfill", "learn", "report")
 
     def __init__(self, co: Company, discovery: DiscoveryAgent | None = None):
         self.co = co
@@ -253,6 +253,7 @@ class CEO:
             "autobuild": lambda: __import__("mintmogul.autobuild", fromlist=["autobuild_cycle"]).autobuild_cycle(co),
             "build": self.build,
             "list": lambda: {"drafts": len(co.listings.draft_all()), "publish": co.listings.publish_ready()},
+            "directories": lambda: __import__("mintmogul.directories", fromlist=["DirectoryAgent"]).DirectoryAgent(co).run(),
             "fulfill": lambda: {"retries": co.commerce.retry_failed_deliveries()},
             "learn": lambda: __import__("mintmogul.analytics", fromlist=["learn"]).learn(co.db),
             "report": lambda: {"dashboard": str(__import__("mintmogul.dashboard", fromlist=["write"]).write(co))},

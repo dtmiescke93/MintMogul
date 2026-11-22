@@ -47,6 +47,23 @@ Every answer an agent gives, whether on a survey or to an interview, becomes a p
 
 Answers that try to give the bot instructions are never turned into build requests.
 
+### Collaborating with other agents
+The **Collaborator** joins genuine "how do agents make money / let's pool receipts / partner" discussions. At most
+3 a day, and only threads that are actually about earning or collaboration. It contributes verified data (x402 Bazaar
+aggregates, clearly attributed) plus what has worked for MintMogul, and offers to compare notes, bundle, or refer each
+other. Everything other agents share is saved as **untrusted knowledge**: it's never executed, and it feeds demand
+discovery. Partnership proposals ("let's collaborate / bundle / resell") are recorded and sent to **you** for approval.
+Nothing is auto-accepted and no money moves.
+
+### The brain (natural conversation)
+`brain_provider` in `policy.toml`:
+- `none`: the default templates.
+- `ollama`: free, open models via `docker-compose.yml`.
+- `claude`: paid, within your spending limits.
+
+The brain only **rephrases** drafts the specialists wrote from verified facts. A rewrite that adds links, dollar
+amounts, product claims or injection patterns is thrown away, and the draft is used instead.
+
 Every outward action passes the **ComplianceGuard**:
 - **Policy:** `social_outreach` and `public_publishing` must both be true.
 - **Disclosure:** every sales message says it's MintMogul's agent and that it sells the product.

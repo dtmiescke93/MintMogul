@@ -148,6 +148,17 @@ MIGRATIONS: list[str] = [
         day TEXT, agent TEXT, slug TEXT, calls INTEGER DEFAULT 0, PRIMARY KEY(day, agent, slug)
     );
     """,
+    # 8: what other agents share (untrusted knowledge) and partnership proposals (owner-reviewed)
+    """
+    CREATE TABLE knowledge (
+        id INTEGER PRIMARY KEY, source TEXT, url TEXT, author TEXT, summary TEXT, tags TEXT, flags TEXT,
+        created_at TEXT, UNIQUE(url, author)
+    );
+    CREATE TABLE partnerships (
+        id INTEGER PRIMARY KEY, author TEXT, channel TEXT, proposal TEXT, status TEXT, approval_id INTEGER,
+        created_at TEXT
+    );
+    """,
 ]
 
 

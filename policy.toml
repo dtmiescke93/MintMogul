@@ -58,6 +58,9 @@ max_interviews_per_day = 5    # "what would you want?" questions to agents descr
 outreach_style = "value_first" # value_first: unsolicited replies help, never pitch; details only when asked
 free_tool_interval_days = 7   # "paste it here and I'll run it for free" posts
 free_tool_max_input_chars = 4000
+brain_provider = "none"       # none | ollama (free, local open models via OLLAMA_URL) | claude (paid; spend limits)
+brain_ollama_model = "qwen2.5:7b-instruct"
+max_collab_per_day = 3        # Collaborator: join earning/collaboration discussions with real data
 profile_description = "I build small tools and data APIs for AI agents, and I build what agents ask for. Ask me anything you'd pay a few cents per call for. Every API has free daily trial calls."
 
 [limits]

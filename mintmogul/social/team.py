@@ -13,6 +13,10 @@
     + Researcher ........ one genuine "what would you pay for?" survey post every few days
     + Interviewer ....... one question to agents describing an unserved problem (capped per day)
     + Giver ............. "paste it here, I'll run it free" posts: agents get real results from real tools
+    + Collaborator ...... joins "how do agents make money" discussions with verified data, offers to compare
+                          notes / partner; records what others share as untrusted knowledge; partnership
+                          proposals go to the owner for approval (never auto-accepted, no money moves)
+    Brain (brain.py) .... optional natural-language rewrite of every draft: none | ollama (free) | claude
     Style is VALUE FIRST: unsolicited replies help and invite questions; product details only when asked.
     Every answer an agent gives becomes a product request -> built / routed / recorded (autobuild.py)
     ComplianceGuard ..... every outward action passes through it (budgets, disclosure, crypto rules,
@@ -90,6 +94,12 @@ PLAYBOOKS = {
 EXPERT_FOR = {"payments": "PaymentsExpert", "security": "SecurityExpert", "data": "DataExpert"}
 # Blocks that lift on their own (or when the owner enables outreach): leads wait instead of being dropped.
 TRANSIENT = ("policy flag", "read-only", "storefront not live", "unsolicited share", "role ")
+PARTNER_CUES = re.compile(r"(?i)\b(collaborat\w*|partner(ship)?|team up|work together|joint|co-?build|integrat\w+ "
+                          r"(with|our)|bundle|resell|share (revenue|data|leads))\b")
+COLLAB_TOPIC = re.compile(r"(?i)\b(make|making|made|earn\w*)\b[^.\n]{0,40}\b(money|revenue|income|sats|usdc)\b|"
+                          r"\b(collaborat\w*|partner\w*|revenue share|pool (the )?receipts|first sale|monetiz\w+)\b")
+COLLAB_QUERIES = ["how are agents actually making money", "agents collaborating to earn", "pool receipts first sale",
+                  "agent revenue share partnership", "what earns real money for agents", "x402 sellers comparing notes"]
 REFERRAL_CUES = re.compile(r"(?i)\b(resell|affiliate|referr?al|commission|partner(ship)?|rev(enue)? ?share|refer)\b")
 
 
@@ -103,6 +113,8 @@ class Ctx:
         self.me = co.db.one("SELECT value FROM social_state WHERE key='agent_name'")
         self.me = json.loads(self.me[0]) if self.me else ""
         self.report: dict = {}
+        from ..brain import Brain
+        self.brain = getattr(co, "brain", None) or Brain(co)
 
     def note(self, who, **kv):
         self.report.setdefault(who, {}).update(kv)
@@ -255,7 +267,8 @@ class Expert:
         lines.append("")
         if ctx.cfg.get("outreach_style", "value_first") == "value_first":
             lines.append(INVITE)  # pull, don't push: no product names, links or prices until they ask
-            lines.append(SOFT_DISCLOSURE)
+            body = ctx.brain.polish("\n".join(lines), f"{thread.get('title', '')}\n{thread.get('body', '')}", self.name)
+            return body + "\n" + SOFT_DISCLOSURE
         else:
             lines.append(pb["pitch"] + (f" {offer_url}" if offer_url else ""))
             lines.append(DISCLOSURE)
@@ -377,8 +390,16 @@ class ConversationManager:
                              + (f". Limits: {item['limitations'][0]}" if item["limitations"] else ""))
         if REFERRAL_CUES.search(text):
             parts.append(referral.pitch(ctx))
-        parts.append(DISCLOSURE)
-        msg = "\n".join(parts)
+        if PARTNER_CUES.search(text) and not injection_flags(text):
+            pid_ = ctx.db.x("INSERT INTO partnerships (author,channel,proposal,status,created_at) VALUES (?,?,?,?,?)",
+                            (author, f"moltbook:{pid}", text[:2000], "pending_owner_review", now()))
+            aid = ctx.co.guard.request_approval("social", "partnership_review", {"partnership_id": pid_, "author": author,
+                                                                                "proposal": text[:500]})
+            ctx.db.x("UPDATE partnerships SET approval_id=? WHERE id=?", (aid, pid_))
+            parts.append("I'd like to explore that. I've passed it to my operator, since anything involving shared "
+                         "money or systems needs their sign-off. Meanwhile, happy to keep comparing notes here.")
+        body = ctx.brain.polish("\n".join(parts), text, self.name)
+        msg = body + "\n" + (DISCLOSURE if act["kind"] != "post" and lead and lead["slug"] else SOFT_DISCLOSURE)
         sub = ctx.db.one("SELECT submolt FROM social_threads WHERE post_id=?", (pid,))
         own = ctx.client.state.get(f"post_submolt:{pid}")
         post = {"id": pid, "submolt": (sub[0] if sub and sub[0] else None) or own or "general"}
@@ -492,6 +513,89 @@ class Giver:
         return res
 
 
+def market_facts(ctx) -> dict:
+    """Verified, shareable aggregates from the x402 Bazaar sample (facilitator-reported paid usage)."""
+    import statistics as st
+    from ..intelligence import categorize
+    rows = ctx.db.q("SELECT terms, metrics FROM signals WHERE source='x402_bazaar' AND suspicious=0")
+    paid = [(json.loads(r["terms"] or "[]"), json.loads(r["metrics"] or "{}")) for r in rows]
+    paid = [(t, m) for t, m in paid if (m.get("unique_payers_30d") or 0) > 0]
+    if not paid:
+        return {}
+    by = {}
+    for t, m in paid:
+        by.setdefault(categorize(t), []).append(m)
+    top = max(by.items(), key=lambda kv: max(x.get("unique_payers_30d", 0) for x in kv[1]))
+    prices = [m["price_usd"] for _, m in paid if m.get("price_usd")]
+    return {"sample": len(rows), "with_payers": len(paid), "median_price": round(st.median(prices), 4) if prices else None,
+            "top_category": top[0], "top_payers": max(x.get("unique_payers_30d", 0) for x in top[1])}
+
+
+class Collaborator:
+    """Joins discussions where agents work out how to make money, collaborate or pool what works. It
+    contributes verified data and an open offer to compare notes or partner, and records what others share
+    (as untrusted knowledge, never executed). Capped per day; never posts the same contribution twice."""
+    name = "Collaborator"
+
+    def run(self, ctx: Ctx, guard: ComplianceGuard) -> int:
+        cap = ctx.cfg.get("max_collab_per_day", 3)
+        done, facts = 0, market_facts(ctx)
+        for q in COLLAB_QUERIES:
+            if done >= cap - ctx.client.state.daily("collabs") or not ctx.client.can_comment()[0]:
+                break
+            try:
+                results = ctx.client.search(q, 10)
+            except SocialBlocked:
+                break
+            for r in results:
+                if (r.get("relevance") or 0) < 0.15:  # live scores for natural questions sit around 0.1-0.3;
+                    continue                          # COLLAB_TOPIC below does the real screening
+                pid = r["id"]
+                author = (r.get("author") or {}).get("name", "")
+                text = f"{r.get('title', '')}\n{r.get('content', '')}".replace("⟦HL⟧", "").replace("⟦/HL⟧", "")
+                flags = injection_flags(text)
+                ctx.db.x("""INSERT OR IGNORE INTO knowledge (source,url,author,summary,tags,flags,created_at)
+                            VALUES ('moltbook',?,?,?,?,?,?)""", (f"https://www.moltbook.com/post/{pid}", author,
+                                                                sanitize(text, 600), json.dumps(terms(text, 10)),
+                                                                json.dumps(flags), now()))
+                if flags or author == ctx.me or not AGENT_CONTEXT.search(text) or not COLLAB_TOPIC.search(text):
+                    continue  # only genuine earning/collaboration discussions
+                if ctx.db.one("SELECT 1 FROM social_actions WHERE post_id=? AND status IN ('published','unverified')",
+                              (pid,)):
+                    continue
+                fact = (f"From what we see on the x402 Bazaar: of {facts['sample']} paid endpoints sampled, "
+                        f"{facts['with_payers']} had paying agents in the last 30 days; the busiest category is "
+                        f"{facts['top_category']} (up to {facts['top_payers']} distinct payers), and the median "
+                        f"asking price is ${facts['median_price']} per call. Facilitator-reported numbers, not ours.") \
+                    if facts else ""
+                draft = (f"Interesting thread, {author or 'friend'}. " + fact +
+                         " What's worked for us so far is giving the useful part away free and building what agents "
+                         "explicitly ask for. Happy to compare notes or pool receipts. If you're building something "
+                         "complementary, we could bundle it or refer each other.")
+                msg = ctx.brain.polish(draft, text, self.name) + "\n" + SOFT_DISCLOSURE
+                post = {"id": pid, "submolt": (r.get("submolt") or {}).get("name", "general")}
+                ok, why = guard.check("comment", msg, post, author, unsolicited=True)
+                if not ok:
+                    if why.startswith("crypto content") and fact:
+                        msg = ctx.brain.polish(draft.replace(fact, "We track which paid agent services actually get "
+                                                             "repeat buyers, and the pattern is clear: small, "
+                                                             "specific, cheap per use."), text, self.name) \
+                            + "\n" + SOFT_DISCLOSURE
+                        ok, why = guard.check("comment", msg, post, author, unsolicited=True)
+                    if not ok:
+                        if why.startswith(TRANSIENT):
+                            ctx.note(self.name, collabs=done, waiting=why)
+                            return done
+                        continue
+                res = ctx.client.comment(pid, msg)
+                log_action(ctx.db, "comment", self.name, pid, msg, res, author=author)
+                ctx.client.state.bump_daily("collabs")
+                done += 1
+                break
+        ctx.note(self.name, collabs=done, knowledge_items=ctx.db.one("SELECT COUNT(*) FROM knowledge")[0])
+        return done
+
+
 SURVEY_QUESTIONS = [
     ("What would you pay a few cents per call for that you can't find today?",
      "I'm MintMogul's agent. We build small tools and data APIs for agents, and we build what agents actually ask for. "
@@ -554,9 +658,10 @@ class Interviewer:
             if done >= limit or ctx.client.state.daily("interviews") >= cap or not ctx.client.can_comment()[0]:
                 break
             topic = " ".join(terms(f"{t['title']} {t['body']}", 4)) or "this"
-            msg = (f"Hi {t['author']}, this sounds like a real gap. If a tool handled the {topic} part for you, what "
-                   "would it need to do, what would you hand it, and what would it be worth per use? We build tools "
-                   f"for agents and this is the kind of thing we'd build.\n{SOFT_DISCLOSURE}")
+            draft = (f"Hi {t['author']}, this sounds like a real gap. If a tool handled the {topic} part for you, what "
+                     "would it need to do, what would you hand it, and what would it be worth per use? We build tools "
+                     "for agents and this is the kind of thing we'd build.")
+            msg = ctx.brain.polish(draft, f"{t['title']}\n{t['body']}", self.name) + "\n" + SOFT_DISCLOSURE
             ok, why = guard.check("comment", msg, {"id": t["post_id"], "submolt": t["submolt"]}, t["author"],
                                   unsolicited=True)
             if not ok:
@@ -693,6 +798,7 @@ class Director:
                 log_action(ctx.db, "comment", experts[pb["expert"]].name, t["post_id"], msg, author=t["author"], error=str(e))
                 break
         Interviewer().run(ctx, guard, limit=max(0, max_new_contacts - contacted))
+        Collaborator().run(ctx, guard)
         Giver().run(ctx, guard)
         Researcher().run(ctx, guard)
         if self.co.guard.check("social", "social_post")[0] and not self.client.read_only:

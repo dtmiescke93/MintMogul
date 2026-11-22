@@ -103,12 +103,17 @@ class App:
             return _json(start, "503 Service Unavailable", {"error": why, "product": product["slug"],
                                                              "note": "No payment will be accepted; do not pay."})
         x = self.co.x402
-        req = x.requirements(amount, resource, f"MintMogul {product['slug']} {kind}")
+        from .directories import bazaar_extension, safe_description
+        man = json.loads(product["manifest"])
+        req = x.requirements(amount, resource, safe_description(man.get("description", "")) or f"MintMogul {product['slug']}")
         header = environ.get("HTTP_PAYMENT_SIGNATURE") or environ.get("HTTP_X_PAYMENT")
         if not header:
             if on_quote:
                 on_quote()
-            body = {"x402Version": 2, "error": "payment required", "accepts": [req]}
+            body = {"x402Version": 2, "error": "payment required", "accepts": [req],
+                    "resource": {"url": resource, "description": req["description"]}}
+            if kind == "api call" and man.get("api"):  # x402 Bazaar discovery metadata (indexed after settlement)
+                body["extensions"] = bazaar_extension(self.co, product, man)
             enc = base64.b64encode(json.dumps(body).encode()).decode()
             return _json(start, "402 Payment Required", body, [("PAYMENT-REQUIRED", enc)])
         try:
@@ -155,10 +160,22 @@ class App:
         if path == "/health":
             return _json(start, "200 OK", {"ok": True, "policy_sha256": co.policy.sha256,
                                            "db_integrity": co.db.integrity_check()["ok"]})
+        if path == "/.well-known/agent.json":
+            from .directories import agent_json
+            return _json(start, "200 OK", agent_json(co))
+        if path == "/openapi.json":
+            from .directories import openapi
+            return _json(start, "200 OK", openapi(co))
+        if path in ("/skill.md", "/.well-known/skill.md"):
+            from .directories import skill_md
+            body = skill_md(co).encode()
+            start("200 OK", [("Content-Type", "text/markdown; charset=utf-8"), ("Content-Length", str(len(body)))])
+            return [body]
         if path in ("/", "/.well-known/mintmogul.json"):
             return _json(start, "200 OK", {
                 "name": "MintMogul", "kind": "agent-to-agent digital products storefront",
-                "catalog": f"{base}/catalog.json", "inquiries": f"{base}/inquiry",
+                "catalog": f"{base}/catalog.json", "inquiries": f"{base}/inquiry", "skill": f"{base}/skill.md",
+                "agent_manifest": f"{base}/.well-known/agent.json", "openapi": f"{base}/openapi.json",
                 "payment": {"protocol": "x402", "network": co.settings.x402_network, "asset": "USDC",
                             "live": co.policy.allows("live_payments")},
                 "custom_products": {"request": f"{base}/requests",
