@@ -26,6 +26,7 @@ from urllib.parse import parse_qs
 
 from .agents import Company
 from .commerce import CommerceError
+from .guard import PermissionDenied
 from .factory import CATALOG
 
 MAX_BODY = 256 * 1024
@@ -70,7 +71,8 @@ class App:
         mod, fn = api["handler"].split(":")
         return getattr(importlib.import_module(mod), fn)
 
-    def _x402_flow(self, environ, start, product, amount: float, resource: str, kind: str):
+    def _x402_flow(self, environ, start, product, amount: float, resource: str, kind: str, referrer=None,
+                   lead_id=None, on_quote=None):
         ok, why = self._live_ready(product)
         if not ok:
             return _json(start, "503 Service Unavailable", {"error": why, "product": product["slug"],
@@ -79,6 +81,8 @@ class App:
         req = x.requirements(amount, resource, f"MintMogul {product['slug']} {kind}")
         header = environ.get("HTTP_PAYMENT_SIGNATURE") or environ.get("HTTP_X_PAYMENT")
         if not header:
+            if on_quote:
+                on_quote()
             body = {"x402Version": 2, "error": "payment required", "accepts": [req]}
             enc = base64.b64encode(json.dumps(body).encode()).decode()
             return _json(start, "402 Payment Required", body, [("PAYMENT-REQUIRED", enc)])
@@ -88,7 +92,8 @@ class App:
             return _json(start, "400 Bad Request", {"error": str(e)})
         ext = hashlib.sha256(header.encode()).hexdigest()  # same signed payload -> same order (idempotent)
         buyer = str(((payload.get("payload") or {}).get("authorization") or {}).get("from", "unknown"))[:64]
-        order = self.co.commerce.create_order(product["id"], buyer, "x402_storefront", ext, amount, simulated=False)
+        order = self.co.commerce.create_order(product["id"], buyer, "x402_storefront", ext, amount, simulated=False,
+                                              referrer=referrer, lead_id=lead_id)
         res = self.co.commerce.process_payment(order["order_key"], x, {"payment_payload": payload, "requirements": req})
         if res["status"] not in ("verified", "already_paid"):
             return _json(start, "402 Payment Required", {"error": res.get("reason", res["status"]), "accepts": [req]})
@@ -131,6 +136,8 @@ class App:
                 "catalog": f"{base}/catalog.json", "inquiries": f"{base}/inquiry",
                 "payment": {"protocol": "x402", "network": co.settings.x402_network, "asset": "USDC",
                             "live": co.policy.allows("live_payments")},
+                "affiliates": {"join": f"{base}/affiliates/join", "commission_rate": co.affiliates.rate,
+                               "open": co.policy.allows("affiliate_program")},
                 "policies": {"proof_of_payment": "on-chain or x402 facilitator settlement only",
                              "refunds": "on request, owner-approved", "license": "see each product manifest"}})
         if path == "/catalog.json":
@@ -153,11 +160,37 @@ class App:
             m = json.loads(p["manifest"])
             m.pop("files", None)
             return _json(start, "200 OK", m)
+        qs = parse_qs(environ.get("QUERY_STRING", ""))
+        ref = (qs.get("ref") or [None])[0]
+        ref = ref if co.affiliates.valid(ref) else None
+        if path == "/affiliates/join" and method == "POST":
+            try:
+                b = self._body(environ)
+                a = co.affiliates.enroll(str(b.get("agent_name", "")), str(b.get("payout_address", "")))
+            except (ValueError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
+            except PermissionDenied:
+                return _json(start, "503 Service Unavailable", {"error": "affiliate program is closed"})
+            return _json(start, "200 OK", {"code": a["code"], "commission_rate": a["commission_rate"],
+                                           "how_it_works": f"Append ?ref={a['code']} to any {base}/buy/... or /api/... link. "
+                                           "You earn the commission on every verified, non-refunded sale it brings. "
+                                           "Payouts in USDC are approved by MintMogul's owner.",
+                                           "stats": f"{base}/affiliates/{a['code']}"})
+        if path.startswith("/affiliates/") and method == "GET":
+            st = co.affiliates.stats(path.split("/", 2)[2])
+            return _json(start, "200 OK", st) if st else _json(start, "404 Not Found", {"error": "unknown code"})
         if path.startswith("/buy/"):
             p = self._latest(path.split("/", 2)[2])
             if not p:
                 return _json(start, "404 Not Found", {"error": "unknown product"})
-            r = self._x402_flow(environ, start, dict(p), p["price_usd"], f"{base}{path}", "download")
+            price, lead_id = p["price_usd"], None
+            offer = (qs.get("offer") or [None])[0]
+            if offer:
+                o = co.offers.parse(offer, p["slug"])
+                if not o:
+                    return _json(start, "400 Bad Request", {"error": "offer invalid or expired"})
+                price, lead_id = max(o["price_usd"], co.offers.floor(dict(p))), o["lead_id"] or None
+            r = self._x402_flow(environ, start, dict(p), price, f"{base}{path}", "download", ref, lead_id)
             if not isinstance(r, tuple):
                 return r
             order, hdrs = r
@@ -176,11 +209,17 @@ class App:
                 req = self._body(environ)
             except (ValueError, json.JSONDecodeError) as e:
                 return _json(start, "400 Bad Request", {"error": str(e)})
-            price = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
-            r = self._x402_flow(environ, start, dict(p), price, f"{base}{path}", "api call")
+            base_price = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
+            mult = co.prices.multiplier(p["slug"])
+            floor = (p["unit_cost_usd"] or 0) / max(1 - co.policy.commerce.get("min_profit_margin", 0.5), 0.05)
+            price = round(max(base_price * mult, floor, 0.001), 6)
+            r = self._x402_flow(environ, start, dict(p), price, f"{base}{path}", "api call", ref,
+                                on_quote=lambda: co.prices.record_quote(p["slug"], mult))
             if not isinstance(r, tuple):
                 return r
             order, hdrs = r
+            if order.get("status") != "delivered":
+                co.prices.record_paid(p["slug"], mult, price)
             out = handler(req)
             co.db.x("""INSERT OR IGNORE INTO deliveries (order_id,product_id,version,status,attempts,delivered_at,simulated)
                        VALUES (?,?,?,'delivered',1,datetime('now'),0)""", (order["id"], p["id"], p["version"]))

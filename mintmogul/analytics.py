@@ -12,10 +12,12 @@ def finance(db: DB) -> dict:
         def row(kind, sim=sim):
             return float(db.one("SELECT COALESCE(SUM(amount),0) FROM ledger WHERE kind=? AND simulated=?", (kind, sim))[0])
         revenue, fees, cost, refunds = row("revenue"), row("marketplace_fee"), row("delivery_cost"), row("refund")
+        commissions = row("affiliate_commission")
         spend = float(db.one("SELECT COALESCE(SUM(amount),0) FROM spend")[0]) if sim == 0 else 0.0
         out[label] = {"verified_revenue": round(revenue, 6), "marketplace_fees": round(-fees, 6),
                       "delivery_costs": round(-cost, 6), "refunds": round(-refunds, 6), "operating_spend": round(spend, 6),
-                      "net_profit": round(revenue + fees + cost + refunds - spend, 6),
+                      "affiliate_commissions": round(-commissions, 6),
+                      "net_profit": round(revenue + fees + cost + refunds + commissions - spend, 6),
                       "orders": db.one("SELECT COUNT(*) FROM orders WHERE simulated=?", (sim,))[0],
                       "verified_payments": db.one("SELECT COUNT(*) FROM payments WHERE status='verified' AND simulated=?",
                                                   (sim,))[0],

@@ -27,6 +27,7 @@ from .discovery.adapters import ALL_ADAPTERS, X402Bazaar
 from .factory import Factory, ProductSpec
 from .factory.builders import default_registry
 from .factory.pricing import Pricing
+from .growth import Affiliates, Offers, PriceExperiments
 from .guard import Guard, PermissionDenied
 from .http import Http
 from .intelligence import rank_opportunities
@@ -103,7 +104,11 @@ class Company:
         self.qa = QA(self.policy)
         self.pricing = Pricing(self.db, self.policy)
         self.factory = Factory(self.db, self.settings, self.registry, self.qa, self.pricing, self.guard)
-        self.commerce = Commerce(self.db, self.guard, self.settings.secret(), self.settings.public_base_url)
+        self.offers = Offers(self.settings.secret(), self.policy)
+        self.affiliates = Affiliates(self.db, self.guard, self.policy)
+        self.prices = PriceExperiments(self.db, self.policy)
+        self.commerce = Commerce(self.db, self.guard, self.settings.secret(), self.settings.public_base_url,
+                                 affiliates=self.affiliates)
         self.listings = ListingManager(self.db, self.guard, self.settings)
         self.sales = SalesAgent(self.db, self.guard, self.policy)
         self.paper = PaperPayments(self.settings.secret())

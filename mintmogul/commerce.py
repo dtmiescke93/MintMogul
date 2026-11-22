@@ -29,12 +29,14 @@ class CommerceError(Exception):
 
 
 class Commerce:
-    def __init__(self, db: DB, guard: Guard, secret: bytes, base_url: str = ""):
+    def __init__(self, db: DB, guard: Guard, secret: bytes, base_url: str = "", affiliates=None):
         self.db, self.guard, self.secret, self.base_url = db, guard, secret, base_url.rstrip("/")
+        self.affiliates = affiliates
 
     # ---------------- orders ----------------
     def create_order(self, product_id: int, buyer_id: str, marketplace: str, external_ref: str, amount_due: float,
-                     simulated: bool, listing_id: int | None = None) -> dict:
+                     simulated: bool, listing_id: int | None = None, referrer: str | None = None,
+                     lead_id: int | None = None) -> dict:
         key = hashlib.sha256(f"{marketplace}:{external_ref}".encode()).hexdigest()[:32]
         prod = self.db.one("SELECT * FROM products WHERE id=?", (product_id,))
         if not prod or prod["status"] not in ("validated", "listed"):
@@ -43,9 +45,9 @@ class Commerce:
             raise CommerceError("amount must be positive")
         try:
             self.db.x("""INSERT INTO orders (order_key,product_id,listing_id,buyer_id,marketplace,amount_due,currency,status,
-                         simulated,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                         simulated,created_at,updated_at,referrer,lead_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                       (key, product_id, listing_id, buyer_id[:200], marketplace, round(amount_due, 6), "USDC",
-                       "awaiting_payment", int(simulated), now(), now()))
+                       "awaiting_payment", int(simulated), now(), now(), referrer, lead_id))
             self.guard.audit("sales", "order_created", key, True, product_id=product_id, simulated=simulated)
         except sqlite3.IntegrityError:
             pass  # idempotent: same external ref -> same order
@@ -84,6 +86,11 @@ class Commerce:
                                  used_by=owner[0] if owner else None)
                 return {"status": "rejected", "reason": "transaction already used for another order (replay)"}
             self.guard.audit("payment", "payment_verified", order_key, True, tx_ref=res.tx_ref, simulated=res.simulated)
+            fresh = dict(self.db.one("SELECT * FROM orders WHERE id=?", (order["id"],)))
+            if self.affiliates and not fresh["simulated"]:
+                self.affiliates.accrue(fresh, min(res.amount, float(fresh["amount_due"])))  # never on overpayment
+            if fresh.get("lead_id") and not fresh["simulated"]:
+                self.db.x("UPDATE leads SET stage='won', order_id=? WHERE id=?", (fresh["id"], fresh["lead_id"]))
             return {"status": "verified", "tx_ref": res.tx_ref, "order": dict(self.db.one(
                 "SELECT * FROM orders WHERE id=?", (order["id"],)))}
         self.db.x("UPDATE orders SET status=?, updated_at=? WHERE id=?",
