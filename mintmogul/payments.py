@@ -129,8 +129,17 @@ class X402Facilitator:
     name = "x402"
     simulated = False
 
-    def __init__(self, http, facilitator_url: str, network: str, pay_to: str, evm: EvmUsdcPayments | None = None):
+    def __init__(self, http, facilitator_url: str, network: str, pay_to: str, evm: EvmUsdcPayments | None = None,
+                 settings=None):
         self.http, self.url, self.network, self.pay_to, self.evm = http, facilitator_url.rstrip("/"), network, pay_to, evm
+        self.settings = settings  # for CDP JWT auth (CDP facilitator => Bazaar / Agentic.Market indexing)
+
+    def _post(self, path: str, body: dict) -> dict:
+        from .cdp_auth import auth_headers
+        url = f"{self.url}/{path}"
+        hdrs = auth_headers(self.settings, "POST", url) if self.settings is not None else {}
+        return self.http.post_json(url, "x402_facilitator", body, headers=hdrs) if hdrs else \
+            self.http.post_json(url, "x402_facilitator", body)
 
     def requirements(self, amount_usd: float, resource: str, description: str, timeout: int = 300) -> dict:
         return {"scheme": "exact", "network": self.network, "amount": str(int(round(amount_usd * 1_000_000))),
@@ -155,10 +164,10 @@ class X402Facilitator:
             return PaymentResult("failed", "none", reason="requirements do not match order")
         body = {"x402Version": payload.get("x402Version", 2), "paymentPayload": payload, "paymentRequirements": req}
         try:
-            v = self.http.post_json(f"{self.url}/verify", "x402_facilitator", body)
+            v = self._post("verify", body)
             if not v.get("isValid"):
                 return PaymentResult("failed", "none", reason=f"facilitator verify: {v.get('invalidReason')}", raw=v)
-            s = self.http.post_json(f"{self.url}/settle", "x402_facilitator", body)
+            s = self._post("settle", body)
         except Exception as e:
             return PaymentResult("pending", "none", reason=f"facilitator error: {e}")
         tx = s.get("transaction") or s.get("txHash") or ""

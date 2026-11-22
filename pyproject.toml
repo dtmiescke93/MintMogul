@@ -13,8 +13,9 @@ license = { text = "Proprietary" }
 dependencies = ["jsonschema>=4.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "bandit>=1.7", "pip-audit>=2.7"]
-llm = ["anthropic>=2.12"]  # only for the optional LLM product builder
+dev = ["pytest>=8", "ruff>=0.5", "bandit>=1.7", "pip-audit>=2.7", "cryptography>=42"]
+llm = ["anthropic>=2.12"]  # only for the optional paid LLM product builder
+cdp = ["cryptography>=42"]  # CDP facilitator auth (x402 Bazaar / Agentic.Market indexing)
 
 [project.scripts]
 mintmogul = "mintmogul.cli:main"

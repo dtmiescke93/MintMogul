@@ -71,6 +71,8 @@ class Settings:
     github_token: str = field(default_factory=lambda: os.environ.get("GITHUB_TOKEN", ""))
     # Secret used to sign delivery tokens. Generated into data_dir if not provided.
     delivery_secret: str = field(default_factory=lambda: os.environ.get("MINTMOGUL_DELIVERY_SECRET", ""))
+    cdp_api_key_id: str = field(default_factory=lambda: os.environ.get("CDP_API_KEY_ID", ""))
+    cdp_api_key_secret: str = field(default_factory=lambda: os.environ.get("CDP_API_KEY_SECRET", ""))
     owner_token: str = field(default_factory=lambda: os.environ.get("MINTMOGUL_OWNER_TOKEN", ""))
 
     @property

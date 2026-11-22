@@ -10,6 +10,8 @@ every cycle (`directories` step) once `MINTMOGUL_PUBLIC_URL` points at the deplo
 | **Circle Agent Marketplace** | Serves `/openapi.json` and prepares the exact intake-form packet: endpoint, OpenAPI URL, payout wallet, description, category. Each cycle checks Circle's public Discovery API to see whether we're live. | Paste the packet (shown in the cycle output under `circle_packet`) into https://forms.gle/7YFzvdmMcn1JH5tF6. Circle reviews listings manually and screens the payout wallet |
 | **OpenClaw / Moltbook-style agents** | Serves `/skill.md`: a skill file any agent can read to discover the catalog, free trial calls, custom requests and the affiliate program. | Nothing |
 
-**Note on the CDP facilitator:** the default facilitator is the free x402.org one, which covers testnets only.
-Bazaar indexing needs the CDP facilitator with authenticated verify/settle, which this codebase doesn't implement yet
-(CDP requests are signed JWTs). That's the next integration step once you have CDP keys.
+**CDP facilitator (Bazaar indexing): implemented.** Set `MINTMOGUL_X402_FACILITATOR=https://api.cdp.coinbase.com/platform/v2/x402`
+and the host secrets `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET` (an Ed25519 key from the CDP portal). Every verify and settle
+call then carries a fresh 2-minute EdDSA JWT (`mintmogul/cdp_auth.py`, per CDP's JWT spec). After the first paid call,
+Coinbase indexes the endpoint in the x402 Bazaar and Agentic.Market. The default x402.org facilitator stays free, but it
+covers testnets only.

@@ -187,8 +187,12 @@ class DirectoryAgent:
                                                       .get("outcome"), "errors": r.get("errors")}
             except Exception as e:
                 out["bazaar"][item["row"]["slug"]] = {"error": f"{type(e).__name__}: {e}"[:200]}
-        out["bazaar_indexing"] = ("needs one settled payment through the CDP facilitator (CDP_API_KEY_ID/SECRET); "
-                                  "the current facilitator is " + co.settings.x402_facilitator)
+        cdp_ready = "api.cdp.coinbase.com" in co.settings.x402_facilitator and bool(
+            co.settings.cdp_api_key_id and co.settings.cdp_api_key_secret)
+        out["bazaar_indexing"] = ("ready: payments settle through the CDP facilitator, so each endpoint is indexed after "
+                                  "its first paid call" if cdp_ready else
+                                  "set MINTMOGUL_X402_FACILITATOR=https://api.cdp.coinbase.com/platform/v2/x402 plus "
+                                  "CDP_API_KEY_ID / CDP_API_KEY_SECRET; current facilitator: " + co.settings.x402_facilitator)
         # 2) Open 402: is our manifest known to the registry?
         try:
             m = co.http.get_json(OPEN402_MANIFEST.format(domain=domain), "open402")
