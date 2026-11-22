@@ -164,7 +164,7 @@ def score_cluster(members: list[dict], reliab: dict, calib: dict, policy, builde
 
 def rank_opportunities(db: DB, policy, builders, min_cluster: int = 1) -> list[dict]:
     rows = []
-    for r in db.q("SELECT * FROM signals WHERE duplicate_of IS NULL"):
+    for r in db.q("SELECT * FROM signals WHERE duplicate_of IS NULL AND signal_type!='trend'"):
         d = dict(r)
         d["terms"] = json.loads(d["terms"] or "[]")
         d["metrics"] = json.loads(d["metrics"] or "{}")

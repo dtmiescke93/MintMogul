@@ -259,3 +259,15 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
 - **Bug fixed:** identical needs from DIFFERENT agents were collapsed as duplicates, which undercounted demand. They now
   count as independent signals; same-author repeats are still deduplicated.
 - **Tests:** 111 core tests. ruff and bandit are clean.
+
+## 23. Update: trend-driven NFT/3D creation and the Tool Scout map (2026-11-22)
+- **CoinGecko trending:** a free, keyless discovery adapter that records `trend` signals. These are never treated as
+  purchase intent. Live: 13 trends collected.
+- **Creative director (Strategist):**
+  - Hot generic motifs lead to an original 3D collection (with a generator) or a 2D generative collection (without one).
+  - An IP filter blocks trending brand names and symbols, which is tested; e.g. a "pudgy" prompt is rejected.
+  - Everything stays experimental and not minted.
+- **Tool Scout:** maps the public-apis catalog plus MCP-registry servers. Live: 2,746 tools, 1,136 free with no key,
+  ranked by current demand (the top matches are on-chain data APIs). It's research only, because third-party terms
+  aren't verified and nothing is resold automatically. An unreachable catalog no longer fails the cycle.
+- **Tests:** 116 core tests. ruff and bandit are clean.

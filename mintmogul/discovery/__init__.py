@@ -56,7 +56,9 @@ def store_signals(db: DB, signals: list[Signal]) -> dict:
         text = f"{s.title}\n{s.body}"
         t = terms(text)
         fp = fingerprint(text)
-        if s.signal_type in ("paid_usage", "supply"):
+        if s.signal_type == "trend":
+            level, score = "trend", 0.0  # market momentum, never purchase intent
+        elif s.signal_type in ("paid_usage", "supply"):
             level, score = ("paid_usage", 1.0) if s.signal_type == "paid_usage" else ("supply", 0.0)
         else:
             level, score = classify_intent(text, require_agent_context=s.metrics.get("author_kind") != "agent")
