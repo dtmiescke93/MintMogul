@@ -5,11 +5,10 @@ Nothing here claims a live sale, a live payment, a live marketplace listing or a
 because none of those has happened yet.
 
 ## 0. Repository situation
-- The requested repo `dtmiescke93/mintmogul` **could not be reached**. This session's GitHub credential returned
-  `"Sorry. Your account was suspended" (HTTP 403)` for every API call, and `add_repo` reported no access.
-  The session's own repo (`dtmiescke/kalshi-bot`) was empty, with no commits.
-- **There was no existing MintMogul code to audit or preserve.** MintMogul was built from scratch as its own
-  git repository in `kalshi-bot/mintmogul/` (branch `main`), ready to push once a working GitHub account is connected.
+- The build started in a session whose GitHub account (`dtmiescke`) was suspended, so `dtmiescke93/mintmogul` was
+  unreachable at first. The code was built locally, then pushed here once `dtmiescke93` was connected.
+- The repo held only a placeholder `README.md`, so **there was no existing MintMogul code to audit or preserve.**
+  MintMogul was built from scratch, and its README replaces the placeholder.
 
 ## 1. What was built
 A working Python system, about 5,000 lines including tests, that runs a complete business cycle:
