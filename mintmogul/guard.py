@@ -39,6 +39,9 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "finance": frozenset({"read", "write_ledger"}),
     "learning": frozenset({"read", "write_calibration"}),
     "nft": frozenset({"read", "build_product", "mint_nft"}),
+    "social": frozenset({"read", "fetch_external", "social_read", "social_comment", "social_post", "social_vote",
+                         "social_follow", "write_signals", "respond_inquiry", "negotiate", "create_offer"}),
+    "affiliates": frozenset({"read", "affiliate_enroll", "affiliate_accrue", "request_payout"}),
     "owner": frozenset({"*"}),
 }
 
@@ -54,7 +57,14 @@ POLICY_FLAGS = {
     "wallet_transfer": "wallet_transfers",
     "paid_service": "paid_services",
     "access_private_key": "private_key_access",
+    "social_comment": "social_outreach",
+    "social_post": "social_outreach",
+    "social_vote": "social_outreach",
+    "social_follow": "social_outreach",
+    "affiliate_enroll": "affiliate_program",
 }
+# Outward social actions additionally require public_publishing.
+REQUIRES_PUBLISHING = {"social_comment", "social_post", "social_vote", "social_follow"}
 
 
 class Guard:
@@ -95,6 +105,8 @@ class Guard:
         flag = POLICY_FLAGS.get(action)
         if flag and not self.policy.allows(flag):
             return False, f"policy flag '{flag}' is disabled"
+        if action in REQUIRES_PUBLISHING and not self.policy.allows("public_publishing"):
+            return False, "policy flag 'public_publishing' is disabled"
         return True, "ok"
 
     def require(self, agent: str, action: str, target: str = "", **detail) -> None:

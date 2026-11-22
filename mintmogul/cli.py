@@ -4,6 +4,9 @@
   mintmogul status                                 one-screen summary (JSON)
   mintmogul paper-transaction <slug>               end-to-end SIMULATED purchase + delivery
   mintmogul serve [--host H --port P]              run the x402 storefront
+  mintmogul run                                    always-on: storefront + hourly cycle + social team
+  mintmogul social                                 one social-team tick (read-only unless policy allows)
+  mintmogul reset-breaker                          owner: re-arm Moltbook posting after checking failures
   mintmogul dashboard                              write var/dashboard.html
   mintmogul approvals | approve <id> | reject <id> owner approval queue
   mintmogul integrity                              database + audit-chain integrity check
@@ -48,6 +51,9 @@ def main(argv=None) -> int:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8402)
     sub.add_parser("dashboard")
+    sub.add_parser("run")
+    sub.add_parser("social")
+    sub.add_parser("reset-breaker")
     sub.add_parser("approvals")
     for name in ("approve", "reject"):
         a = sub.add_parser(name)
@@ -55,6 +61,10 @@ def main(argv=None) -> int:
     sub.add_parser("integrity")
     a = ap.parse_args(argv)
 
+    if a.cmd == "run":
+        from .runtime import main as run_main
+        run_main()
+        return 0
     if a.cmd == "serve":
         from .server import serve
         serve(a.host, a.port)
@@ -74,6 +84,14 @@ def main(argv=None) -> int:
                "pending_approvals": co.db.one("SELECT COUNT(*) FROM approvals WHERE status='pending'")[0]}
     elif a.cmd == "paper-transaction":
         out = paper_transaction(co, a.slug)
+    elif a.cmd == "social":
+        from .social.team import Director
+        out = Director(co).tick()
+    elif a.cmd == "reset-breaker":
+        from .social.client import CircuitBreaker, State
+        CircuitBreaker(State(co.db), 1).reset_by_owner()
+        co.guard.audit("owner", "reset_challenge_breaker", "moltbook", True)
+        out = {"breaker": "reset"}
     elif a.cmd == "dashboard":
         from .dashboard import write
         out = {"written": str(write(co))}

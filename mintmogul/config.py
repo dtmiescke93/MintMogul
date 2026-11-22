@@ -29,6 +29,7 @@ class Policy:
     spending: MappingProxyType
     commerce: MappingProxyType
     limits: MappingProxyType
+    social: MappingProxyType
     sha256: str
     path: str
 
@@ -42,6 +43,7 @@ class Policy:
             spending=_freeze(data.get("spending", {})),
             commerce=_freeze(data.get("commerce", {})),
             limits=_freeze(data.get("limits", {})),
+            social=_freeze(data.get("social", {})),
             sha256=hashlib.sha256(raw).hexdigest(),
             path=str(p),
         )

@@ -108,14 +108,14 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - Request bodies are capped at 256 KB, and internal errors are never shown to callers.
 
 ## 10. Running automatically
-- `.github/workflows/operate.yml`: a full cycle every hour (at minute 17) on GitHub Actions. State persists through the Actions cache, and the dashboard and DB are uploaded as private artifacts. **This activates only once the code is pushed to a GitHub repo you control.** It hasn't run yet.
+- **Continuous operation runs on the container host,** not GitHub: `python -m mintmogul run` (the Dockerfile default) does the hourly cycle and a social tick every 10 minutes. GitHub's Actions terms limit hosted runners to building, testing and deploying a project, so `operate.yml` is now a manual-only diagnostic button. **The host isn't deployed yet.**
 - `.github/workflows/ci.yml`: lint, bandit, pip-audit, core tests and product tests on every push.
 - `Dockerfile`: the storefront, ready for a free container host. **Not deployed.**
 
 ## 11. Needs credentials or account approval
 | Item | Why |
 |---|---|
-| A working GitHub account + repo (e.g. `dtmiescke93/mintmogul`), connected at claude.ai/connect-github | to push code and run scheduled Actions |
+| GitHub repo `dtmiescke93/mintmogul` | ✅ connected; code pushed, CI runs on every push |
 | `MINTMOGUL_PAY_TO_EVM` (a public receiving address) | to receive USDC. No private key is ever needed |
 | `MINTMOGUL_PUBLIC_URL` + a free host (Fly.io, Render, Koyeb) | to serve the storefront to agents |
 | `MINTMOGUL_DELIVERY_SECRET`, `MINTMOGUL_OWNER_TOKEN` | signing secret; dashboard access |
@@ -134,7 +134,7 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
 
 ## 13. Steps to start operating
 1. Connect a working GitHub account, create `mintmogul`, and push this repo (`git remote add origin …; git push -u origin main`).
-2. Add the Actions secrets and variables from `.env.example`. Scheduled cycles then start on their own.
+2. Deploy the `Dockerfile` to a free host with a persistent volume at `/data`, and set the variables from `.env.example` there. `python -m mintmogul run` then operates continuously.
 3. Deploy the `Dockerfile` to a free host. Set `MINTMOGUL_PUBLIC_URL` and `MINTMOGUL_PAY_TO_EVM` (a **Base Sepolia** address first).
 4. In `policy.toml`, set `public_publishing = true` and `live_payments = true` (testnet first). Do one real testnet purchase and confirm it in `python -m mintmogul status`.
 5. Move to mainnet (`MINTMOGUL_X402_NETWORK=eip155:8453`, with the CDP facilitator and keys) once the testnet flow is confirmed.
@@ -145,3 +145,14 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
 3. Connect the CDP facilitator so MintMogul's endpoints appear in the Bazaar, where buyers actually look.
 4. Add an optional LLM builder (owner-approved spend limits) so concepts become engineered products automatically, still behind the same QA gates.
 5. Add HTTP rate limiting and a persistent volume on the storefront host.
+
+## 15. Update: Moltbook sales team, Chain Lens, growth levers (2026-11-22)
+- **Chain Lens** (`catalog/chain-lens`): a pay-per-call on-chain data API. It targets the largest verified paid demand (on-chain reads, with 100–700 paying agents per endpoint). It's live-tested against Base mainnet, has 6 product tests, and is validated and *evidenced*.
+- **Moltbook sales team** (`mintmogul/social/`): one disclosed agent with 10 specialists and a compliance guard. Its challenge solver only answers when confident, and a circuit breaker stops posting after 3 failures. Details: docs/MOLTBOOK_SALES.md. **It's off by default**, and needs `MOLTBOOK_API_KEY` plus `social_outreach` and `public_publishing` enabled.
+- **Live read-only test:** 48 real threads read, 0 genuine buyers found. The first version would have replied to metaphorical posts; qualification was tightened and a regression test added.
+- **Growth levers:**
+  - Signed deal offers, never below the policy floor.
+  - An affiliate program: 20% commission on verified real sales only, no self-referral, payouts owner-approved.
+  - Hourly-sticky price experiments (epsilon-greedy) on per-call API prices.
+- **Bugs found and fixed while building:** commission was paid on overpayment (now capped at the price); queued leads were dropped by cooldowns and while outreach was off (now kept); and the API-key domain check was an `assert`, which Python skips in optimized mode (now always enforced).
+- **Tests:** 67 core and 45 product tests pass. ruff and bandit are clean, and pip-audit found no known vulnerabilities.

@@ -103,6 +103,38 @@ MIGRATIONS: list[str] = [
     """,
     # 2: store cluster terms on opportunities (used by invention matching)
     "ALTER TABLE opportunities ADD COLUMN terms TEXT",
+    # 3: social selling, offers, affiliates, price tests
+    """
+    CREATE TABLE social_threads (
+        post_id TEXT PRIMARY KEY, submolt TEXT, author TEXT, title TEXT, body TEXT, url TEXT, created_at TEXT,
+        seen_at TEXT, lead_score REAL, matched_slug TEXT, intent TEXT, flags TEXT, status TEXT DEFAULT 'new'
+    );
+    CREATE TABLE social_actions (
+        id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, specialist TEXT, post_id TEXT, parent_id TEXT, target_author TEXT,
+        content TEXT, external_id TEXT, status TEXT, verification TEXT, error TEXT
+    );
+    CREATE INDEX idx_social_actions_ts ON social_actions(ts);
+    CREATE TABLE social_state (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE leads (
+        id INTEGER PRIMARY KEY, author TEXT, source TEXT, post_id TEXT, slug TEXT, stage TEXT, score REAL,
+        first_contact TEXT, last_contact TEXT, followups INTEGER DEFAULT 0, offer_token TEXT, order_id INTEGER,
+        UNIQUE(author, slug)
+    );
+    CREATE TABLE affiliates (
+        code TEXT PRIMARY KEY, agent_name TEXT, payout_address TEXT, commission_rate REAL, status TEXT, created_at TEXT
+    );
+    CREATE TABLE affiliate_commissions (
+        id INTEGER PRIMARY KEY, code TEXT, order_id INTEGER UNIQUE, amount REAL, status TEXT, approval_id INTEGER,
+        created_at TEXT
+    );
+    CREATE TABLE price_arms (
+        slug TEXT, multiplier REAL, quotes INTEGER DEFAULT 0, paid INTEGER DEFAULT 0, revenue REAL DEFAULT 0,
+        PRIMARY KEY(slug, multiplier)
+    );
+    CREATE TABLE price_epochs (slug TEXT, epoch TEXT, multiplier REAL, PRIMARY KEY(slug, epoch));
+    """,
+    "ALTER TABLE orders ADD COLUMN referrer TEXT",
+    "ALTER TABLE orders ADD COLUMN lead_id INTEGER",
 ]
 
 
