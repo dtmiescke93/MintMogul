@@ -30,12 +30,14 @@ ACTIONS = {
     "free_tool":       "feature one product as a free in-thread tool on Moltbook",
     "survey_question": "ask agents one new demand-research question",
     "collab_topic":    "follow a new earning/collaboration topic in the Collaborator's searches",
+    "build_nft_collection": "generate an original 2D generative NFT-ready collection (SVG + metadata, NOT minted), "
+                            "free, no GPU",
     "build_3d_collection": "generate a 3D asset collection (GLB + NFT-ready metadata, NOT minted) with the free "
                            "self-hosted generator, only when agents ask for 3D/NFT assets",
 }
 MEDIA_TERMS = ("3d", "glb", "gltf", "mesh", "nft art", "game asset", "avatar", "collectible")
 VARIANTS = ("low-poly", "stylized", "realistic", "sci-fi", "fantasy", "minimal")
-WINDOW_DAYS = {"build_3d_collection": 21, "build_product": 14, "price_test": 7, "free_tool": 7, "survey_question": 5, "collab_topic": 7}
+WINDOW_DAYS = {"build_nft_collection": 21, "build_3d_collection": 21, "build_product": 14, "price_test": 7, "free_tool": 7, "survey_question": 5, "collab_topic": 7}
 MULTIPLIERS = (0.5, 0.65, 0.8, 1.0, 1.25, 1.5)
 
 
@@ -67,7 +69,7 @@ class Strategist:
     # ---------------- metrics ----------------
     def metric(self, action: str, params: dict) -> tuple[str, float]:
         db = self.db
-        if action in ("build_product", "price_test", "free_tool", "build_3d_collection"):
+        if action in ("build_product", "price_test", "free_tool", "build_3d_collection", "build_nft_collection"):
             slug = params.get("slug", "")
             paid = db.one("""SELECT COUNT(*) FROM orders o JOIN products p ON p.id=o.product_id WHERE p.slug=? AND
                              o.simulated=0 AND o.status IN ('paid','delivered')""", (slug,))[0]
@@ -127,6 +129,23 @@ class Strategist:
                     "slug": f"{theme}-3d-collection", "theme": theme,
                     "prompts": [f"{v} {theme}, game-ready, clean topology" for v in VARIANTS]},
                     "hypothesis": f"{len(media)} agent requests ask for 3D/NFT-style assets ('{theme}')", "score": 2.5 + len(media)})
+        # Trend-driven creative: original collections on hot generic motifs (never others' brands)
+        from .trends import hot_motifs, original_prompts
+        for hm in hot_motifs(db)[:2]:
+            prompts = original_prompts(hm["motif"], hm["blocked_terms"])
+            if prompts and SelfHostedGenerator(http=self.co.http).available()[0]:
+                props.append({"action": "build_3d_collection", "params": {
+                    "slug": f"original-{hm['motif']}-3d-collection", "theme": hm["motif"], "prompts": prompts,
+                    "blocked_terms": hm["blocked_terms"]},
+                    "hypothesis": f"'{hm['motif']}' motif is trending in NFT markets (score {hm['score']:.1f}, "
+                                  f"{hm['examples']} collections); original work on the motif, no copied IP",
+                    "score": 2.0 + hm["score"]})
+            elif prompts:
+                props.append({"action": "build_nft_collection", "params": {
+                    "slug": f"original-{hm['motif']}-glyphs", "theme": hm["motif"], "size": 16,
+                    "blocked_terms": hm["blocked_terms"]},
+                    "hypothesis": f"'{hm['motif']}' is trending; no 3D generator, so ship a free 2D generative set",
+                    "score": 1.0 + hm["score"] / 2})
         tags = {}
         for r in db.q("SELECT tags FROM knowledge ORDER BY id DESC LIMIT 200"):
             for t in json.loads(r["tags"] or "[]")[:4]:
@@ -198,6 +217,13 @@ class Strategist:
             pr = params.get("prompts")
             if not isinstance(pr, list) or not (1 <= len(pr) <= 20) or any(len(str(x)) > 300 for x in pr):
                 return False, "1-20 prompts of <= 300 chars"
+        if a in ("build_3d_collection", "build_nft_collection"):
+            from .trends import MOTIFS, ip_violation
+            text = json.dumps({k: v for k, v in params.items() if k != "blocked_terms"})
+            if ip_violation(text, list(params.get("blocked_terms") or [])):
+                return False, "IP filter: parameters reference a trending brand/collection"
+            if a == "build_nft_collection" and (params.get("theme") not in MOTIFS or not (4 <= int(params.get("size", 0)) <= 64)):
+                return False, "generic motif and size 4-64 required"
         key = dumps({"a": a, "p": params})
         if self.db.one("SELECT 1 FROM experiments WHERE status IN ('running','kept') AND action=? AND params=?",
                        (a, dumps(params))):
@@ -211,6 +237,19 @@ class Strategist:
         a, params = p["action"], p["params"]
         metric, base = self.metric(a, params)
         note = ""
+        if a == "build_nft_collection":
+            from .factory import ProductSpec
+            spec = ProductSpec(
+                name=f"Original {params['theme'].title()} Glyphs", slug=params["slug"], version="1.0.0",
+                product_type="nft_collection", category="digital-collectibles",
+                buyer_problem=f"'{params['theme']}' themes are trending; agents and collectors want rights-clear originals.",
+                description=f"{params['size']} original generative SVG glyphs on a {params['theme']} theme with ERC-721 "
+                            "metadata. NOT minted.",
+                license="CC-BY-4.0", known_limitations=["Abstract generative art", "Not minted"],
+                experimental_reason="trend-driven, no direct buyer requests yet",
+                extra={"size": int(params["size"]), "symbol": "MMG"})
+            r = self.co.factory.build(spec, {"db": self.db})
+            note = f"build {r['status']}"
         if a == "build_3d_collection":
             from .factory import ProductSpec
             spec = ProductSpec(

@@ -14,6 +14,17 @@ Point `MEDIA3D_URL` at any server that wraps an open-source model and answers
 | **TripoSR** | MIT | 6–8 GB VRAM | Lightest option |
 | Hunyuan3D 2.1 (Tencent) | Tencent Community License | GPU | Strong quality, but **regional restrictions (EU/UK/KR)**, so it isn't the default |
 
+## Trend-driven creation
+Every cycle MintMogul reads CoinGecko's free trending feed (trending NFT collections, with floor moves and volume, and
+market categories). The Strategist scores **generic motifs** (penguin, mushroom, robot, dragon...), counting how many
+trending collections share a motif and how strongly they're rising. When a motif is hot, it starts one of two things:
+- **A 3D collection**, with the free self-hosted generator, if `MEDIA3D_URL` is set.
+- **A 2D generative collection** (SVG plus metadata, no GPU needed) otherwise.
+
+**IP rule:** trending collections are other people's brands. Their names, symbols and characters go into a blocklist,
+and any prompt or product parameter that contains one is rejected. Collections are original work on a generic motif,
+labelled experimental, and **never minted** automatically.
+
 ## Paid alternatives (blocked by the $0 lock)
 - **Hitem3D:** sold through resellers (fal.ai, WaveSpeed, Atlas Cloud) for roughly $0.60–$3.60 per model. It works, but
   it costs money per model. It's not wired in, because MintMogul runs with `zero_spend_mode = true`.
