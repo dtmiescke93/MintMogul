@@ -2,6 +2,8 @@
 
     provider = "none"    (default) template replies only, free and deterministic
     provider = "ollama"  free, open models (Llama, Qwen, Mistral...) via a local Ollama server (OLLAMA_URL)
+    provider = "colibri" free, local frontier open models (Qwen3.6, DeepSeek V4, GLM-5.2...) via a self-hosted
+                         colibri server (github.com/JustVugg/colibri, Apache-2.0; OpenAI-compatible, COLIBRI_URL)
     provider = "claude"  Claude Opus 5.5 via the Anthropic SDK; paid, so every call is pre-authorised
                          against the owner's spending limits
 
@@ -48,13 +50,16 @@ class Brain:
         self.free_base = os.environ.get("FREE_LLM_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
         self.free_key = os.environ.get("FREE_LLM_API_KEY", "")
         self.free_model = os.environ.get("FREE_LLM_MODEL", "qwen/qwen3-32b:free")
+        self.colibri_url = os.environ.get("COLIBRI_URL", "http://127.0.0.1:8000").rstrip("/")
+        self.colibri_model = os.environ.get("COLIBRI_MODEL", cfg.get("brain_colibri_model", "qwen36-35b"))
+        self.colibri_key = os.environ.get("COLI_API_KEY", "")
 
     def enabled(self) -> bool:
         if self.provider == "claude" and self.co.policy.autonomy.get("zero_spend_mode", True):
             return False  # $0 lock: never call a paid model
         if self.provider == "free_api":
             return bool(self.free_key) and self._free_model_ok()
-        return self.provider in ("ollama", "claude")
+        return self.provider in ("ollama", "colibri", "claude")
 
     def _free_model_ok(self) -> bool:
         # On OpenRouter only ':free' model ids are zero-cost; refuse anything else.
@@ -74,6 +79,8 @@ class Brain:
             return self._ollama(messages)
         if self.provider == "free_api":
             return self._free_api(messages)
+        if self.provider == "colibri":
+            return self._colibri(messages)
         return self._claude_call(messages)
 
     def raw(self, prompt: str) -> str:
@@ -90,6 +97,17 @@ class Brain:
         body = {"model": self.ollama_model, "messages": messages, "stream": False, "options": {"temperature": 0.6}}
         _, _, raw = self.http.request("POST", self.ollama_url + "/api/chat", "ollama", body=body)
         return (json.loads(raw).get("message") or {}).get("content", "")
+
+    def _colibri(self, messages) -> str:
+        """colibri's OpenAI-compatible /v1/chat/completions on the owner's own machine: $0 per call."""
+        if not re.match(r"^(https://[\w.\-]+|http://(127\.0\.0\.1|localhost|colibri))(:\d+)?$", self.colibri_url):
+            raise ValueError("COLIBRI_URL must be https or a local/compose host")
+        body = {"model": self.colibri_model, "messages": messages, "temperature": 0.6, "max_tokens": 800,
+                "stream": False}
+        headers = {"Authorization": f"Bearer {self.colibri_key}"} if self.colibri_key else {}
+        _, _, raw = self.http.request("POST", self.colibri_url + "/v1/chat/completions", "colibri", body=body,
+                                      headers=headers)
+        return ((json.loads(raw).get("choices") or [{}])[0].get("message") or {}).get("content", "")
 
     def _claude_call(self, messages) -> str:
         pending = self.co.db.one("SELECT 1 FROM approvals WHERE status='pending' AND action='spend' "

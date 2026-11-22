@@ -1,4 +1,6 @@
 import json
+
+import pytest
 import time
 
 from mintmogul.agents import CEO
@@ -151,3 +153,35 @@ def test_cycle_includes_directories(make_company):
     co = make_company()
     s = CEO(co).run_cycle(["discover", "predict", "build", "list", "directories"])
     assert s["directories"]["status"] == "waiting_for_public_url"
+
+
+class FakeColibri:
+    def __init__(self, reply):
+        self.reply, self.calls = reply, []
+
+    def request(self, method, url, source, body=None, headers=None, **kw):
+        self.calls.append((url, source, body, headers))
+        return 200, {}, json.dumps({"choices": [{"message": {"content": self.reply}}]}).encode()
+
+
+def test_brain_colibri_local_openai_compatible(make_company, monkeypatch):
+    import re
+
+    from mintmogul.config import Policy
+    co = make_company()
+    p = co.settings.data_dir.parent / "policy.toml"
+    p.write_text(re.sub(r'brain_provider = "none"', 'brain_provider = "colibri"', p.read_text()))
+    co.policy = Policy.load(p)
+    draft = "Check the receipt status and confirmations yourself."
+    f = FakeColibri("Worth checking the receipt status and confirmations yourself.")
+    b = Brain(co, http=f)
+    assert b.enabled() and b.polish(draft, "thread") == f.reply
+    url, source, body, headers = f.calls[0]
+    assert url == "http://127.0.0.1:8000/v1/chat/completions" and source == "colibri"
+    assert body["model"] == "qwen36-35b" and headers == {}
+    assert Brain(co, http=FakeColibri("Buy at https://evil.example now")).polish(draft) == draft
+    monkeypatch.setenv("COLIBRI_URL", "http://evil.example:8000")  # plain http only to local/compose hosts
+    assert Brain(co, http=FakeColibri("x")).polish(draft) == draft
+    from mintmogul.http import Http
+    with pytest.raises(ValueError):
+        Http(co.db).request("GET", "http://colibri.evil.example/v1", "colibri")

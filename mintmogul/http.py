@@ -63,7 +63,8 @@ class Http:
     def request(self, method: str, url: str, source: str, *, headers=None, body=None, check_robots=False,
                 retries: int = 2) -> tuple[int, dict, bytes]:
         local_ok = url.startswith("http://127.0.0.1") or (
-            source in ("ollama", "media3d") and url.split("/")[2].split(":")[0] in ("localhost", "ollama", "media3d"))
+            source in ("ollama", "media3d", "colibri")
+            and url.split("/")[2].split(":")[0] in ("localhost", "ollama", "media3d", "colibri"))
         if not url.startswith("https://") and not local_ok:
             raise ValueError("only https URLs are allowed")
         if check_robots and not self.robots_allowed(url):
