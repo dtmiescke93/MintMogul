@@ -23,6 +23,7 @@ llm_builder = false           # Claude writes new products for unserved demand (
 llm_products_require_owner_review = true  # LLM-built products wait for `mintmogul approve-product <slug>`
 llm_builder_requires_sandbox = true       # never execute LLM-written code unless it can run with NO network
 llm_builder_provider = "free" # free = build with the $0 brain (ollama / free_api); claude = paid (blocked by zero_spend)
+ventures_max = 16             # cap on self-cloned sales ventures (internal units; one social identity)
 zero_spend_mode = true        # HARD $0: disables every paid service (Claude builder/brain) regardless of other flags
 strategist_enabled = true     # the Strategist chooses and runs its own $0 experiments within the action menu
 strategist_max_new_experiments_per_day = 2
