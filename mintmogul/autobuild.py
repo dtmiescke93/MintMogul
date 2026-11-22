@@ -260,6 +260,10 @@ class LlmBuilder:
             return False, "policy flag 'llm_builder' is disabled"
         if not self.co.policy.allows("paid_services"):
             return False, "policy flag 'paid_services' is disabled"
+        if self._client is None:
+            import importlib.util
+            if importlib.util.find_spec("anthropic") is None:
+                return False, "anthropic SDK not installed (pip install 'mintmogul[llm]')"
         return True, "ok"
 
     def client(self):
@@ -269,7 +273,10 @@ class LlmBuilder:
         return self._client
 
     def _call(self, messages: list) -> tuple[dict | None, float, str]:
-        import anthropic
+        try:
+            from anthropic import BadRequestError
+        except ImportError:  # injected test/alternate client without the SDK installed
+            BadRequestError = ()  # noqa: N806 - `except ()` matches nothing
         kwargs = dict(model="claude-opus-5-5", max_tokens=64000, system=SYSTEM, messages=messages,
                       thinking={"type": "adaptive"}, output_config={"effort": "high", "format": {
                           "type": "json_schema", "schema": BUILD_SCHEMA}})
@@ -277,7 +284,7 @@ class LlmBuilder:
             with self.client().beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default",
                                                     **kwargs) as stream:
                 msg = stream.get_final_message()
-        except anthropic.BadRequestError as e:  # e.g. fallbacks unsupported with this combination
+        except BadRequestError as e:  # e.g. fallbacks unsupported with this combination
             if "fallback" not in str(e).lower():
                 raise
             with self.client().messages.stream(**kwargs) as stream:

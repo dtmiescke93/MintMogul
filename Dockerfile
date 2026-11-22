@@ -5,7 +5,7 @@ WORKDIR /app
 COPY pyproject.toml policy.toml ./
 COPY mintmogul ./mintmogul
 COPY catalog ./catalog
-RUN pip install --no-cache-dir . waitress==3.0.2 && useradd -m mm && mkdir -p /data && chown mm /data
+RUN pip install --no-cache-dir ".[llm]" waitress==3.0.2 && useradd -m mm && mkdir -p /data && chown mm /data
 USER mm
 ENV MINTMOGUL_DATA=/data PORT=8080 MINTMOGUL_CYCLE_MINUTES=60 MINTMOGUL_SOCIAL_MINUTES=10
 EXPOSE 8080
