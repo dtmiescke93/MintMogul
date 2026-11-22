@@ -271,3 +271,19 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   ranked by current demand (the top matches are on-chain data APIs). It's research only, because third-party terms
   aren't verified and nothing is resold automatically. An unreachable catalog no longer fails the cycle.
 - **Tests:** 116 core tests. ruff and bandit are clean.
+
+## 24. Update: every free trend source (2026-11-22)
+- **18 more free, keyless trend sources**, each its own adapter with health tracking and failure isolation, one request
+  per cycle each. **Live: 24 discovery sources working.**
+  - Sketchfab and Poly Haven (3D), Google Trends RSS, Wikipedia top pages.
+  - Hugging Face trending models and spaces, HN front page, dev.to, Stack Overflow, npm MCP packages, Product Hunt.
+  - Mastodon tags and links, Bluesky public topics, Lemmy.
+  - DexScreener boosts, CoinPaprika movers, Deezer chart.
+  - Not usable: Reddit (OAuth), OpenSea (key), Magic Eden (empty), Reservoir (offline), GitHub issues (token).
+- **Trend radar:** themes that agree across independent sources feed the Strategist's context and the cycle output.
+  Creative motif scoring now uses every source, not only NFT markets.
+- **Bugs found on live data and fixed:**
+  - Motif matching hit substrings ("cat" in "application", "ape" in "shape"); it now matches whole words only.
+  - Generic words flooded the radar; they're now filtered.
+  - The RSS parser dropped a real item when the feed title was short; it now reads `<item>`/`<entry>` titles only.
+- **Tests:** 121 core tests. ruff and bandit are clean.

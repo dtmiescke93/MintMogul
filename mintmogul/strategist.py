@@ -297,6 +297,7 @@ class Strategist:
                    "SELECT title, paid_payers_30d, competition_score, suggested_price FROM opportunities "
                    "ORDER BY score DESC LIMIT 8")],
                "products": [r["slug"] for r in self.db.q("SELECT DISTINCT slug FROM products WHERE status='validated'")],
+               "trend_radar": __import__("mintmogul.trend_sources", fromlist=["trend_radar"]).trend_radar(self.db)[:10],
                "past_experiments": [dict(r) for r in self.db.q(
                    "SELECT action, params, status, baseline, result FROM experiments ORDER BY id DESC LIMIT 10")]}
         proposals = sorted(self.propose_from_data() + self.propose_from_brain(ctx), key=lambda p: -p.get("score", 0))

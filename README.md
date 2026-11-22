@@ -61,6 +61,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `strategist.py` | **autonomous Strategist**: chooses and runs its own $0 experiments (build, price, free tool, survey, collab topic), keeps winners and kills losers |
 | `factory/builders/model3d.py` | game-ready GLB 3D collections + ERC-721 metadata from a free self-hosted TRELLIS.2/TripoSR generator; never minted ([guide](docs/MEDIA3D.md)) |
 | `trends.py` | NFT/market trend signals (CoinGecko, free) + creative director: original 2D/3D collections on hot generic motifs, IP filter against trending brands |
+| `trend_sources.py` | 18 more free, keyless trend sources (Sketchfab, Poly Haven, Google Trends, Wikipedia, Hugging Face, GitHub/HN/dev.to/Stack Overflow, Mastodon, Bluesky, Lemmy, Product Hunt, DexScreener, CoinPaprika, Deezer...) + cross-source trend radar |
 | `toolmap.py` | Tool Scout: map of ~2,700 free APIs (public-apis) and MCP servers, ranked by current demand (research only, no automatic resale) |
 | `cdp_auth.py` | Coinbase CDP JWT (EdDSA) auth for the CDP x402 facilitator, which is what gets endpoints indexed in the Bazaar |
 | `brain.py` | optional conversational brain: `none` (templates), `ollama` (free local open models), `claude` (paid); can only rephrase approved drafts |
