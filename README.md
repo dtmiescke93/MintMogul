@@ -32,7 +32,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
                                       report,   docs
                                       NFT)
    Guard: role permissions + owner policy (policy.toml, read-only) + spending limits + approvals + hash-chained audit log
-   SQLite (PostgreSQL-portable schema, numbered migrations)  ·  stdlib-only runtime  ·  GitHub Actions every 6h
+   SQLite (PostgreSQL-portable schema, numbered migrations)  ·  stdlib-only runtime  ·  GitHub Actions hourly
 ```
 
 | Module | Role(s) |

@@ -108,7 +108,7 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - Request bodies are capped at 256 KB, and internal errors are never shown to callers.
 
 ## 10. Running automatically
-- `.github/workflows/operate.yml`: a full cycle every 6 hours on GitHub Actions. State persists through the Actions cache, and the dashboard and DB are uploaded as private artifacts. **This activates only once the code is pushed to a GitHub repo you control.** It hasn't run yet.
+- `.github/workflows/operate.yml`: a full cycle every hour (at minute 17) on GitHub Actions. State persists through the Actions cache, and the dashboard and DB are uploaded as private artifacts. **This activates only once the code is pushed to a GitHub repo you control.** It hasn't run yet.
 - `.github/workflows/ci.yml`: lint, bandit, pip-audit, core tests and product tests on every push.
 - `Dockerfile`: the storefront, ready for a free container host. **Not deployed.**
 
