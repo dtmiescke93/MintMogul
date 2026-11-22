@@ -53,7 +53,7 @@ class CoinGeckoTrends(Adapter):
 def motif_of(name: str) -> str | None:
     low = re.sub(r"[^a-z0-9 ]", " ", (name or "").lower())
     for motif, words in MOTIFS.items():
-        if any(re.search(rf"\b{w}s?\b", low) or w in low.replace(" ", "") for w in words):
+        if any(re.search(rf"\b{w}(s|es)?\b", low) for w in words):  # whole words only ("cat" != "application")
             return motif
     return None
 
@@ -73,6 +73,21 @@ def hot_motifs(db, min_score: float = 2.0) -> list[dict]:
             s = scores.setdefault(motif, {"motif": motif, "score": 0.0, "examples": 0})
             s["score"] += 1 + max(0.0, float(m.get("floor_change_24h") or 0)) / 20
             s["examples"] += 1
+    # Every other trend source (3D, social, search, news, music...) adds 0.5 per distinct source mentioning a motif:
+    # agreement across independent sources is what makes a motif hot.
+    since_rows = db.q("SELECT source, title, body FROM signals WHERE signal_type='trend' AND source!='coingecko_trends' "
+                      "ORDER BY id DESC LIMIT 600")
+    seen_pairs = set()
+    for r in since_rows:
+        motif = motif_of(f"{r['title']} {r['body']}")
+        if motif and (motif, r["source"]) not in seen_pairs:
+            seen_pairs.add((motif, r["source"]))
+            s = scores.setdefault(motif, {"motif": motif, "score": 0.0, "examples": 0})
+            s["score"] += 0.5
+            s["examples"] += 1
+            s.setdefault("sources", set()).add(r["source"])
+    for v in scores.values():
+        v["sources"] = sorted(v.get("sources", set()))
     generic = {w for words in MOTIFS.values() for w in words} | set(MOTIFS)
     out = [dict(v, blocked_terms=sorted(blocked - generic)) for v in scores.values() if v["score"] >= min_score]
     return sorted(out, key=lambda v: -v["score"])

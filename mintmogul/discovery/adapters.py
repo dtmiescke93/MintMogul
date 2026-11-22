@@ -211,6 +211,7 @@ class Reddit(Adapter):
         return False, "Reddit API requires an approved OAuth app (unauthenticated JSON returns 403)"
 
 
+from ..trend_sources import TREND_ADAPTERS  # noqa: E402
 from ..trends import CoinGeckoTrends  # noqa: E402
 
-ALL_ADAPTERS = [X402Bazaar, Moltbook, HackerNews, McpRegistry, Npm, CoinGeckoTrends, GithubIssues, Reddit]
+ALL_ADAPTERS = [X402Bazaar, Moltbook, HackerNews, McpRegistry, Npm, CoinGeckoTrends, *TREND_ADAPTERS, GithubIssues, Reddit]
