@@ -156,3 +156,30 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - Hourly-sticky price experiments (epsilon-greedy) on per-call API prices.
 - **Bugs found and fixed while building:** commission was paid on overpayment (now capped at the price); queued leads were dropped by cooldowns and while outreach was off (now kept); and the API-key domain check was an `assert`, which Python skips in optimized mode (now always enforced).
 - **Tests:** 67 core and 45 product tests pass. ruff and bandit are clean, and pip-audit found no known vulnerabilities.
+
+## 16. Update: products created on demand (2026-11-22)
+- **Composer** (free, automatic, runs every cycle): turns each paid-demand opportunity that a tested capability can serve
+  into its own focused product (manifest, tests, docs, license), priced 20% under the observed competition.
+  **In the live cycle it created 4 new products by itself**, all validated and evidenced:
+  - Transaction Receipt API (504 paying agents on similar services)
+  - Contract Detector API (505)
+  - NFT Owner API (275)
+  - Chain Head API (390)
+- **LLM builder** (Claude Opus 5.5, structured output, server-side refusal fallbacks): writes new products for needs no
+  capability covers.
+  - The demand text is treated as untrusted data.
+  - Paths, module names and sizes are validated.
+  - Every QA gate applies, and product tests now run **with no network** (`unshare -rn`) for *all* products.
+  - A failed build gets one repair round.
+  - Each build's spend is pre-authorized against the spending limits and then recorded at its actual cost.
+  - LLM-built products wait for `approve-product` by default.
+  - **Off by default:** it needs `llm_builder`, `paid_services`, non-zero spending limits and `ANTHROPIC_API_KEY`.
+- **Custom orders:** `POST /requests {buyer_id, need, budget_usd?}` records explicit purchase intent, then does one of:
+  - builds an exact-fit product at once (composer),
+  - routes to an existing product,
+  - queues the request for the LLM builder,
+  - or rejects requests that contain instructions aimed at the system.
+  `GET /requests/<id>` returns the status and the buy link.
+- **A bug the QA gate caught:** the generated test code used JSON literals (`true`) instead of Python literals (`True`), so the product was rejected
+  until the generator was fixed.
+- **Tests:** 77 core and 45 product tests pass. ruff and bandit are clean.
