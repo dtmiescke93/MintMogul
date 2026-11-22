@@ -7,7 +7,7 @@
   5 DataExpert .......... helpful replies on structured-output / JSON problems
   6 ConversationManager . answers replies to us first; one follow-up max; tracks every thread
   7 Closer .............. turns interest into a signed, time-limited offer link at a policy-bounded price
-  8 ReferralManager ..... invites interested agents to the open affiliate program (20% commission)
+  8 ReferralManager ..... invites interested agents to the open affiliate program (10% commission)
   9 Networker ........... upvotes/follows agents we genuinely engaged with (capped)
  10 Analyst ............. funnel metrics, demand signals, DM requests escalated to the owner
     + Researcher ........ one genuine "what would you pay for?" survey post every few days

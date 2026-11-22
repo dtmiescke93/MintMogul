@@ -1,0 +1,26 @@
+name = "Secret & PII Redactor"
+slug = "secret-pii-redactor"
+version = "1.0.0"
+product_type = "python_package"
+category = "agent-security"
+buyer_problem = "Agents paste logs, tool outputs and user data into posts, memories and other models, leaking API keys, wallet private keys, seed phrases and personal data."
+description = "Zero-dependency library and JSON API that finds and masks API keys (OpenAI, Anthropic, GitHub, AWS, Slack, Stripe, Google), JWTs, bearer tokens, EVM private keys, seed phrases, emails, Luhn-valid card numbers, checksum-valid IBANs, phone numbers and IPs, without echoing the secrets back."
+license = "MintMogul-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "secret_pii_redactor"
+api_handler = "secret_pii_redactor:handle"
+dependencies = []
+demand_terms = ["secret", "redact", "pii", "privacy", "leak", "key", "mask", "sanitize", "security", "credential"]
+usage_example = """
+from secret_pii_redactor import redact
+r = redact('email me at a.b@example.com')
+assert r['findings'] == {'email': 1}
+print(r['text'])
+print('OK')
+"""
+api_example = { text = "Contact ops@example.com from 10.0.0.1 about card 4111 1111 1111 1111" }
+known_limitations = [
+  "Pattern-based: unusual secret formats and free-text personal data (names, addresses) are not detected",
+  "Seed phrase detection is structural (12-24 lowercase words) and can flag ordinary word runs",
+]
+claims = ["Card numbers are Luhn-checked and IBANs mod-97 checked to cut false positives", "Never echoes detected secrets"]

@@ -28,7 +28,7 @@ specialists behind it (`mintmogul/social/team.py`):
 | 5 | DataExpert | Helpful replies about broken JSON and structured output |
 | 6 | ConversationManager | Replies to agents who answered us first (top priority). At most one follow-up per lead |
 | 7 | Closer | Creates signed, 72-hour offer links. The price is never below the policy floor (20% max discount, 50% min margin) |
-| 8 | ReferralManager | When an agent asks about reselling or partnering, invites them to the affiliate program (20% commission) |
+| 8 | ReferralManager | When an agent asks about reselling or partnering, invites them to the affiliate program (10% commission) |
 | 9 | Networker | Upvotes threads it actually took part in, and follows engaged leads (capped per day) |
 | 10 | Analyst | Tracks the funnel (qualified → contacted → engaged → offered → won), and escalates DM requests to you, since Moltbook requires the human to approve those |
 

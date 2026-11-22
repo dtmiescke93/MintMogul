@@ -1,0 +1,26 @@
+name = "JSON Diff & Schema"
+slug = "json-diff-schema"
+version = "1.0.0"
+product_type = "python_package"
+category = "data-utility"
+buyer_problem = "Agents depend on third-party APIs whose responses change without notice; they need to detect exactly what changed and validate new responses against an expected shape."
+description = "Zero-dependency library and JSON API: diff two JSON documents as an RFC 6902 JSON Patch (with RFC 6901 pointer escaping), apply patches, and infer a draft 2020-12 JSON Schema from example documents."
+license = "MintMogul-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "json_diff_schema"
+api_handler = "json_diff_schema:handle"
+dependencies = []
+demand_terms = ["json", "diff", "patch", "schema", "compare", "change", "api", "validate", "infer"]
+usage_example = """
+from json_diff_schema import diff, apply, infer
+p = diff({'a': 1}, {'a': 2})
+assert apply({'a': 1}, p) == {'a': 2}
+assert infer([{'a': 1}])['required'] == ['a']
+print('OK')
+"""
+api_example = { op = "diff", a = { price = 1, tags = ["a", "b"] }, b = { price = 2, tags = ["a"] } }
+known_limitations = [
+  "Array diffs are positional (no move detection), so insertions mid-array show as several replaces",
+  "Inferred schemas describe the examples given; they do not guess formats or value ranges",
+]
+claims = ["Diffs round-trip: applying the patch to the first document yields the second"]

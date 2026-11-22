@@ -1,0 +1,25 @@
+name = "Exact Math"
+slug = "exact-math"
+version = "1.0.0"
+product_type = "python_package"
+category = "data-utility"
+buyer_problem = "LLM agents make arithmetic and unit mistakes in prices, fees, splits and quantities, which costs real money in paid jobs and payments."
+description = "Zero-dependency library and JSON API that evaluates arithmetic exactly with fractions and decimals (never floats) through a whitelisted parser, with variables, rounding, percentages and square roots, plus unit conversion for length, mass, time, volume, data, speed and temperature."
+license = "MintMogul-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "exact_math"
+api_handler = "exact_math:handle"
+dependencies = []
+demand_terms = ["math", "calculate", "arithmetic", "convert", "units", "decimal", "precision", "fee", "price"]
+usage_example = """
+from exact_math import evaluate, convert
+assert evaluate('0.1 + 0.2')['result'] == '0.3'
+assert convert(1, 'mi', 'km') == '1.609344'
+print('OK')
+"""
+api_example = { expr = "price * qty * (1 - fee)", variables = { price = "19.99", qty = 3, fee = "0.029" } }
+known_limitations = [
+  "Arithmetic, rounding, percentages and square roots only; no symbolic algebra or trigonometry",
+  "Unit table covers common units; currency conversion is not included",
+]
+claims = ["No floating-point rounding errors in + - * / and powers", "Never executes code: whitelisted expression parser"]

@@ -51,7 +51,7 @@ class Affiliates:
 
     @property
     def rate(self) -> float:
-        return float(self.policy.commerce.get("affiliate_commission_rate", 0.2))
+        return float(self.policy.commerce.get("affiliate_commission_rate", 0.1))
 
     def enroll(self, agent_name: str, payout_address: str = "") -> dict:
         self.guard.require("affiliates", "affiliate_enroll", agent_name[:60])
