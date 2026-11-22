@@ -39,6 +39,25 @@ def _json(start, status: str, obj, headers=None):
     return [body]
 
 
+TRIAL_MAX_UNITS = 5      # free trial calls cover small requests only
+MAX_CALL_USD = 5.0       # hard ceiling on any single API call
+
+
+def metered_units(handler, req) -> int:
+    """Products may export price_units(request) -> number of billable reads (e.g. a 100-read batch)."""
+    fn = getattr(sys.modules.get(getattr(handler, "__module__", ""), None), "price_units", None)
+    if not fn:
+        return 1
+    try:
+        return max(1, min(int(fn(req)), 500))
+    except Exception:  # a broken meter never blocks a sale; bill one read
+        return 1
+
+
+def volume_discount(units: int) -> float:
+    return 0.6 if units >= 50 else 0.8 if units >= 10 else 1.0
+
+
 class App:
     def __init__(self, co: Company):
         self.co = co
@@ -319,15 +338,16 @@ class App:
                 return _json(start, "400 Bad Request", {"error": str(e)})
             if not req:
                 req = dict((json.loads(p["manifest"]).get("api") or {}).get("example_request") or {})
+            units = metered_units(handler, req)  # batch/portfolio calls bill per read, at a volume discount
             key = environ.get("HTTP_X_MINTMOGUL_KEY", "")
             if key:
-                left = self.keys.consume(key, p["slug"])
+                left = self.keys.consume(key, p["slug"], units)
                 if left is None:
                     return _json(start, "402 Payment Required", {"error": "API key invalid, for another product, or "
                                                                           "out of credits", "packs": f"{base}/packs/{p['slug']}"})
                 return _json(start, "200 OK", self.runner.run(p["slug"], handler, req),
                              [("X-Credits-Remaining", str(left))])
-            trial = self._free_trial(environ, qs, p)
+            trial = self._free_trial(environ, qs, p) if units <= TRIAL_MAX_UNITS else None
             if trial is not None:
                 out = self.runner.run(p["slug"], handler, req)
                 return _json(start, "200 OK", out, [("X-Free-Calls-Remaining", str(trial)),
@@ -337,8 +357,12 @@ class App:
             floor = (p["unit_cost_usd"] or 0) / max(1 - co.policy.commerce.get("min_profit_margin", 0.5), 0.05)
             from .ventures import surge
             sm, why = surge(co, p["slug"])
-            price = round(min(max(base_price * mult * sm, floor, 0.001), 0.25), 6)
+            disc = volume_discount(units)
+            price = round(min(max(base_price * mult * sm * units * disc, floor, 0.001), MAX_CALL_USD), 6)
             surge_hdr = [("X-Price-Reason", why)] if why else []
+            if units > 1:
+                surge_hdr.append(("X-Billable-Reads", f"{units} reads x ${base_price * mult * sm:.4f}, "
+                                                     f"{round((1 - disc) * 100)}% volume discount"))
             r = self._x402_flow(environ, start, dict(p), price, f"{base}{path}", "api call", ref,
                                 on_quote=lambda: co.prices.record_quote(p["slug"], mult))
             if not isinstance(r, tuple):

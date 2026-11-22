@@ -63,14 +63,14 @@ class Keys:
         self.db.x("INSERT INTO api_keys VALUES (?,?,?,?,?,NULL)", (self._h(key), slug, credits, order_id, now()))
         return key
 
-    def consume(self, key: str, slug: str) -> int | None:
-        """Use one credit. Returns remaining credits, or None if the key is invalid, for another product, or empty."""
+    def consume(self, key: str, slug: str, n: int = 1) -> int | None:
+        """Use n credits. Returns remaining credits, or None if the key is invalid, for another product, or short."""
         if not key or not key.startswith("mmk_") or len(key) > 80:
             return None
         h = self._h(key)
         with self._lock:
-            cur = self.db.conn.execute("UPDATE api_keys SET credits=credits-1, last_used=? WHERE key_hash=? AND slug=? "
-                                       "AND credits>0", (now(), h, slug))
+            cur = self.db.conn.execute("UPDATE api_keys SET credits=credits-?, last_used=? WHERE key_hash=? AND slug=? "
+                                       "AND credits>=?", (n, now(), h, slug, n))
             if cur.rowcount != 1:
                 return None
             return self.db.one("SELECT credits FROM api_keys WHERE key_hash=?", (h,))[0]

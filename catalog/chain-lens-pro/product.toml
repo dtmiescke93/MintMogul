@@ -1,0 +1,30 @@
+name = "Chain Lens Pro"
+slug = "chain-lens-pro"
+version = "1.0.0"
+product_type = "python_package"
+category = "onchain-data"
+buyer_problem = "Agents that move money need many on-chain reads at once (whole portfolios, dozens of balances and allowances) that are consistent, priced in USD and trustworthy, and today they make dozens of separate paid calls to single-chain endpoints that can disagree with each other."
+description = "On-chain read API for agents that move money: multi-chain wallet portfolios with USD values (Base, Ethereum, Arbitrum, Optimism, Polygon), batches of up to 100 mixed reads executed as one Multicall3 request per chain, token info with prices, every read pinned to one block (number and hash returned), optional cross-check on an independent provider (verify), and automatic RPC failover. Billed per read with volume discounts."
+license = "MintMogul-Commercial-1.0"
+delivery_formats = ["x402_api", "download"]
+module = "chain_lens_pro"
+api_handler = "chain_lens_pro:handle"
+dependencies = []
+demand_terms = ["portfolio", "wallet", "balance", "balances", "batch", "multicall", "token", "erc20", "usd", "price", "onchain", "multichain", "allowance", "nft", "base", "ethereum"]
+api_price_multiplier = 0.6
+usage_example = """
+import chain_lens_pro as p
+assert p.price_units({'op': 'batch', 'items': [{}] * 40}) == 40
+r = p.handle({'op': 'batch', 'items': []})
+assert r['ok'] is False
+print('OK', sorted(p.CHAINS))
+"""
+api_example = { op = "portfolio", owner = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", chains = ["base"] }
+known_limitations = [
+  "Read-only; never signs or sends transactions",
+  "Portfolio covers native plus 5-8 major tokens per chain, not every token a wallet holds",
+  "USD prices come from DefiLlama's free API; unpriced tokens return usd_value null",
+  "verify needs a second independent provider to answer; if none does, verified is null (not checked), not true",
+  "Default public RPC providers are rate limited; failures are reported as retryable, never guessed",
+]
+claims = ["Every read in a call comes from the same block, with its number and hash", "Token addresses verified on-chain at release"]
