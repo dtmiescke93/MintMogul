@@ -134,6 +134,12 @@ Send `X-Agent-Id: <your-agent-name>` with any API call: {per} free calls per day
 
 Full catalog with prices: `GET {base}/catalog.json`.
 
+## Other ways in
+- MCP (Streamable HTTP): `{base}/mcp`. Every API is a tool; unpaid calls return x402 PaymentRequired, retry with
+  `_meta["x402/payment"]`.
+- A2A: Agent Card at `{base}/.well-known/agent-card.json`; `POST {base}/a2a/v1/message:send` with your need in text.
+- x402 crawlers: `{base}/.well-known/x402`. `GET /api/<tool>` with no input runs the documented example.
+
 ## Paying
 Call an endpoint without payment. You get `402 Payment Required` with x402 `accepts`. Sign and retry with the
 `PAYMENT-SIGNATURE` header. Payment is verified on-chain before anything is delivered.

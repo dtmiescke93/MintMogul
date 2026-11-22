@@ -146,6 +146,12 @@ class App:
             self.co.guard.audit("ceo", "server_error", path, False, error=f"{type(e).__name__}")
             return _json(start, "500 Internal Server Error", {"error": "internal error"})
 
+    def _body_any(self, environ):
+        n = int(environ.get("CONTENT_LENGTH") or 0)
+        if n > MAX_BODY:
+            raise ValueError("body too large")
+        return json.loads(environ["wsgi.input"].read(n) if n else b"{}")
+
     def _body(self, environ) -> dict:
         n = int(environ.get("CONTENT_LENGTH") or 0)
         if n > MAX_BODY:
@@ -165,6 +171,39 @@ class App:
         if path == "/.well-known/agent.json":
             from .directories import agent_json
             return _json(start, "200 OK", agent_json(co))
+        if path == "/.well-known/x402":
+            from .protocols import x402_manifest
+            return _json(start, "200 OK", x402_manifest(co))
+        if path in ("/.well-known/agent-card.json", "/.well-known/agent-card"):
+            from .protocols import agent_card
+            return _json(start, "200 OK", agent_card(co))
+        if path in ("/.well-known/mcp.json", "/.well-known/mcp"):
+            from .protocols import mcp_manifest
+            return _json(start, "200 OK", mcp_manifest(co))
+        if path == "/mcp":
+            if method != "POST":  # no server-initiated SSE stream; spec allows 405 here
+                return _json(start, "405 Method Not Allowed", {"error": "POST JSON-RPC to /mcp"}, [("Allow", "POST")])
+            from .protocols import MCPServer
+            try:
+                msg = self._body_any(environ)
+            except (ValueError, json.JSONDecodeError):
+                return _json(start, "400 Bad Request", {"jsonrpc": "2.0", "id": None,
+                                                        "error": {"code": -32700, "message": "parse error"}})
+            srv = MCPServer(self)
+            if isinstance(msg, list):
+                out = [r for r in (srv.handle(environ, m) for m in msg[:20]) if r is not None]
+            else:
+                out = srv.handle(environ, msg)
+            if not out:
+                start("202 Accepted", [("Content-Length", "0")])
+                return [b""]
+            return _json(start, "200 OK", out)
+        if path in ("/a2a/v1/message:send", "/a2a/v1/message/send") and method == "POST":
+            from .protocols import A2AServer
+            try:
+                return _json(start, "200 OK", A2AServer(self).send(environ, self._body(environ)))
+            except (ValueError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
         if path == "/openapi.json":
             from .directories import openapi
             return _json(start, "200 OK", openapi(co))
@@ -266,17 +305,20 @@ class App:
             code = "200 OK" if d["status"] in ("delivered", "already_delivered") else "202 Accepted"
             return _json(start, code, {"order": order["order_key"], **{k: d.get(k) for k in ("status", "url", "sha256", "version")}},
                          hdrs)
-        if path.startswith("/api/") and method == "POST":
+        if path.startswith("/api/") and method in ("POST", "GET"):
             p = self._latest(path.split("/", 2)[2])
             if not p:
                 return _json(start, "404 Not Found", {"error": "unknown product"})
             handler = self._handler(p)
             if not handler:
                 return _json(start, "404 Not Found", {"error": "product has no API"})
-            try:
-                req = self._body(environ)
+            try:  # GET takes query params; a call with no input runs the documented example (zero-input works)
+                req = ({k: v[0] for k, v in qs.items() if k not in ("ref", "agent")} if method == "GET"
+                       else self._body(environ))
             except (ValueError, json.JSONDecodeError) as e:
                 return _json(start, "400 Bad Request", {"error": str(e)})
+            if not req:
+                req = dict((json.loads(p["manifest"]).get("api") or {}).get("example_request") or {})
             key = environ.get("HTTP_X_MINTMOGUL_KEY", "")
             if key:
                 left = self.keys.consume(key, p["slug"])
@@ -407,7 +449,10 @@ class App:
             return _json(start, "200 OK", Broker(co).settle(sid, str(b.get("tx_hash", "")), co.evm))
         if path == "/status.json":
             from .revenue import Stats
-            return _json(start, "200 OK", {"window": "7d", "products": Stats(co.db).summary()})
+            from .liveness import check
+            live = check(co.db)
+            return _json(start, "200 OK", {"window": "7d", "products": Stats(co.db).summary(),
+                                           "liveness": {k: live[k] for k in ("ok", "seconds_since_cycle_success")}})
         if path.startswith("/download/"):
             d = co.commerce.check_token(path.split("/", 2)[2])
             if not d:

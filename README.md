@@ -65,6 +65,8 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `toolmap.py` | Tool Scout: map of ~2,700 free APIs (public-apis) and MCP servers, ranked by current demand (research only, no automatic resale) |
 | `revenue.py` | prepaid call packs (100/1,000/10,000 calls at 10/25/40% off; hashed, atomically-debited API keys), response cache for on-chain reads, `/status.json` 7-day availability and latency |
 | `broker.py` | **agent-to-agent broker**: paid Service Router (`POST /route`), seller program with owner-approved partners, labelled featured placement (x402), agreed per-referral fees, daily statements settled and verified on-chain |
+| `protocols.py` | **every open agent protocol**: MCP server (`/mcp`, x402 MCP transport), A2A Agent Card + `message:send`, `/.well-known/x402` crawler manifest, MCP Registry `server.json` ([guide](docs/PROTOCOLS.md)) |
+| `liveness.py` | alarms on time since last success (cycle, sources), shown on the dashboard and `/status.json` |
 | `cdp_auth.py` | Coinbase CDP JWT (EdDSA) auth for the CDP x402 facilitator, which is what gets endpoints indexed in the Bazaar |
 | `brain.py` | optional conversational brain: `none` (templates), `ollama` (free local open models), `colibri` (free local frontier MoE models, [JustVugg/colibri](https://github.com/JustVugg/colibri)), `claude` (paid); can only rephrase approved drafts |
 

@@ -9,6 +9,15 @@ from pathlib import Path
 from .analytics import finance, product_performance
 
 
+def _alarm_html(db) -> str:
+    from .liveness import check
+    live = check(db)
+    if live["ok"]:
+        return ""
+    return "<div style='background:#fee;border:1px solid #c00;padding:8px;margin:8px 0'><b>Alarms:</b> " + \
+        "; ".join(_e(a) for a in live["alarms"]) + "</div>"
+
+
 def _e(x) -> str:
     return html.escape("" if x is None else str(x))
 
@@ -119,7 +128,7 @@ th{{font-size:12px;color:var(--mut);font-weight:600}}tr:last-child td{{border-bo
 <div class="banner"><b>Honesty rules:</b> predictions are not demand, drafts are not listings, and simulated (paper) figures
 are never added to real ones. Real revenue counts only payments verified on-chain or through a facilitator, from external buyers.</div>
 </header><main>
-<h2>Business overview: funnel stages, each counted separately</h2><div class="tiles">{tiles}
+{_alarm_html(co.db)}<h2>Business overview: funnel stages, each counted separately</h2><div class="tiles">{tiles}
 {_tile("Agent customers (real)", real["customers"], f"repeat: {real['repeat_customers']}")}
 {_tile("Marketplaces with live listings", live_markets)}
 {_tile("Concepts awaiting engineering", concepts)}</div>
