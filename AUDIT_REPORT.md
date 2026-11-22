@@ -238,3 +238,13 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - `free_api`: OpenRouter `:free` models (non-`:free` models are refused), Groq, Cerebras.
   - Guide: docs/FREE_LLMS.md.
 - **Tests:** 102 core tests (97 passed and 5 skipped without the sandbox). ruff and bandit are clean.
+
+## 21. Update: CDP facilitator auth, free LLM builder, deploy configs (2026-11-22)
+- **CDP facilitator auth** (`cdp_auth.py`): EdDSA JWTs exactly per CDP's spec (`iss=cdp`, `aud=[cdp_service]`, 120 s,
+  `uri="POST api.cdp.coinbase.com/platform/v2/x402/settle"`). Auth is added only to CDP URLs. Tests sign and verify real
+  Ed25519 signatures. With CDP keys, the first paid call to each endpoint gets it indexed in the x402 Bazaar and Agentic.Market.
+- **Free LLM builder:** `llm_builder_provider = "free"` (the default) builds new products with the $0 brain (Ollama /
+  OpenRouter `:free` / Groq) under the same QA gates and network sandbox. It never records spend. The paid Claude path
+  stays blocked by `zero_spend_mode`.
+- **Deploy:** `render.yaml` (Blueprint) and `fly.toml` (persistent volume, always on, health check).
+- **Tests:** 106 core tests. ruff and bandit are clean.

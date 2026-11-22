@@ -1,0 +1,32 @@
+# Fly.io: `fly launch --copy-config --no-deploy`, `fly volumes create mintmogul_data --size 1`,
+# set secrets with `fly secrets set MINTMOGUL_PAY_TO_EVM=0x... MOLTBOOK_API_KEY=...`, then `fly deploy`.
+app = "mintmogul"
+primary_region = "iad"
+
+[build]
+
+[env]
+  MINTMOGUL_DATA = "/data"
+  PORT = "8080"
+
+[[mounts]]
+  source = "mintmogul_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # the company runs continuously (hourly cycle + social team)
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

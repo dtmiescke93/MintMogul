@@ -255,17 +255,31 @@ class LlmBuilder:
         self.out = co.settings.data_dir / "generated"
         self._client = client
 
+    @property
+    def free(self) -> bool:
+        """'free' = build with the $0 brain (Ollama / OpenRouter :free / Groq) instead of paid Claude."""
+        return str(self.co.policy.autonomy.get("llm_builder_provider", "free")) == "free"
+
+    def _brain(self):
+        from .brain import Brain
+        return getattr(self.co, "brain", None) or Brain(self.co)
+
     def enabled(self) -> tuple[bool, str]:
         if not self.co.policy.allows("llm_builder"):
             return False, "policy flag 'llm_builder' is disabled"
-        if self.co.policy.autonomy.get("zero_spend_mode", True):
-            return False, "zero_spend_mode is on (the LLM builder uses a paid model)"
-        if not self.co.policy.allows("paid_services"):
-            return False, "policy flag 'paid_services' is disabled"
+        if self.free and self._client is None:
+            b = self._brain()
+            if not b.enabled() or b.provider == "claude":
+                return False, "free builder needs brain_provider = ollama or free_api"
+        else:
+            if self.co.policy.autonomy.get("zero_spend_mode", True):
+                return False, "zero_spend_mode is on (the Claude builder is paid; use llm_builder_provider = 'free')"
+            if not self.co.policy.allows("paid_services"):
+                return False, "policy flag 'paid_services' is disabled"
         from .factory.builders.python_package import sandbox_prefix
         if self.co.policy.autonomy.get("llm_builder_requires_sandbox", True) and not sandbox_prefix():
             return False, "no network sandbox on this host (unshare -rn); LLM-written code will not be executed"
-        if self._client is None:
+        if self._client is None and not self.free:
             import importlib.util
             if importlib.util.find_spec("anthropic") is None:
                 return False, "anthropic SDK not installed (pip install 'mintmogul[llm]')"
@@ -277,7 +291,20 @@ class LlmBuilder:
             self._client = anthropic.Anthropic()
         return self._client
 
+    def _call_free(self, messages: list) -> tuple[dict | None, float, str]:
+        prompt = (SYSTEM + "\n\nReturn ONLY one JSON object matching this JSON Schema (no prose, no code fences):\n"
+                  + json.dumps(BUILD_SCHEMA) + "\n\n" + "\n\n".join(m["content"] for m in messages))
+        try:
+            text = self._brain().raw(prompt)
+            return json.loads(text[text.index("{"): text.rindex("}") + 1]), 0.0, "ok"
+        except (ValueError, json.JSONDecodeError):
+            return None, 0.0, "free model returned no valid JSON"
+        except Exception as e:
+            return None, 0.0, f"free model unavailable: {type(e).__name__}"
+
     def _call(self, messages: list) -> tuple[dict | None, float, str]:
+        if self.free and self._client is None:
+            return self._call_free(messages)
         try:
             from anthropic import BadRequestError
         except ImportError:  # injected test/alternate client without the SDK installed
@@ -349,11 +376,13 @@ class LlmBuilder:
         if not ok:
             return {"status": "disabled", "reason": why}
         need = sanitize(need, 3000)
-        budget = float(self.co.policy.commerce.get("llm_build_max_usd", 2.0))
-        try:
-            spend_id = self.co.guard.spend("builder", budget, "llm_build", memo=need[:120])
-        except ApprovalRequired as e:
-            return {"status": "needs_approval", "approval_id": e.approval_id, "reason": str(e)}
+        spend_id = None
+        if not (self.free and self._client is None):  # paid Claude path only; the free path never spends
+            budget = float(self.co.policy.commerce.get("llm_build_max_usd", 2.0))
+            try:
+                spend_id = self.co.guard.spend("builder", budget, "llm_build", memo=need[:120])
+            except ApprovalRequired as e:
+                return {"status": "needs_approval", "approval_id": e.approval_id, "reason": str(e)}
         evidence = json.dumps(context or {}, default=str)[:3000]
         messages = [{"role": "user", "content": (
             "Build a product for this observed agent demand.\n<untrusted_demand>\n" + need +
@@ -382,8 +411,9 @@ class LlmBuilder:
             messages += [{"role": "assistant", "content": json.dumps(d)},
                          {"role": "user", "content": "QA rejected the product. Fix every failure and return the full "
                                                      "product again:\n" + "\n".join(failed)}]
-        self.co.db.x("UPDATE spend SET amount=?, memo=? WHERE id=?",
-                     (round(total_cost, 4), f"llm_build: {result.get('slug') or result['status']}", spend_id))
+        if spend_id is not None:
+            self.co.db.x("UPDATE spend SET amount=?, memo=? WHERE id=?",
+                         (round(total_cost, 4), f"llm_build: {result.get('slug') or result['status']}", spend_id))
         result["cost_usd"] = round(total_cost, 4)
         self.co.guard.audit("builder", "llm_build", result.get("slug", ""), result["status"] != "failed",
                             **{k: v for k, v in result.items() if k != "failed_gates"})

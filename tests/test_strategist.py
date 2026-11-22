@@ -18,7 +18,8 @@ def _built(make_company, **pol):
 
 
 def test_zero_spend_lock_blocks_all_spending(make_company):
-    co = make_company({"paid_services": True, "llm_builder": True, "max_single_expenditure": 100.0,
+    co = make_company({"paid_services": True, "llm_builder": True, "llm_builder_provider": "claude",
+                       "max_single_expenditure": 100.0,
                        "max_daily_expenditure": 100.0,
                        "max_monthly_expenditure": 100.0})  # zero_spend_mode stays on (default)
     with pytest.raises(ApprovalRequired, match="zero_spend_mode"):

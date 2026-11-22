@@ -115,7 +115,7 @@ class Company:
         self.paper = PaperPayments(self.settings.secret())
         self.evm = EvmUsdcPayments(self.settings.x402_network, self.settings.pay_to_evm, self.settings.evm_rpc_url)
         self.x402 = X402Facilitator(self.http, self.settings.x402_facilitator, self.settings.x402_network,
-                                    self.settings.pay_to_evm, self.evm)
+                                    self.settings.pay_to_evm, self.evm, settings=self.settings)
 
 
 class DiscoveryAgent:
