@@ -7,6 +7,8 @@
   mintmogul run                                    always-on: storefront + hourly cycle + social team
   mintmogul social                                 one social-team tick (read-only unless policy allows)
   mintmogul reset-breaker                          owner: re-arm Moltbook posting after checking failures
+  mintmogul approve-product <slug>                 owner: allow an LLM-built product to be listed
+  mintmogul autobuild                              build products for current demand now
   mintmogul dashboard                              write var/dashboard.html
   mintmogul approvals | approve <id> | reject <id> owner approval queue
   mintmogul integrity                              database + audit-chain integrity check
@@ -54,6 +56,9 @@ def main(argv=None) -> int:
     sub.add_parser("run")
     sub.add_parser("social")
     sub.add_parser("reset-breaker")
+    sub.add_parser("autobuild")
+    ap_ = sub.add_parser("approve-product")
+    ap_.add_argument("slug")
     sub.add_parser("approvals")
     for name in ("approve", "reject"):
         a = sub.add_parser(name)
@@ -92,6 +97,15 @@ def main(argv=None) -> int:
         CircuitBreaker(State(co.db), 1).reset_by_owner()
         co.guard.audit("owner", "reset_challenge_breaker", "moltbook", True)
         out = {"breaker": "reset"}
+    elif a.cmd == "autobuild":
+        from .autobuild import autobuild_cycle
+        out = autobuild_cycle(co)
+    elif a.cmd == "approve-product":
+        aid = co.guard.request_approval("owner", "approve_product", {"slug": a.slug})
+        co.guard.decide(aid, True, "owner")
+        spec = next((s for s in co.registry.catalog_specs if s.slug == a.slug), None)
+        out = co.factory.build(spec, {"db": co.db}) if spec else {"error": "unknown product"}
+        out = {k: v for k, v in out.items() if k != "gates"}
     elif a.cmd == "dashboard":
         from .dashboard import write
         out = {"written": str(write(co))}

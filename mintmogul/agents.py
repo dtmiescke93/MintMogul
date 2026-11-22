@@ -101,6 +101,7 @@ class Company:
         self.http = http or Http(self.db, lim.get("http_timeout_seconds", 20), lim.get("max_api_calls_per_day", 2000),
                                  lim.get("max_api_calls_per_source_per_run", 25))
         self.registry = default_registry()
+        self.registry.load_generated(self.settings.data_dir)
         self.qa = QA(self.policy)
         self.pricing = Pricing(self.db, self.policy)
         self.factory = Factory(self.db, self.settings, self.registry, self.qa, self.pricing, self.guard)
@@ -216,7 +217,7 @@ class InventionAgent:
 
 class CEO:
     role = "ceo"
-    STEPS = ("recover", "discover", "predict", "build", "list", "fulfill", "learn", "report")
+    STEPS = ("recover", "discover", "predict", "autobuild", "build", "list", "fulfill", "learn", "report")
 
     def __init__(self, co: Company, discovery: DiscoveryAgent | None = None):
         self.co = co
@@ -249,6 +250,7 @@ class CEO:
             "recover": self.recover,
             "discover": self.discovery.run,
             "predict": PredictionAgent(co).run,
+            "autobuild": lambda: __import__("mintmogul.autobuild", fromlist=["autobuild_cycle"]).autobuild_cycle(co),
             "build": self.build,
             "list": lambda: {"drafts": len(co.listings.draft_all()), "publish": co.listings.publish_ready()},
             "fulfill": lambda: {"retries": co.commerce.retry_failed_deliveries()},

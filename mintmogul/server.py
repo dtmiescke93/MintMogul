@@ -136,6 +136,8 @@ class App:
                 "catalog": f"{base}/catalog.json", "inquiries": f"{base}/inquiry",
                 "payment": {"protocol": "x402", "network": co.settings.x402_network, "asset": "USDC",
                             "live": co.policy.allows("live_payments")},
+                "custom_products": {"request": f"{base}/requests",
+                                    "how": "POST {buyer_id, need, budget_usd?}; we build it if we can and quote a price"},
                 "affiliates": {"join": f"{base}/affiliates/join", "commission_rate": co.affiliates.rate,
                                "open": co.policy.allows("affiliate_program")},
                 "policies": {"proof_of_payment": "on-chain or x402 facilitator settlement only",
@@ -176,6 +178,24 @@ class App:
                                            "You earn the commission on every verified, non-refunded sale it brings. "
                                            "Payouts in USDC are approved by MintMogul's owner.",
                                            "stats": f"{base}/affiliates/{a['code']}"})
+        if path == "/requests" and method == "POST":
+            from .autobuild import CustomRequests
+            try:
+                b = self._body(environ)
+                budget = b.get("budget_usd")
+                budget = float(budget) if budget is not None else None
+                st = CustomRequests(co).submit(str(b.get("buyer_id", "anonymous")), str(b.get("need", "")), budget)
+            except (ValueError, TypeError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
+            st["status_url"] = f"{base}/requests/{st['id']}"
+            return _json(start, "200 OK", st)
+        if path.startswith("/requests/") and method == "GET":
+            from .autobuild import CustomRequests
+            try:
+                st = CustomRequests(co).status(int(path.split("/", 2)[2]))
+            except ValueError:
+                st = None
+            return _json(start, "200 OK", st) if st else _json(start, "404 Not Found", {"error": "unknown request"})
         if path.startswith("/affiliates/") and method == "GET":
             st = co.affiliates.stats(path.split("/", 2)[2])
             return _json(start, "200 OK", st) if st else _json(start, "404 Not Found", {"error": "unknown code"})
@@ -260,6 +280,7 @@ class _Spec:
 
     def __init__(self, manifest):
         self.demand_terms = manifest.get("demand_terms") or []
+        self.api_price_multiplier = manifest.get("api_price_multiplier", 1.0)
 
 
 def serve(host="127.0.0.1", port=8402):

@@ -50,6 +50,14 @@ class ProductSpec:
         self.demand_terms = [stem(t.lower()) for t in self.demand_terms]
 
     @classmethod
+    def from_json(cls, path: Path) -> "ProductSpec":
+        d = json.loads(path.read_text())
+        known = set(cls.__dataclass_fields__)
+        spec = cls(**{k: v for k, v in d.items() if k in known})
+        spec.source_dir = str(path.parent)
+        return spec
+
+    @classmethod
     def from_toml(cls, path: Path) -> "ProductSpec":
         d = tomllib.loads(path.read_text())
         known = {f for f in cls.__dataclass_fields__}
@@ -102,6 +110,19 @@ class Registry:
 
     def load_catalog(self, root: Path = CATALOG) -> list[ProductSpec]:
         self.catalog_specs = [ProductSpec.from_toml(p) for p in sorted(root.glob("*/product.toml"))]
+        return self.catalog_specs
+
+    def load_generated(self, data_dir: Path) -> list[ProductSpec]:
+        """Products MintMogul created on demand (composer / LLM builder) live in data_dir/generated."""
+        have = {s.slug for s in self.catalog_specs}
+        for p in sorted((Path(data_dir) / "generated").glob("*/product.json")):
+            try:
+                spec = ProductSpec.from_json(p)
+            except (ValueError, TypeError, json.JSONDecodeError):
+                continue
+            if spec.slug not in have:
+                self.catalog_specs.append(spec)
+                have.add(spec.slug)
         return self.catalog_specs
 
     def best_for(self, terms: list[str]):
@@ -186,6 +207,11 @@ class Factory:
         accepted = self.qa.accept(results)
         review = [r for r in results if r.gate.startswith("licensing") and not r.passed and not r.critical]
         status = "rejected" if not accepted else ("needs_owner_review" if review else "validated")
+        if status == "validated" and spec.extra.get("requires_owner_review"):
+            approved = self.db.one("SELECT 1 FROM approvals WHERE action='approve_product' AND status='approved' "
+                                   "AND payload LIKE ?", (f'%"slug": "{spec.slug}"%',))
+            if not approved:
+                status = "needs_owner_review"  # LLM-built: a human looks before anything is listed
         validation = {"score": score, "accepted": accepted, "gates": [r.__dict__ for r in results],
                       "validated_at": now()}
         manifest["validation"] = {"score": score, "status": status,
@@ -235,7 +261,9 @@ class Factory:
             "category": spec.category, "product_type": spec.product_type, "description": spec.description,
             "buyer_problem": spec.buyer_problem, "license": spec.license, "delivery_formats": spec.delivery_formats,
             "dependencies": spec.dependencies, "usage": builder.usage(spec), "known_limitations": spec.known_limitations,
-            "claims": spec.claims, "demand_terms": spec.demand_terms, "files": files, "price_usd": price, "currency": "USDC",
+            "claims": spec.claims, "demand_terms": spec.demand_terms, "files": files,
+            "api_price_multiplier": spec.extra.get("api_price_multiplier", 1.0),
+            "generated_by": spec.extra.get("generated_by", "engineered"), "price_usd": price, "currency": "USDC",
             "pricing_rationale": pricing_note, "unit_cost_usd": builder.unit_cost_usd,
             "experimental": experimental,
             "experimental_reason": spec.experimental_reason or (

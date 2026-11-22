@@ -19,6 +19,8 @@ private_key_access = false    # hard-coded prohibition; this flag is information
 live_payments = false         # false = only paper (simulated) payments are accepted
 social_outreach = false       # Moltbook replies/posts by the social sales team (also needs public_publishing)
 affiliate_program = true      # agents may join and earn commission; PAYOUTS always need owner approval
+llm_builder = false           # Claude writes new products for unserved demand (needs paid_services + spend limits)
+llm_products_require_owner_review = true  # LLM-built products wait for `mintmogul approve-product <slug>`
 
 [spending]                    # USD
 max_single_expenditure = 0.0
@@ -34,6 +36,7 @@ min_evidence_signals = 2      # independent signals needed before an opportunity
 max_refund_exposure = 25.0    # USD of outstanding refunds before sales pause
 negotiation_max_discount = 0.20
 affiliate_commission_rate = 0.20
+llm_build_max_usd = 2.00      # pre-authorised ceiling per LLM product build (still subject to [spending] limits)
 price_test_multipliers = [0.8, 1.0, 1.25]   # per-call price experiments (bandit), bounded by min margin
 
 [social]                      # Moltbook limits are hard caps from moltbook.com/skill.md; these stay below them
