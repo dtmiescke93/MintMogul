@@ -43,4 +43,5 @@ class Pricing:
         comp = self.competitor_prices(spec.demand_terms)
         p = statistics.median(comp) if comp else 0.005
         p *= float(getattr(spec, "api_price_multiplier", 1.0) or 1.0)  # e.g. composer products undercut by 20%
-        return round(max(min(p, 0.05), 0.001), 4)
+        floor = float(getattr(spec, "api_price_min_usd", 0) or (getattr(spec, "extra", None) or {}).get("api_price_min_usd", 0))
+        return round(max(min(p, 0.05), 0.001, floor), 4)  # analysis products declare a higher floor

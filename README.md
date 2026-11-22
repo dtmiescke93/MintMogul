@@ -63,6 +63,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `trends.py` | NFT/market trend signals (CoinGecko, free) + creative director: original 2D/3D collections on hot generic motifs, IP filter against trending brands |
 | `trend_sources.py` | 18 more free, keyless trend sources (Sketchfab, Poly Haven, Google Trends, Wikipedia, Hugging Face, GitHub/HN/dev.to/Stack Overflow, Mastodon, Bluesky, Lemmy, Product Hunt, DexScreener, CoinPaprika, Deezer...) + cross-source trend radar |
 | `toolmap.py` | Tool Scout: map of ~2,700 free APIs (public-apis) and MCP servers, ranked by current demand (research only, no automatic resale) |
+| `revenue.py` | prepaid call packs (100/1,000/10,000 calls at 10/25/40% off; hashed, atomically-debited API keys), response cache for on-chain reads, `/status.json` 7-day availability and latency |
 | `cdp_auth.py` | Coinbase CDP JWT (EdDSA) auth for the CDP x402 facilitator, which is what gets endpoints indexed in the Bazaar |
 | `brain.py` | optional conversational brain: `none` (templates), `ollama` (free local open models), `claude` (paid); can only rephrase approved drafts |
 

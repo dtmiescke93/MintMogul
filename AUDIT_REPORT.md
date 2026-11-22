@@ -287,3 +287,16 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - Generic words flooded the radar; they're now filtered.
   - The RSS parser dropped a real item when the feed title was short; it now reads `<item>`/`<entry>` titles only.
 - **Tests:** 121 core tests. ruff and bandit are clean.
+
+## 25. Update: volume levers + Token Risk Scanner (2026-11-22)
+- **Prepaid call packs:** `GET /packs/<slug>?size=100|1000|10000` (10/25/40% off) is paid over x402 and returns an API
+  key once. Only its SHA-256 hash is stored. Keys are scoped to one product, debited atomically, never overdrawn, and
+  one key per payment (a retried payment never mints a second). Calls use the `X-MintMogul-Key` header.
+- **Speed and reliability:** a response cache for read-only on-chain products (10–30 s TTL) and per-call
+  success/latency stats published at `/status.json`. Directories and agents use availability to choose providers.
+- **Token Risk Scanner** (`catalog/token-risk-scanner`): an analysis product at $0.02 per call (a declared price floor).
+  It flags non-contracts, odd metadata, EIP-1967 **and legacy** proxies (with implementation-code scanning),
+  privileged owners, paused tokens, and mint/blacklist/fee functions, each with an explanation.
+  Live on Base: USDC reports proxy, mint and blacklist (correct: issuer controls), WETH is clean, an empty address
+  scores high. Tested with 6 tests, and passes every factory gate.
+- **Tests:** 126 core tests. ruff and bandit are clean.

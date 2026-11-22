@@ -42,6 +42,8 @@ def _json(start, status: str, obj, headers=None):
 class App:
     def __init__(self, co: Company):
         self.co = co
+        from .revenue import ApiRunner, Keys
+        self.runner, self.keys = ApiRunner(co.db), Keys(co.db)
 
     # ---------- helpers ----------
     def _latest(self, slug):
@@ -196,6 +198,7 @@ class App:
                               "quality_score": p["quality_score"], "sha256": p["sha256"],
                               "buy": f"{base}/buy/{p['slug']}", "api": f"{base}/api/{p['slug']}" if m.get("api") else None,
                               "available_now": self._live_ready(p)[0],
+                              "packs": f"{base}/packs/{p['slug']}" if m.get("api") else None,
                               "free_trial": ({"calls_per_day": co.policy.commerce.get("free_trial_calls_per_agent_per_day", 0),
                                               "how": "send header X-Agent-Id: <your-name> without payment"}
                                              if m.get("api") and co.policy.allows("public_publishing") else None)})
@@ -274,9 +277,17 @@ class App:
                 req = self._body(environ)
             except (ValueError, json.JSONDecodeError) as e:
                 return _json(start, "400 Bad Request", {"error": str(e)})
+            key = environ.get("HTTP_X_MINTMOGUL_KEY", "")
+            if key:
+                left = self.keys.consume(key, p["slug"])
+                if left is None:
+                    return _json(start, "402 Payment Required", {"error": "API key invalid, for another product, or "
+                                                                          "out of credits", "packs": f"{base}/packs/{p['slug']}"})
+                return _json(start, "200 OK", self.runner.run(p["slug"], handler, req),
+                             [("X-Credits-Remaining", str(left))])
             trial = self._free_trial(environ, qs, p)
             if trial is not None:
-                out = handler(req)
+                out = self.runner.run(p["slug"], handler, req)
                 return _json(start, "200 OK", out, [("X-Free-Calls-Remaining", str(trial)),
                                                     ("X-MintMogul-Trial", "free trial call; not billed")])
             base_price = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
@@ -290,11 +301,41 @@ class App:
             order, hdrs = r
             if order.get("status") != "delivered":
                 co.prices.record_paid(p["slug"], mult, price)
-            out = handler(req)
+            out = self.runner.run(p["slug"], handler, req)
             co.db.x("""INSERT OR IGNORE INTO deliveries (order_id,product_id,version,status,attempts,delivered_at,simulated)
                        VALUES (?,?,?,'delivered',1,datetime('now'),0)""", (order["id"], p["id"], p["version"]))
             co.db.x("UPDATE orders SET status='delivered' WHERE id=?", (order["id"],))
             return _json(start, "200 OK", out, hdrs)
+        if path.startswith("/packs/"):
+            from .revenue import PACKS, pack_price
+            p = self._latest(path.split("/", 2)[2])
+            if not p or not json.loads(p["manifest"]).get("api"):
+                return _json(start, "404 Not Found", {"error": "unknown product or no API"})
+            per_call = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
+            offers = {str(n): {"price_usd": pack_price(per_call, n), "discount": d} for n, d in PACKS.items()}
+            try:
+                size = int((qs.get("size") or ["0"])[0])
+            except ValueError:
+                size = 0
+            if size not in PACKS:
+                return _json(start, "200 OK", {"product": p["slug"], "per_call_usd": per_call, "packs": offers,
+                                               "buy": f"{base}/packs/{p['slug']}?size=1000"})
+            r = self._x402_flow(environ, start, dict(p), pack_price(per_call, size), f"{base}{path}?size={size}",
+                                f"{size}-call pack", ref)
+            if not isinstance(r, tuple):
+                return r
+            order, hdrs = r
+            key = self.keys.issue(p["slug"], size, order["id"])
+            co.db.x("""INSERT OR IGNORE INTO deliveries (order_id,product_id,version,status,attempts,delivered_at,simulated)
+                       VALUES (?,?,?,'delivered',1,datetime('now'),0)""", (order["id"], p["id"], p["version"]))
+            co.db.x("UPDATE orders SET status='delivered' WHERE id=?", (order["id"],))
+            body = {"order": order["order_key"], "credits": size, "header": "X-MintMogul-Key"}
+            body.update({"api_key": key, "note": "shown once; store it securely"} if key else
+                        {"note": "key already issued for this payment (keys are shown once)"})
+            return _json(start, "200 OK", body, hdrs)
+        if path == "/status.json":
+            from .revenue import Stats
+            return _json(start, "200 OK", {"window": "7d", "products": Stats(co.db).summary()})
         if path.startswith("/download/"):
             d = co.commerce.check_token(path.split("/", 2)[2])
             if not d:
@@ -331,6 +372,7 @@ class _Spec:
     def __init__(self, manifest):
         self.demand_terms = manifest.get("demand_terms") or []
         self.api_price_multiplier = manifest.get("api_price_multiplier", 1.0)
+        self.api_price_min_usd = manifest.get("api_price_min_usd", 0)
 
 
 def serve(host="127.0.0.1", port=8402):
