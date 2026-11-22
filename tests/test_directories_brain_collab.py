@@ -103,7 +103,7 @@ def test_brain_claude_respects_spend_limits(make_company):
     import re
 
     from mintmogul.config import Policy
-    co = make_company()
+    co = make_company({"zero_spend_mode": False})
     p = co.settings.data_dir.parent / "policy.toml"
     p.write_text(re.sub(r'brain_provider = "none"', 'brain_provider = "claude"', p.read_text()))
     co.policy = Policy.load(p)

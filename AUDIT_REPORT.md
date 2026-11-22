@@ -222,3 +222,19 @@ The top-ranked opportunities right now are on-chain data APIs and wallet executi
   - The Collaborator commented on off-topic threads; it now requires a real earning or collaboration topic.
   - The live-search relevance cutoff was too strict (0.35) for natural questions; it's now 0.15, plus the topic filter.
 - **Tests:** 95 core tests (90 passed and 5 skipped without the sandbox). ruff and bandit are clean.
+
+## 20. Update: autonomous Strategist and the $0 lock (2026-11-22)
+- **Strategist:** every cycle it chooses its own experiments from verified data (and from a free LLM, if configured).
+  - **Action menu:** build a product, test a price, feature a free tool, ask a survey question, follow a collaboration topic.
+  - **Lifecycle:** each experiment runs for a set window and is measured against its baseline, then kept or killed.
+    Killed ideas aren't retried for 30 days.
+  - **Live run:** it chose and built an ERC-20 Balance API (698 paying agents on similar services) and a Chain Head API (623).
+- **Walls it can't move:**
+  - `zero_spend_mode = true` makes `guard.spend()` refuse everything, and disables the Claude builder and brain.
+  - It can only use the fixed action menu. Survey text must be crypto-free and pass the injection check, price tests are
+    limited to a fixed set of multipliers, and every outward action goes through the existing compliance guard.
+- **Free brains:**
+  - `ollama`: local open models.
+  - `free_api`: OpenRouter `:free` models (non-`:free` models are refused), Groq, Cerebras.
+  - Guide: docs/FREE_LLMS.md.
+- **Tests:** 102 core tests (97 passed and 5 skipped without the sandbox). ruff and bandit are clean.

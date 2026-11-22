@@ -37,7 +37,8 @@ def test_unauthorized_spending_requires_approval(co, make_company):
     with pytest.raises(ApprovalRequired) as e:
         co.guard.spend("builder", 0.01, "llm_api")
     assert co.db.one("SELECT status FROM approvals WHERE id=?", (e.value.approval_id,))[0] == "pending"
-    co2 = make_company({"paid_services": True, "max_single_expenditure": 1.0, "max_daily_expenditure": 1.5,
+    co2 = make_company({"paid_services": True, "zero_spend_mode": False, "max_single_expenditure": 1.0,
+                        "max_daily_expenditure": 1.5,
                         "max_monthly_expenditure": 10.0})
     co2.guard.spend("builder", 1.0, "llm_api")
     with pytest.raises(ApprovalRequired):
