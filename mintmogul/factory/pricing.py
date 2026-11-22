@@ -42,4 +42,5 @@ class Pricing:
     def api_call_price(self, spec) -> float:
         comp = self.competitor_prices(spec.demand_terms)
         p = statistics.median(comp) if comp else 0.005
+        p *= float(getattr(spec, "api_price_multiplier", 1.0) or 1.0)  # e.g. composer products undercut by 20%
         return round(max(min(p, 0.05), 0.001), 4)

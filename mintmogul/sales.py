@@ -81,7 +81,8 @@ class SalesAgent:
             floor = sum(self.floor_price(p) for p in products)
             reply["bundle"] = {"slugs": [i["slug"] for i in items], "price_usd": round(max(total * 0.85, floor), 2)}
         if not items:
-            notes.append("No current product matches that need. Your request has been recorded as a demand signal.")
+            notes.append("No current product matches that need yet. It has been recorded, and you can order it "
+                         "directly: POST your need to /requests to get a build status and quote.")
             self.db.x("""INSERT OR IGNORE INTO signals (source,external_id,url,author,title,body,created_at,fetched_at,
                          signal_type,intent_level,intent_score,fingerprint,terms,metrics,suspicious)
                          VALUES ('storefront_inquiry',?,?,?,?,?,?,?,'request','request',0.7,?,?,'{}',?)""",

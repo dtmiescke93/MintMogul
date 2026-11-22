@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  checks: write   # only used to publish failure details as a check run
 
 jobs:
   test:
@@ -16,13 +17,42 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - name: Static analysis (ruff)
-        run: ruff check mintmogul catalog tests
+        run: ruff check mintmogul catalog tests 2>&1 | tee ruff.log
+        shell: bash -o pipefail {0}
       - name: Security scan (bandit)
-        run: bandit -q -r mintmogul catalog -x '*/tests/*'
+        run: bandit -q -r mintmogul catalog -x '*/tests/*' 2>&1 | tee bandit.log
+        shell: bash -o pipefail {0}
       - name: Dependency audit (pip-audit)
-        run: pip-audit -r <(echo "jsonschema>=4.0")
+        run: pip-audit -r <(echo "jsonschema>=4.0") 2>&1 | tee audit.log
+        shell: bash -o pipefail {0}
       - name: Core tests (unit, integration, paper end-to-end)
-        run: pytest -q tests
+        run: pytest -q -rf tests 2>&1 | tee pytest.log
+        shell: bash -o pipefail {0}
       - name: Product test suites
         run: |
-          for d in catalog/*/; do (cd "$d" && PYTHONPATH=src python -m pytest -q tests); done
+          for d in catalog/*/; do (cd "$d" && PYTHONPATH=src python -m pytest -q tests); done 2>&1 | tee products.log
+        shell: bash -o pipefail {0}
+      - name: Report failures in the job summary
+        if: failure()
+        run: |
+          for f in ruff bandit audit pytest products; do
+            if [ -f "$f.log" ]; then { echo "### $f"; echo '```'; tail -n 60 "$f.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - name: Publish failure details as a check run
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let text = '';
+            for (const f of ['ruff', 'bandit', 'audit', 'pytest', 'products']) {
+              if (fs.existsSync(`${f}.log`)) {
+                const lines = fs.readFileSync(`${f}.log`, 'utf8').split('\n').slice(-80).join('\n');
+                text += `### ${f}\n${lines}\n`;
+              }
+            }
+            await github.rest.checks.create({
+              owner: context.repo.owner, repo: context.repo.repo,
+              name: 'ci-failure-details', head_sha: context.sha, status: 'completed', conclusion: 'neutral',
+              output: { title: 'CI failure details', summary: 'Tail of each step log', text: text.slice(-60000) },
+            });

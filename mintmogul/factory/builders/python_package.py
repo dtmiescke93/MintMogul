@@ -13,11 +13,33 @@ from pathlib import Path
 from .. import Builder, GateResult, ProductSpec
 
 
+_SANDBOX: list[str] | None = None
+
+
+def sandbox_prefix() -> list[str]:
+    """Run product code with NO network (user+net namespace via `unshare -rn`) when the host allows
+    it, so generated or third-party code cannot exfiltrate data or call out during validation."""
+    global _SANDBOX
+    if _SANDBOX is None:
+        _SANDBOX = []
+        exe = shutil.which("unshare")
+        if exe and os.environ.get("MINTMOGUL_SANDBOX", "1") != "0":
+            try:
+                ok = subprocess.run([exe, "-rn", sys.executable, "-c", "print(1)"], capture_output=True,  # noqa: S603  # nosec B603
+                                    timeout=20).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                ok = False
+            if ok:
+                _SANDBOX = [exe, "-rn"]
+    return _SANDBOX
+
+
 def _run(args: list[str], cwd: Path, timeout: int = 180) -> tuple[int, str]:
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(cwd / "src"), "PYTHONDONTWRITEBYTECODE": "1",
            "HOME": str(cwd)}  # no secrets/env leak into product code
     try:
-        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)  # noqa: S603  # nosec B603
+        p = subprocess.run(sandbox_prefix() + args, cwd=cwd, env=env, capture_output=True, text=True,  # noqa: S603  # nosec B603
+                           timeout=timeout)
         return p.returncode, (p.stdout + p.stderr)[-3000:]
     except subprocess.TimeoutExpired:
         return 124, "timeout"

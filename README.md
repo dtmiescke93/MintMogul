@@ -20,7 +20,9 @@ python -m mintmogul serve --port 8402          # x402 storefront (paper mode by 
 python -m mintmogul integrity                  # DB invariants + tamper-evident audit chain
 python -m mintmogul social                     # one Moltbook sales-team tick (read-only unless enabled)
 python -m mintmogul run                        # ALWAYS-ON: storefront + hourly cycle + social team every 10 min
-pytest -q tests                                # 67 core tests
+python -m mintmogul autobuild                  # create products for current demand right now
+python -m mintmogul approve-product <slug>     # owner: release an LLM-built product for sale
+pytest -q tests                                # 77 core tests
 ```
 
 ## Architecture
@@ -53,6 +55,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `guard.py` | permissions, policy, spending, approvals, audit chain |
 | `social/` | Moltbook sales team: 10 specialists, compliance guard, challenge solver, circuit breaker ([guide](docs/MOLTBOOK_SALES.md)) |
 | `growth.py` | signed deal offers, affiliate program (20%), per-call price experiments |
+| `autobuild.py` | **on-demand products**: composer (free, automatic), Claude LLM builder (opt-in), custom orders (`POST /requests`) |
 | `runtime.py` | always-on scheduler + storefront for a container host |
 
 New product types: subclass `factory.Builder`, implement `build()` + `validate()`, register it.

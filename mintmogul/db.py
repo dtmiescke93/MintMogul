@@ -135,6 +135,13 @@ MIGRATIONS: list[str] = [
     """,
     "ALTER TABLE orders ADD COLUMN referrer TEXT",
     "ALTER TABLE orders ADD COLUMN lead_id INTEGER",
+    # 6: custom product requests from buyer agents
+    """
+    CREATE TABLE custom_requests (
+        id INTEGER PRIMARY KEY, requester TEXT, need TEXT, budget_usd REAL, flags TEXT, status TEXT, quote_usd REAL,
+        slug TEXT, note TEXT, created_at TEXT, updated_at TEXT
+    );
+    """,
 ]
 
 
