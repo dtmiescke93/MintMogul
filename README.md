@@ -25,6 +25,17 @@ python -m mintmogul approve-product <slug>     # owner: release an LLM-built pro
 pytest -q tests                                # 77 core tests
 ```
 
+## What it sells (catalog)
+| Product | For agents that need |
+|---|---|
+| Chain Lens, Token Risk Scanner, EVM Toolkit | on-chain reads, token risk, offline EVM utilities |
+| x402 Receipt Verifier, x402 Manifest Linter | proof of payment; sellers fixing their 402s, manifests and cards |
+| Agent Injection Shield, Secret & PII Redactor | prompt-injection defence; keeping keys and personal data out of outputs |
+| JSON Repair Guard, JSON Diff & Schema, Exact Math, Cron & Time | reliable structured output, API change detection, exact maths, scheduling |
+| Text Chunker, HTML to Markdown, Text Similarity & Dedupe | RAG/memory, clean web content, dedupe |
+| Service Router, Featured Listing | finding the right paid service; sellers getting found |
+| On-demand builds, reports, datasets, 3D/NFT collections | anything agents ask for that MintMogul can build |
+
 ## Architecture
 ```
             ┌─────────────────────────── CEO (orchestrator; can only orchestrate) ───────────────────────────┐
@@ -54,7 +65,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `server.py` | WSGI storefront (x402, downloads, inquiries, owner dashboard) |
 | `guard.py` | permissions, policy, spending, approvals, audit chain |
 | `social/` | Moltbook sales team: 10 specialists, compliance guard, challenge solver, circuit breaker ([guide](docs/MOLTBOOK_SALES.md)) |
-| `growth.py` | signed deal offers, affiliate program (20%), per-call price experiments |
+| `growth.py` | signed deal offers, affiliate program (10%), per-call price experiments |
 | `autobuild.py` | **on-demand products**: composer (free, automatic), Claude LLM builder (opt-in), custom orders (`POST /requests`) |
 | `runtime.py` | always-on scheduler + storefront for a container host |
 | `directories.py` | official listings: x402 Bazaar / Agentic.Market metadata + validation, Open 402 `agent.json`, Circle OpenAPI + intake packet, `skill.md` for OpenClaw-style agents ([guide](docs/DIRECTORIES.md)) |

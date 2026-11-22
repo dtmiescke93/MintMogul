@@ -241,11 +241,11 @@ def test_affiliates_accrue_real_only_with_owner_approval(built):
     live = built.commerce.create_order(p["id"], "buyer", "x402_storefront", "l1", p["price_usd"], False, referrer=a["code"])
     assert built.commerce.process_payment(live["order_key"], evm, {"tx_hash": "0x" + "5" * 64})["status"] == "verified"
     c = built.db.one("SELECT * FROM affiliate_commissions")
-    assert c["amount"] == pytest.approx(p["price_usd"] * 0.2) and c["status"] == "owed_pending_owner_approval"
+    assert c["amount"] == pytest.approx(p["price_usd"] * 0.1) and c["status"] == "owed_pending_owner_approval"
     assert built.db.one("SELECT status FROM approvals WHERE id=?", (c["approval_id"],))[0] == "pending"
     from mintmogul.analytics import finance
     f = finance(built.db)["real"]
-    assert f["affiliate_commissions"] == pytest.approx(p["price_usd"] * 0.2)
+    assert f["affiliate_commissions"] == pytest.approx(p["price_usd"] * 0.1)
     assert f["net_profit"] == pytest.approx(f["verified_revenue"] - f["affiliate_commissions"] - f["delivery_costs"])
     self_ref = built.commerce.create_order(p["id"], "partner-bot", "x402_storefront", "l2", p["price_usd"], False,
                                            referrer=a["code"])

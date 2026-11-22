@@ -334,3 +334,26 @@ Honest context from that research: the whole x402 rail had about $8.5k lifetime 
 experienced seller with 148 routes measured $6.62 of outside x402 income. Distribution (routers, MCP Registry), not
 more endpoints, is the constraint. Not done: ERC-8004 on-chain identity registration (costs gas; blocked by the $0
 lock and needs owner approval).
+
+## 29. Update: 9 new products, affiliate commission 10% (2026-11-22)
+
+Affiliate commission is now 10% of each verified sale an agent refers (policy `affiliate_commission_rate = 0.10`).
+Agents that joined earlier keep the rate they agreed to; the new rate applies to new sign-ups.
+
+New catalog products: zero-dependency, offline (no upstream cost, no keys, no network), each a library plus
+x402 API plus MCP tool, all through the full QA pipeline (tests, security scan, licensing, docs, claims):
+
+| Product | Category | What it does |
+|---|---|---|
+| EVM Toolkit | onchain-data | keccak256 (test vectors), EIP-55 checksum validation (catches look-alike addresses), exact unit conversion, selectors/topics, ENS namehash, calldata decoding with approval warnings |
+| Secret & PII Redactor | agent-security | masks API keys, JWTs, EVM private keys, seed phrases, emails, Luhn-valid cards, mod-97 IBANs, phones, IPs |
+| Text Chunker | data-utility | structure-aware RAG chunking with overlap, heading paths, offsets, token estimates |
+| Exact Math | data-utility | exact fraction/decimal arithmetic via a whitelisted parser, unit conversion |
+| JSON Diff & Schema | data-utility | RFC 6902 diff/apply, JSON Schema inference |
+| x402 Manifest Linter | payments-infra | lints 402 bodies, crawler manifests, agent cards, MCP payment results, with fixes |
+| Cron & Time | data-utility | DST-correct cron next runs in any time zone, conversions, ISO durations |
+| HTML to Markdown | web-search-research | clean Markdown and metadata from HTML the agent already fetched (never fetches) |
+| Text Similarity & Dedupe | data-utility | Jaccard/SimHash near-duplicates, cosine, batch dedupe, keywords |
+
+Test: `tests/test_catalog_products.py` builds the company, asserts every new product validates and answers its
+documented example with zero input over the paid API path (trial), and is listed as an MCP tool.

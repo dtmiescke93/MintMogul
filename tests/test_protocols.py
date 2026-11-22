@@ -80,7 +80,7 @@ def test_a2a_message_send_matches_or_files_request(make_company):
                                                                "parts": [{"text": "detect prompt injection in text"}]}})
     data = r["json"]["message"]["parts"][1]["data"]
     assert r["json"]["message"]["role"] == "ROLE_AGENT" and data["matches"]
-    r2 = call(app, "POST", "/a2a/v1/message:send", {"message": {"parts": [{"text": "zzqx flarb wombat calendar"}]}})
+    r2 = call(app, "POST", "/a2a/v1/message:send", {"message": {"parts": [{"text": "zzqx flarb wombat glorp"}]}})
     assert "custom_request" in r2["json"]["message"]["parts"][1]["data"]
     assert call(app, "POST", "/a2a/v1/message:send", {"message": {"parts": []}})["status"].startswith("400")
 
