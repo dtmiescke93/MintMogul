@@ -377,3 +377,26 @@ x402 API plus MCP tool, all through the full QA pipeline (tests, security scan, 
 
 Test: `tests/test_catalog_products.py` builds the company, asserts every new product validates and answers its
 documented example with zero input over the paid API path (trial), and is listed as an MCP tool.
+
+## 30. Update: Chain Lens Pro and metered pricing (2026-11-22)
+
+Goal: be the on-chain data provider agents prefer, and earn more per sale.
+
+Chain Lens Pro (`catalog/chain-lens-pro`):
+- `portfolio`: native + major tokens on up to 5 chains (Base, Ethereum, Arbitrum, Optimism, Polygon) with USD values
+  (DefiLlama free prices) and a total. `batch`: up to 100 mixed reads as ONE Multicall3 request per chain.
+  `token_info`: metadata, supply and price for up to 25 tokens.
+- Every read in a call is pinned to one block (number + hash returned). `verify: true` repeats the reads at the same
+  block on an independent provider and reports true / false / null (not checked); it never claims unchecked data.
+- Automatic failover across independent public RPC providers. All 34 token addresses were verified live on-chain
+  (symbol/decimals) before release; a real 2-chain portfolio call succeeded and the Base reads cross-checked as
+  identical on a second provider.
+- Fixed: Chain Lens's default Polygon RPC (polygon-rpc.com) now refuses keyless calls; replaced with publicnode.
+
+Revenue per sale (storefront):
+- Products can export `price_units(request)`; a call is billed per read: batch = items, portfolio = 5 reads per
+  chain, verify doubles. Volume discounts: 10+ reads 20% off, 50+ reads 40% off (header `X-Billable-Reads`).
+  Per-read price is 0.6x the market median, so buyers pay less per read while each sale is worth up to ~36x a
+  single call. Hard ceiling $5 per call.
+- Prepaid API keys are debited per read (atomic, never overdrawn). Free trials cover requests of up to 5 reads.
+Tests: `catalog/chain-lens-pro/tests` (5, offline ABI/multicall/failover/verify), `tests/test_onchain_pro.py` (3).

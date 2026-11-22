@@ -28,7 +28,7 @@ pytest -q tests                                # 77 core tests
 ## What it sells (catalog)
 | Product | For agents that need |
 |---|---|
-| Chain Lens, Token Risk Scanner, EVM Toolkit | on-chain reads, token risk, offline EVM utilities |
+| **Chain Lens Pro**, Chain Lens, Token Risk Scanner, EVM Toolkit | multi-chain portfolios with USD values, 100-read batches pinned to one block with optional cross-provider verification; single reads, token risk, offline EVM utilities |
 | x402 Receipt Verifier, x402 Manifest Linter | proof of payment; sellers fixing their 402s, manifests and cards |
 | Agent Injection Shield, Secret & PII Redactor | prompt-injection defence; keeping keys and personal data out of outputs |
 | JSON Repair Guard, JSON Diff & Schema, Exact Math, Cron & Time | reliable structured output, API change detection, exact maths, scheduling |

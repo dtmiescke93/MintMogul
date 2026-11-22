@@ -22,7 +22,7 @@ CHAINS = {
     "ethereum": {"id": 1, "rpc": "https://ethereum-rpc.publicnode.com"},
     "arbitrum": {"id": 42161, "rpc": "https://arb1.arbitrum.io/rpc"},
     "optimism": {"id": 10, "rpc": "https://mainnet.optimism.io"},
-    "polygon": {"id": 137, "rpc": "https://polygon-rpc.com"},
+    "polygon": {"id": 137, "rpc": "https://polygon-bor-rpc.publicnode.com"},
 }
 ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
 TXH = re.compile(r"^0x[0-9a-fA-F]{64}$")
