@@ -1,0 +1,128 @@
+"""Mobile-friendly static dashboard (also served live at /dashboard). Stages of the funnel are
+shown separately and REAL vs SIMULATED figures are never combined."""
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+
+from .analytics import finance, product_performance
+
+
+def _e(x) -> str:
+    return html.escape("" if x is None else str(x))
+
+
+def _table(headers, rows) -> str:
+    if not rows:
+        return '<p class="empty">None yet.</p>'
+    th = "".join(f"<th>{_e(h)}</th>" for h in headers)
+    tr = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
+    return f'<div class="tw"><table><thead><tr>{th}</tr></thead><tbody>{tr}</tbody></table></div>'
+
+
+def _tile(label, value, note="") -> str:
+    return f'<div class="tile"><div class="v">{_e(value)}</div><div class="l">{_e(label)}</div>' + \
+        (f'<div class="n">{_e(note)}</div>' if note else "") + "</div>"
+
+
+def render(co) -> str:
+    db = co.db
+    f = finance(db)
+    real, sim = f["real"], f["simulated"]
+    c = lambda sql, a=(): db.one(sql, a)[0]  # noqa: E731
+    prods = db.q("SELECT * FROM products WHERE id IN (SELECT MAX(id) FROM products GROUP BY slug) ORDER BY quality_score DESC")
+    status_counts = {s: c("SELECT COUNT(*) FROM products WHERE id IN (SELECT MAX(id) FROM products GROUP BY slug) "
+                          "AND status=?", (s,)) for s in ("validated", "needs_owner_review", "rejected")}
+    opps = db.q("SELECT * FROM opportunities ORDER BY score DESC LIMIT 12")
+    concepts = c("SELECT COUNT(*) FROM opportunities WHERE status='concept_needs_engineering'")
+    listings = db.q("SELECT l.*, p.slug FROM listings l JOIN products p ON p.id=l.product_id ORDER BY l.marketplace, p.slug")
+    sources = db.q("SELECT * FROM sources ORDER BY status DESC, name")
+    approvals = db.q("SELECT * FROM approvals WHERE status='pending' ORDER BY id DESC LIMIT 20")
+    perf = product_performance(db)
+    pol = co.policy.autonomy
+    latest_run = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
+
+    live_markets = c("SELECT COUNT(DISTINCT marketplace) FROM listings WHERE status='published' AND marketplace!='paper'")
+    evidenced = c("SELECT COUNT(*) FROM opportunities WHERE evidence_level!='prediction'")
+    paper_pub = c("SELECT COUNT(*) FROM listings WHERE status='published' AND marketplace='paper'")
+    funnel = [
+        ("Opportunities (predictions)", c("SELECT COUNT(*) FROM opportunities"),
+         f"{evidenced} with evidence"),
+        ("Validated products", status_counts["validated"], f"{status_counts['needs_owner_review']} awaiting owner review"),
+        ("Draft listings", c("SELECT COUNT(*) FROM listings WHERE status='draft'"), ""),
+        ("Published listings", c("SELECT COUNT(*) FROM listings WHERE status='published' AND marketplace!='paper'"),
+         f"{paper_pub} paper-only"),
+        ("Real orders", real["orders"], f"{sim['orders']} simulated"),
+        ("Verified payments (real)", real["verified_payments"], f"{sim['verified_payments']} simulated"),
+        ("Delivered (real)", real["deliveries"], f"{sim['deliveries']} simulated"),
+        ("Realized net profit (real)", f"${real['net_profit']:.2f}", f"simulated: ${sim['net_profit']:.2f}"),
+    ]
+    tiles = "".join(_tile(a, b, n) for a, b, n in funnel)
+    opp_rows = [[_e(o["title"]), f"{o['score']:.3f}", _e(o["evidence_level"]), o["n_independent_agents"],
+                 o["paid_payers_30d"], f"{o['competition_score']:.2f}", f"{o['expected_margin']:.0%}",
+                 f"{o['confidence']:.2f}", _e(o["status"])] for o in opps]
+    prod_rows = []
+    for p in prods:
+        m = json.loads(p["manifest"])
+        prod_rows.append([f"<b>{_e(m['name'])}</b><br><small>{_e(p['slug'])}@{_e(p['version'])}</small>",
+                          _e(p["category"]), _e(p["product_type"]),
+                          f'<span class="st st-{_e(p["status"])}">{_e(p["status"])}</span>',
+                          f"{p['quality_score']:.2f}", f"${p['price_usd']:.2f}",
+                          "experimental" if p["experimental"] else "evidenced"])
+    list_rows = [[_e(li["slug"]), _e(li["marketplace"]), _e(li["status"]), f"${li['price_usd']:.2f}",
+                  _e(li["last_error"] or "")] for li in listings]
+    src_rows = [[_e(s["name"]), _e(s["kind"]), _e(s["status"]), f"{s['reliability']:.2f}", _e(s["last_success"] or "-"),
+                 _e((s["last_error"] or "")[:90])] for s in sources]
+    perf_rows = [[_e(p["slug"]), p["views"], p["inquiries"], p["real_sales"], p["paper_sales"], f"${p['real_net']:.2f}",
+                  p["refunds"], p["delivery_failures"]] for p in perf]
+    appr_rows = [[a["id"], _e(a["action"]), _e(a["requested_by"]), _e(a["payload"][:120]), _e(a["created_at"])] for a in approvals]
+    flags = " ".join(f'<span class="flag {"on" if v else "off"}">{_e(k)}: {"on" if v else "off"}</span>'
+                     for k, v in pol.items())
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MintMogul Dashboard</title>
+<style>
+:root{{--bg:#f6f7f9;--card:#fff;--fg:#14171f;--mut:#5d6575;--line:#e3e6eb;--acc:#0b7a5c;--warn:#a15c00;--bad:#b42318}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0f1115;--card:#171a21;--fg:#e8eaee;--mut:#9aa3b2;--line:#262b35;--acc:#3ccf9e;--warn:#f0a840;--bad:#ff6b5e}}}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}
+header{{padding:20px 16px 8px;max-width:1200px;margin:auto}}h1{{margin:0;font-size:22px}}h2{{font-size:16px;margin:26px 0 10px}}
+main{{padding:0 16px 40px;max-width:1200px;margin:auto}}.mut{{color:var(--mut)}}
+.tiles{{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}}
+.tile{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}}.v{{font-size:22px;font-weight:650}}
+.l{{color:var(--mut);font-size:12px}}.n{{font-size:11px;color:var(--mut);margin-top:4px}}
+.tw{{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}}
+table{{border-collapse:collapse;width:100%;min-width:560px}}th,td{{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}}
+th{{font-size:12px;color:var(--mut);font-weight:600}}tr:last-child td{{border-bottom:0}}.empty{{color:var(--mut)}}
+.st{{padding:2px 6px;border-radius:6px;font-size:12px;border:1px solid var(--line)}}.st-validated{{color:var(--acc)}}
+.st-rejected{{color:var(--bad)}}.st-needs_owner_review{{color:var(--warn)}}
+.flag{{display:inline-block;margin:2px;padding:2px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line)}}
+.flag.on{{color:var(--acc)}}.flag.off{{color:var(--mut)}}.banner{{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn);padding:10px 12px;border-radius:8px;margin-top:10px}}
+</style></head><body><header><h1>MintMogul</h1>
+<div class="mut">Last cycle: {_e(latest_run["finished_at"] if latest_run else "never")} ({_e(latest_run["status"] if latest_run else "-")}) · policy {_e(co.policy.sha256[:12])}</div>
+<div class="banner"><b>Honesty rules:</b> predictions are not demand, drafts are not listings, and simulated (paper) figures
+are never added to real ones. Real revenue counts only payments verified on-chain or through a facilitator, from external buyers.</div>
+</header><main>
+<h2>Business overview: funnel stages, each counted separately</h2><div class="tiles">{tiles}
+{_tile("Agent customers (real)", real["customers"], f"repeat: {real['repeat_customers']}")}
+{_tile("Marketplaces with live listings", live_markets)}
+{_tile("Concepts awaiting engineering", concepts)}</div>
+<h2>Real finance (external, verified)</h2>{_table(["revenue", "fees", "delivery cost", "refunds", "spend", "net"],
+    [[f"${real[k]:.4f}" for k in ("verified_revenue", "marketplace_fees", "delivery_costs", "refunds", "operating_spend", "net_profit")]])}
+<h2>Simulated finance (paper transactions, NOT revenue)</h2>{_table(["revenue", "fees", "delivery cost", "refunds", "net"],
+    [[f"${sim[k]:.4f}" for k in ("verified_revenue", "marketplace_fees", "delivery_costs", "refunds", "net_profit")]])}
+<h2>Demand intelligence: top opportunities</h2>
+{_table(["opportunity", "score", "evidence", "agents asking", "paying agents 30d", "competition", "margin", "confidence", "status"], opp_rows)}
+<h2>Product factory</h2>{_table(["product", "category", "type", "status", "quality", "price", "demand"], prod_rows)}
+<h2>Sales: listings</h2>{_table(["product", "marketplace", "status", "price", "last error"], list_rows)}
+<h2>Learning: product performance</h2>{_table(["product", "views", "inquiries", "real sales", "paper sales", "real net", "refunds", "delivery failures"], perf_rows)}
+<h2>Discovery sources</h2>{_table(["source", "kind", "status", "reliability", "last success", "last error"], src_rows)}
+<h2>Pending owner approvals</h2>{_table(["id", "action", "requested by", "payload", "created"], appr_rows)}
+<h2>Autonomy policy</h2><div>{flags}</div>
+</main></body></html>"""
+
+
+def write(co, path: Path | None = None) -> Path:
+    path = path or co.settings.data_dir / "dashboard.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render(co))
+    return path

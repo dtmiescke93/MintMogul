@@ -1,0 +1,230 @@
+"""MintMogul storefront: a dependency-free WSGI app agents can discover and pay over x402.
+
+  GET  /health                     liveness + policy hash
+  GET  /.well-known/mintmogul.json agent-readable storefront description
+  GET  /catalog.json               products for sale (validated, latest versions)
+  GET  /products/<slug>            public manifest
+  GET  /buy/<slug>                 x402 purchase of the download (402 -> pay -> 200 + signed link)
+  POST /api/<slug>                 x402 pay-per-call JSON API (for products with an API handler)
+  GET  /download/<token>           signed, expiring package download
+  POST /inquiry                    sales agent (JSON {buyer_id, message, product?})
+  GET  /dashboard?token=...        owner dashboard (requires MINTMOGUL_OWNER_TOKEN)
+
+Live payments are refused unless policy.autonomy.live_payments=true, public_publishing=true,
+the listing is published, and a receiving address is configured. MintMogul never holds keys.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import importlib
+import json
+import sys
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from .agents import Company
+from .commerce import CommerceError
+from .factory import CATALOG
+
+MAX_BODY = 256 * 1024
+
+
+def _json(start, status: str, obj, headers=None):
+    body = json.dumps(obj, indent=2, default=str).encode()
+    start(status, [("Content-Type", "application/json"), ("Content-Length", str(len(body))),
+                   ("X-Content-Type-Options", "nosniff"), *(headers or [])])
+    return [body]
+
+
+class App:
+    def __init__(self, co: Company):
+        self.co = co
+
+    # ---------- helpers ----------
+    def _latest(self, slug):
+        return self.co.db.one("SELECT * FROM products WHERE slug=? AND status='validated' ORDER BY id DESC LIMIT 1", (slug,))
+
+    def _live_ready(self, product) -> tuple[bool, str]:
+        pol = self.co.policy
+        if not pol.allows("live_payments"):
+            return False, "live payments are disabled by owner policy (paper mode)"
+        if not pol.allows("public_publishing"):
+            return False, "public publishing is disabled by owner policy"
+        if not self.co.settings.pay_to_evm:
+            return False, "no receiving address configured"
+        lst = self.co.db.one("SELECT status FROM listings WHERE product_id=? AND marketplace='x402_storefront'", (product["id"],))
+        if not lst or lst["status"] != "published":
+            return False, "product is not published on the x402 storefront"
+        return True, "ok"
+
+    def _handler(self, product):
+        man = json.loads(product["manifest"])
+        api = man.get("api") or {}
+        if not api.get("handler"):
+            return None
+        src = CATALOG / product["slug"] / "src"
+        if str(src) not in sys.path:
+            sys.path.insert(0, str(src))
+        mod, fn = api["handler"].split(":")
+        return getattr(importlib.import_module(mod), fn)
+
+    def _x402_flow(self, environ, start, product, amount: float, resource: str, kind: str):
+        ok, why = self._live_ready(product)
+        if not ok:
+            return _json(start, "503 Service Unavailable", {"error": why, "product": product["slug"],
+                                                             "note": "No payment will be accepted; do not pay."})
+        x = self.co.x402
+        req = x.requirements(amount, resource, f"MintMogul {product['slug']} {kind}")
+        header = environ.get("HTTP_PAYMENT_SIGNATURE") or environ.get("HTTP_X_PAYMENT")
+        if not header:
+            body = {"x402Version": 2, "error": "payment required", "accepts": [req]}
+            enc = base64.b64encode(json.dumps(body).encode()).decode()
+            return _json(start, "402 Payment Required", body, [("PAYMENT-REQUIRED", enc)])
+        try:
+            payload = x.decode_header(header)
+        except ValueError as e:
+            return _json(start, "400 Bad Request", {"error": str(e)})
+        ext = hashlib.sha256(header.encode()).hexdigest()  # same signed payload -> same order (idempotent)
+        buyer = str(((payload.get("payload") or {}).get("authorization") or {}).get("from", "unknown"))[:64]
+        order = self.co.commerce.create_order(product["id"], buyer, "x402_storefront", ext, amount, simulated=False)
+        res = self.co.commerce.process_payment(order["order_key"], x, {"payment_payload": payload, "requirements": req})
+        if res["status"] not in ("verified", "already_paid"):
+            return _json(start, "402 Payment Required", {"error": res.get("reason", res["status"]), "accepts": [req]})
+        pay = self.co.db.one("SELECT tx_ref, network FROM payments WHERE order_id=? AND status='verified'", (order["id"],))
+        presp = base64.b64encode(json.dumps({"success": True, "transaction": pay["tx_ref"],
+                                             "network": pay["network"]}).encode()).decode()
+        return order, [("PAYMENT-RESPONSE", presp), ("X-PAYMENT-RESPONSE", presp)]
+
+    # ---------- WSGI ----------
+    def __call__(self, environ, start):
+        path = environ.get("PATH_INFO", "/")
+        method = environ.get("REQUEST_METHOD", "GET")
+        try:
+            return self.route(environ, start, method, path)
+        except CommerceError as e:
+            return _json(start, "409 Conflict", {"error": str(e)})
+        except Exception as e:  # never leak internals
+            self.co.guard.audit("ceo", "server_error", path, False, error=f"{type(e).__name__}")
+            return _json(start, "500 Internal Server Error", {"error": "internal error"})
+
+    def _body(self, environ) -> dict:
+        n = int(environ.get("CONTENT_LENGTH") or 0)
+        if n > MAX_BODY:
+            raise ValueError("body too large")
+        raw = environ["wsgi.input"].read(n) if n else b"{}"
+        d = json.loads(raw or b"{}")
+        if not isinstance(d, dict):
+            raise ValueError("JSON object expected")
+        return d
+
+    def route(self, environ, start, method, path):
+        co = self.co
+        base = co.settings.public_base_url.rstrip("/")
+        if path == "/health":
+            return _json(start, "200 OK", {"ok": True, "policy_sha256": co.policy.sha256,
+                                           "db_integrity": co.db.integrity_check()["ok"]})
+        if path in ("/", "/.well-known/mintmogul.json"):
+            return _json(start, "200 OK", {
+                "name": "MintMogul", "kind": "agent-to-agent digital products storefront",
+                "catalog": f"{base}/catalog.json", "inquiries": f"{base}/inquiry",
+                "payment": {"protocol": "x402", "network": co.settings.x402_network, "asset": "USDC",
+                            "live": co.policy.allows("live_payments")},
+                "policies": {"proof_of_payment": "on-chain or x402 facilitator settlement only",
+                             "refunds": "on request, owner-approved", "license": "see each product manifest"}})
+        if path == "/catalog.json":
+            items = []
+            for p in co.db.q("SELECT * FROM products WHERE status='validated' AND id IN "
+                             "(SELECT MAX(id) FROM products WHERE status='validated' GROUP BY slug)"):
+                m = json.loads(p["manifest"])
+                items.append({"slug": p["slug"], "name": m["name"], "version": p["version"], "category": p["category"],
+                              "description": m["description"], "price_usd": p["price_usd"],
+                              "api_price_usd": co.pricing.api_call_price(_Spec(m)) if m.get("api") else None,
+                              "delivery_formats": m["delivery_formats"], "experimental": m["experimental"],
+                              "quality_score": p["quality_score"], "sha256": p["sha256"],
+                              "buy": f"{base}/buy/{p['slug']}", "api": f"{base}/api/{p['slug']}" if m.get("api") else None,
+                              "available_now": self._live_ready(p)[0]})
+            return _json(start, "200 OK", {"products": items})
+        if path.startswith("/products/"):
+            p = self._latest(path.split("/", 2)[2])
+            if not p:
+                return _json(start, "404 Not Found", {"error": "unknown product"})
+            m = json.loads(p["manifest"])
+            m.pop("files", None)
+            return _json(start, "200 OK", m)
+        if path.startswith("/buy/"):
+            p = self._latest(path.split("/", 2)[2])
+            if not p:
+                return _json(start, "404 Not Found", {"error": "unknown product"})
+            r = self._x402_flow(environ, start, dict(p), p["price_usd"], f"{base}{path}", "download")
+            if not isinstance(r, tuple):
+                return r
+            order, hdrs = r
+            d = co.commerce.deliver(order["order_key"])
+            code = "200 OK" if d["status"] in ("delivered", "already_delivered") else "202 Accepted"
+            return _json(start, code, {"order": order["order_key"], **{k: d.get(k) for k in ("status", "url", "sha256", "version")}},
+                         hdrs)
+        if path.startswith("/api/") and method == "POST":
+            p = self._latest(path.split("/", 2)[2])
+            if not p:
+                return _json(start, "404 Not Found", {"error": "unknown product"})
+            handler = self._handler(p)
+            if not handler:
+                return _json(start, "404 Not Found", {"error": "product has no API"})
+            try:
+                req = self._body(environ)
+            except (ValueError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
+            price = co.pricing.api_call_price(_Spec(json.loads(p["manifest"])))
+            r = self._x402_flow(environ, start, dict(p), price, f"{base}{path}", "api call")
+            if not isinstance(r, tuple):
+                return r
+            order, hdrs = r
+            out = handler(req)
+            co.db.x("""INSERT OR IGNORE INTO deliveries (order_id,product_id,version,status,attempts,delivered_at,simulated)
+                       VALUES (?,?,?,'delivered',1,datetime('now'),0)""", (order["id"], p["id"], p["version"]))
+            co.db.x("UPDATE orders SET status='delivered' WHERE id=?", (order["id"],))
+            return _json(start, "200 OK", out, hdrs)
+        if path.startswith("/download/"):
+            d = co.commerce.check_token(path.split("/", 2)[2])
+            if not d:
+                return _json(start, "403 Forbidden", {"error": "invalid or expired token"})
+            data = Path(d["package_path"]).read_bytes()
+            co.commerce.confirm_download(d["order_id"])
+            start("200 OK", [("Content-Type", "application/zip"), ("Content-Length", str(len(data))),
+                             ("Content-Disposition", f'attachment; filename="{Path(d["package_path"]).name}"'),
+                             ("X-Content-SHA256", d["sha256"])])
+            return [data]
+        if path == "/inquiry" and method == "POST":
+            try:
+                b = self._body(environ)
+            except (ValueError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
+            if not isinstance(b.get("message"), str):
+                return _json(start, "400 Bad Request", {"error": "message (string) required"})
+            return _json(start, "200 OK", co.sales.respond(str(b.get("buyer_id", "anonymous")), b["message"], "storefront",
+                                                           b.get("product")))
+        if path == "/dashboard":
+            tok = (parse_qs(environ.get("QUERY_STRING", "")).get("token") or [""])[0]
+            if not co.settings.owner_token or not hmac.compare_digest(tok, co.settings.owner_token):
+                return _json(start, "403 Forbidden", {"error": "owner token required"})
+            from .dashboard import render
+            body = render(co).encode()
+            start("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body)))])
+            return [body]
+        return _json(start, "404 Not Found", {"error": "not found"})
+
+
+class _Spec:
+    """Minimal spec view of a manifest for pricing lookups."""
+
+    def __init__(self, manifest):
+        self.demand_terms = manifest.get("demand_terms") or []
+
+
+def serve(host="127.0.0.1", port=8402):
+    from wsgiref.simple_server import make_server
+    app = App(Company())
+    print(f"MintMogul storefront on http://{host}:{port}")
+    make_server(host, port, app).serve_forever()
