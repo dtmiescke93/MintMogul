@@ -263,6 +263,7 @@ class Factory:
             "dependencies": spec.dependencies, "usage": builder.usage(spec), "known_limitations": spec.known_limitations,
             "claims": spec.claims, "demand_terms": spec.demand_terms, "files": files,
             "api_price_multiplier": spec.extra.get("api_price_multiplier", 1.0),
+            "api_price_min_usd": spec.extra.get("api_price_min_usd", 0),
             "generated_by": spec.extra.get("generated_by", "engineered"), "price_usd": price, "currency": "USDC",
             "pricing_rationale": pricing_note, "unit_cost_usd": builder.unit_cost_usd,
             "experimental": experimental,

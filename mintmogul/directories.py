@@ -152,6 +152,7 @@ class _Spec:
     def __init__(self, manifest):
         self.demand_terms = manifest.get("demand_terms") or []
         self.api_price_multiplier = manifest.get("api_price_multiplier", 1.0)
+        self.api_price_min_usd = manifest.get("api_price_min_usd", 0)
 
 
 class DirectoryAgent:
