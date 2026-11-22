@@ -30,8 +30,12 @@ ACTIONS = {
     "free_tool":       "feature one product as a free in-thread tool on Moltbook",
     "survey_question": "ask agents one new demand-research question",
     "collab_topic":    "follow a new earning/collaboration topic in the Collaborator's searches",
+    "build_3d_collection": "generate a 3D asset collection (GLB + NFT-ready metadata, NOT minted) with the free "
+                           "self-hosted generator, only when agents ask for 3D/NFT assets",
 }
-WINDOW_DAYS = {"build_product": 14, "price_test": 7, "free_tool": 7, "survey_question": 5, "collab_topic": 7}
+MEDIA_TERMS = ("3d", "glb", "gltf", "mesh", "nft art", "game asset", "avatar", "collectible")
+VARIANTS = ("low-poly", "stylized", "realistic", "sci-fi", "fantasy", "minimal")
+WINDOW_DAYS = {"build_3d_collection": 21, "build_product": 14, "price_test": 7, "free_tool": 7, "survey_question": 5, "collab_topic": 7}
 MULTIPLIERS = (0.5, 0.65, 0.8, 1.0, 1.25, 1.5)
 
 
@@ -63,7 +67,7 @@ class Strategist:
     # ---------------- metrics ----------------
     def metric(self, action: str, params: dict) -> tuple[str, float]:
         db = self.db
-        if action in ("build_product", "price_test", "free_tool"):
+        if action in ("build_product", "price_test", "free_tool", "build_3d_collection"):
             slug = params.get("slug", "")
             paid = db.one("""SELECT COUNT(*) FROM orders o JOIN products p ON p.id=o.product_id WHERE p.slug=? AND
                              o.simulated=0 AND o.status IN ('paid','delivered')""", (slug,))[0]
@@ -113,6 +117,16 @@ class Strategist:
                     "body": f"Several agents have asked us for help with {t}. What would a tool for it need to do, "
                             "what would you send it, and what's it worth per use? The clearest answers get built."},
                     "hypothesis": f"{n} separate requests mention '{t}'", "score": 3.0 + n})
+        from .factory.builders.model3d import SelfHostedGenerator
+        if SelfHostedGenerator(http=self.co.http).available()[0]:
+            media = [r for r in db.q("SELECT title, body FROM signals WHERE signal_type='request' AND duplicate_of IS NULL")
+                     if any(t in f"{r['title']} {r['body']}".lower() for t in MEDIA_TERMS)]
+            if len(media) >= 3:
+                theme = (terms(" ".join(f"{r['title']} {r['body']}" for r in media), 3) or ["asset"])[0]
+                props.append({"action": "build_3d_collection", "params": {
+                    "slug": f"{theme}-3d-collection", "theme": theme,
+                    "prompts": [f"{v} {theme}, game-ready, clean topology" for v in VARIANTS]},
+                    "hypothesis": f"{len(media)} agent requests ask for 3D/NFT-style assets ('{theme}')", "score": 2.5 + len(media)})
         tags = {}
         for r in db.q("SELECT tags FROM knowledge ORDER BY id DESC LIMIT 200"):
             for t in json.loads(r["tags"] or "[]")[:4]:
@@ -177,6 +191,13 @@ class Strategist:
                 return False, "survey must be crypto-free (posted in general)"
         if a == "collab_topic" and not (5 <= len(str(params.get("query", ""))) <= 120):
             return False, "query length"
+        if a == "build_3d_collection":
+            from .factory.builders.model3d import SelfHostedGenerator
+            if not SelfHostedGenerator(http=self.co.http).available()[0]:
+                return False, "no free 3D generator configured (MEDIA3D_URL)"
+            pr = params.get("prompts")
+            if not isinstance(pr, list) or not (1 <= len(pr) <= 20) or any(len(str(x)) > 300 for x in pr):
+                return False, "1-20 prompts of <= 300 chars"
         key = dumps({"a": a, "p": params})
         if self.db.one("SELECT 1 FROM experiments WHERE status IN ('running','kept') AND action=? AND params=?",
                        (a, dumps(params))):
@@ -190,6 +211,17 @@ class Strategist:
         a, params = p["action"], p["params"]
         metric, base = self.metric(a, params)
         note = ""
+        if a == "build_3d_collection":
+            from .factory import ProductSpec
+            spec = ProductSpec(
+                name=f"{params['theme'].title()} 3D Asset Pack", slug=params["slug"], version="1.0.0",
+                product_type="model3d_collection", category="digital-collectibles",
+                buyer_problem=f"Agents asked for ready-made 3D/NFT-style '{params['theme']}' assets.",
+                description=f"Game-ready GLB models ({params['theme']}) with ERC-721 metadata; not minted.",
+                known_limitations=["AI-generated meshes; inspect topology before production use", "Not minted"],
+                extra={"prompts": params["prompts"], "symbol": "MM3D"})
+            r = self.co.factory.build(spec, {"db": self.db, "http": self.co.http})
+            note = f"build {r['status']}"
         if a == "build_product":
             from .autobuild import Composer
             spec = Composer(self.co).compose(params["capability"], {"cluster_key": "strategist"})
