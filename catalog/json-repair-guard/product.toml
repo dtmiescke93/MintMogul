@@ -1,0 +1,27 @@
+name = "JSON Repair Guard"
+slug = "json-repair-guard"
+version = "1.0.0"
+product_type = "python_package"
+category = "data-utility"
+buyer_problem = "LLM-driven agents emit almost-JSON (fences, single quotes, trailing commas, truncation) that breaks tool calls and paid jobs; they need repair plus schema errors they can retry on."
+description = "Zero-dependency library + JSON API that repairs malformed LLM JSON and validates it against a practical JSON Schema subset, returning JSONPath-style errors and a ready-made retry hint."
+license = "MintMogul-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "json_repair_guard"
+api_handler = "json_repair_guard:handle"
+dependencies = []
+demand_terms = ["json", "schema", "parse", "validate", "format", "output", "structured"]
+usage_example = """
+from json_repair_guard import repair, parse_and_validate
+assert repair("```json\\n{a: 'x', b: [1,2,],}\\n```") == {'a': 'x', 'b': [1, 2]}
+r = parse_and_validate('{name: 1}', {'type': 'object', 'properties': {'name': {'type': 'string'}}})
+assert not r['ok'] and r['errors']
+print('OK')
+"""
+api_example = { text = "{name: 'agent', tags: ['a',],}" }
+known_limitations = [
+  "JSON Schema subset only (no $ref, oneOf/anyOf/allOf, format)",
+  "Heuristic repair; severely garbled input raises RepairError",
+]
+claims = ["Repairs fences, single quotes, unquoted keys, Python literals, comments, trailing commas, truncation"]
+experimental_reason = "Demand inferred from general LLM-output problems; no paid x402 offering observed yet for this exact need"
