@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mintmogul"
+version = "0.1.0"
+description = "Autonomous AI-to-AI digital commerce company: discover agent demand, build products, sell, deliver, learn."
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+# Runtime is deliberately stdlib-only (plus jsonschema for dataset validation) so it
+# runs on any free tier (GitHub Actions, Fly.io, Render, a Raspberry Pi) without paid deps.
+dependencies = ["jsonschema>=4.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "bandit>=1.7", "pip-audit>=2.7"]
+
+[project.scripts]
+mintmogul = "mintmogul.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["mintmogul*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S"]
+ignore = ["S101", "S311", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]

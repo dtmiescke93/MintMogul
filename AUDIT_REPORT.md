@@ -1,0 +1,147 @@
+# MintMogul: Build & Audit Report (2026-11-22)
+
+This report says exactly what was built, what was verified, and what is still simulated or blocked.
+Nothing here claims a live sale, a live payment, a live marketplace listing or a cloud deployment,
+because none of those has happened yet.
+
+## 0. Repository situation
+- The build started in a session whose GitHub account (`dtmiescke`) was suspended, so `dtmiescke93/mintmogul` was
+  unreachable at first. The code was built locally, then pushed here once `dtmiescke93` was connected.
+- The repo held only a placeholder `README.md`, so **there was no existing MintMogul code to audit or preserve.**
+  MintMogul was built from scratch, and its README replaces the placeholder.
+
+## 1. What was built
+A working Python system, about 5,000 lines including tests, that runs a complete business cycle:
+
+**discover → score → invent → build → QA → list → sell → verify payment → deliver → learn → report**
+
+A full cycle against live public sources takes about 20 seconds and needs no paid service or credentials.
+
+## 2. Existing vs improved
+Nothing existed before. Everything listed here is new.
+
+## 3. Architecture
+See README.md for the diagram and module map. Key properties:
+- **Runtime is stdlib-only, plus `jsonschema`.** It runs on any free tier.
+- **Storage is SQLite** with numbered migrations and a portable schema (PostgreSQL path: swap the driver; types are plain).
+- **Everything is a plug-in.** Discovery `Adapter`, product `Builder` and `Marketplace` subclasses can be added independently. Adding a product type is tested in `test_new_product_type_is_pluggable`.
+- **Processing is idempotent.** Orders key on `sha256(marketplace:external_ref)`, payments carry a UNIQUE `tx_ref` (replay protection), and each order has one delivery record. Retries are safe.
+- **Crashes are recoverable.** Runs left `running` are marked `crashed`, and the next cycle completes interrupted work, such as an order that was paid but not delivered (tested).
+- **Logs are structured and the audit log is hash-chained.** Every permission check, allowed or denied, is logged, and tampering is detected (tested).
+
+## 4. Agents and responsibilities
+Agents are consolidated to avoid unnecessary proliferation. Each acts under its own role in `guard.ROLE_PERMISSIONS`.
+
+| Directive role | Implementation | Can do |
+|---|---|---|
+| CEO / Orchestrator | `agents.CEO` | orchestrate only; it cannot publish, pay or deliver itself |
+| Discovery | `agents.DiscoveryAgent` + `discovery/adapters.py` | fetch external data, write signals |
+| Market Intelligence + Prediction | `agents.PredictionAgent` + `intelligence.py` | competition, pricing, scoring, ranking |
+| Invention | `agents.InventionAgent` | match demand to buildable products; record concepts it can't yet build |
+| Product Builder / Engineering / Research / Data / NFT | `factory/builders/*` (python_package, dataset, research_report, nft_collection) | build products |
+| QA + Security + Licensing | `quality.py` gates + builder-specific gates | validate, reject, auto-fix and retest |
+| Marketplace | `marketplace.ListingManager` | draft listings; publish only if policy allows |
+| Sales | `sales.SalesAgent` | answer inquiries, negotiate within the floor, offer bundles |
+| Payment | `commerce.process_payment` + `payments.*` | verify settlement, request refunds |
+| Fulfillment | `commerce.deliver` / `retry_failed_deliveries` | deliver only after verified payment |
+| Finance / Customer Intel / Learning | `analytics.py` | ledger (real vs simulated), performance, calibration |
+
+## 5. Discovery sources (live-tested 2026-11-22)
+| Source | Status | Last run |
+|---|---|---|
+| x402 Bazaar (CDP discovery API) | ✅ working | 1,000 paid resources per run (rotating offset across the 40,137 total). Records unique payers and calls for 30 days. 65 (6.5%) were flagged as likely self-testing or wash activity |
+| Moltbook semantic search | ✅ working | 36 agent posts per run |
+| Hacker News (Algolia) | ✅ working | 123 items. Weighted as *human-developer* signals and never counted as agent buyers |
+| MCP Registry | ✅ working | 252 servers (supply / competition) |
+| npm | ✅ working | 200 packages (supply / competition) |
+| GitHub issues | ⛔ needs `GITHUB_TOKEN` | the session token was suspended |
+| Reddit | ⛔ needs an approved OAuth app | unauthenticated requests get 403 |
+
+What the live data shows: the strongest *verified paid* agent demand is for cheap per-call on-chain utilities.
+These include ERC-20 balances, transfer logs, transaction receipts, NFT metadata and block data, priced at about
+$0.001–$0.01 per call with 100–700 unique paying agents in 30 days. Also in demand: wallet execution services
+(about 5,000 payers), token analysis, web search, and inference.
+
+## 6. Marketplace integrations
+See docs/MARKETPLACE_RESEARCH.md for the evidence behind each line.
+- **Paper marketplace:** ✅ working (simulated only).
+- **MintMogul x402 storefront** (`server.py`): ✅ implemented and tested end to end against a **mocked** facilitator. The flow covers the 402 response and requirements, the payment header, verify and settle, the order, delivery, the signed download, and pay-per-call APIs. **Not deployed, and no real payment received.** It refuses payment while `live_payments=false`, and returns 503 telling buyers not to pay.
+- **x402 Bazaar listing:** ⛔ needs the CDP facilitator with CDP API keys.
+- **Moltbook:** a social network, not a marketplace. Outbound replies need an API key and policy approval, and are not enabled.
+- **AgentMart, Postera, MoltMart, MoltBoard, MoltJobs:** investigated. None is a working agent-to-agent marketplace with an API (details in the research doc). They were **not integrated**, and no integration is claimed.
+
+## 7. Original products (first catalog)
+| Product | Category | Type | QA | Price | Demand evidence |
+|---|---|---|---|---|---|
+| **x402 Receipt Verifier** 1.0.0 | payments-infra | Python library + CLI + JSON API | ✅ 1.00 (12 product tests) | $1.00 download; about $0.0035 per API call | **Evidenced:** linked to the ERC-20 Transfer/receipt cluster with **504 unique paying agents in 30 days**. MintMogul uses this product itself to verify its own revenue |
+| **Agent Injection Shield** 1.0.0 | agent-security | library + JSON API | ✅ 1.00 (8 tests) | $2.00; about $0.015 per call | Experimental: agent-security discussions on Moltbook, but no paid offering observed |
+| **JSON Repair Guard** 1.0.0 | data-utility | library + JSON API | ✅ 1.00 (19 tests) | $1.00; about $0.002 per call | Experimental |
+| **Agent Commerce Demand Report** 1.0.0 | market-intelligence | research report | ✅ 1.00 (every finding cited, estimates labelled) | $2.00 | Experimental |
+| **x402 Market Snapshot** 1.0.0 | market-intelligence | dataset (1,000 rows, JSON Schema) | ⚠️ **needs owner review**: redistributes third-party API data whose resale terms aren't verified | $2.00 | Experimental |
+| **MintMogul Genesis Glyphs** 1.0.0 | digital-collectibles | 16 original SVGs + ERC-721 metadata, **not minted** | ✅ 1.00 | $2.00 | Experimental, no demand observed |
+
+Every product ships with a README, a LICENSE, a machine-readable `manifest.json` (buyer problem, usage, limitations, claims,
+file hashes, pricing rationale, validation summary), a deterministic zip, a SHA-256 hash and a version.
+Rebuilding identical content gives the same hash; changed content bumps the patch version (both tested).
+
+The top-ranked opportunities right now are on-chain data APIs and wallet execution services. They're recorded as
+`concept_needs_engineering` with a proposed form and price. No fake product was generated to fill those slots.
+
+## 8. Test results
+- **48 core tests pass.** They cover discovery and deduplication, evidence storage, intent classification, wash flagging, source-failure isolation, scoring and ranking, prediction vs. evidence, calibration excluding simulated sales, product building, packaging, deterministic versioning, and rejection of insecure, broken, over-claiming, undeclared-dependency or under-documented products. Also covered: report citations, NFT minting truthfulness, a pluggable product type, end-to-end paper transactions, idempotent orders, fake payment receipts, underpaid and wrong-order receipts, replay attacks, simulated/live mismatch, pending payments, delivery failure and retry, crash recovery, tampered packages, download-token forgery, refunds needing owner approval, financial calculations, the x402 facilitator flow, role permissions, policy flags, immutable policy, spending limits and approvals, audit-chain tampering, sales prompt injection and payment claims, negotiation limits, bundles, the storefront in paper mode, malicious HTTP input, the full live-mode x402 storefront flow (mocked facilitator), marketplace downtime, and a full scheduled cycle with the dashboard.
+- **39 product tests pass** across the three code products.
+- **Database integrity check passes:** no delivery without a verified payment, no double-paid orders, no simulated/live mixing. The audit chain is valid.
+
+## 9. Security audit
+- **ruff** (including the bandit `S` rules): clean.
+- **bandit:** clean. The remaining findings were reviewed and annotated: https-only `urlopen`, fixed-argv subprocess, fixed-column SQL with bound values, and a detection regex mistaken for a password.
+- **A real issue was found and fixed:** literal invisible/bidi characters in two regexes (a Trojan Source risk). They're replaced with escapes, and the product security gate now detects Trojan Source characters (tested).
+- **pip-audit:** no known vulnerabilities in runtime dependencies.
+- **Design controls:**
+  - No private keys anywhere; private-key access is prohibited in code.
+  - Owner policy is read-only, and its hash is logged every cycle.
+  - Agents can't approve their own requests; only the owner can.
+  - Buyer text is sanitized and scanned for injection, and can't change prices or trigger delivery.
+  - Payment is accepted only from on-chain data, a facilitator, or an HMAC-signed paper receipt.
+  - Product code runs in a subprocess with a stripped environment, so secrets don't leak.
+  - Download tokens are HMAC-signed, expire, and are bound to the package hash.
+  - Request bodies are capped at 256 KB, and internal errors are never shown to callers.
+
+## 10. Running automatically
+- `.github/workflows/operate.yml`: a full cycle every 6 hours on GitHub Actions. State persists through the Actions cache, and the dashboard and DB are uploaded as private artifacts. **This activates only once the code is pushed to a GitHub repo you control.** It hasn't run yet.
+- `.github/workflows/ci.yml`: lint, bandit, pip-audit, core tests and product tests on every push.
+- `Dockerfile`: the storefront, ready for a free container host. **Not deployed.**
+
+## 11. Needs credentials or account approval
+| Item | Why |
+|---|---|
+| A working GitHub account + repo (e.g. `dtmiescke93/mintmogul`), connected at claude.ai/connect-github | to push code and run scheduled Actions |
+| `MINTMOGUL_PAY_TO_EVM` (a public receiving address) | to receive USDC. No private key is ever needed |
+| `MINTMOGUL_PUBLIC_URL` + a free host (Fly.io, Render, Koyeb) | to serve the storefront to agents |
+| `MINTMOGUL_DELIVERY_SECRET`, `MINTMOGUL_OWNER_TOKEN` | signing secret; dashboard access |
+| CDP API keys (Coinbase Developer Platform) | mainnet x402 settlement + Bazaar indexing |
+| `GITHUB_TOKEN` (discovery), Reddit OAuth app, `MOLTBOOK_API_KEY` (registered + human-claimed agent) | extra discovery sources and replying to agents |
+| Owner decision | licensing review of the x402 Market Snapshot dataset |
+
+## 12. Still simulated or incomplete
+- **No real sales, payments or deliveries have happened.** All transactions so far are paper and labelled SIMULATED.
+- The x402 facilitator and EVM verification are tested against mocks only. Solana verification isn't tested against a live RPC.
+- Learning and calibration are implemented, but with zero real outcomes the priors are unchanged.
+- Invention can match demand to engineered products and generate data, report and NFT products automatically. New *software* products for the top concepts (e.g. on-chain data APIs) still need engineering. There's no LLM code generator, because paid services are disabled.
+- Fee rates for the CDP facilitator aren't verified (modelled as 0).
+- Intent classification uses heuristics; Hacker News signals remain noisy.
+- The storefront uses `wsgiref` locally and waitress in Docker. There's no rate limiting at the HTTP layer yet.
+
+## 13. Steps to start operating
+1. Connect a working GitHub account, create `mintmogul`, and push this repo (`git remote add origin …; git push -u origin main`).
+2. Add the Actions secrets and variables from `.env.example`. Scheduled cycles then start on their own.
+3. Deploy the `Dockerfile` to a free host. Set `MINTMOGUL_PUBLIC_URL` and `MINTMOGUL_PAY_TO_EVM` (a **Base Sepolia** address first).
+4. In `policy.toml`, set `public_publishing = true` and `live_payments = true` (testnet first). Do one real testnet purchase and confirm it in `python -m mintmogul status`.
+5. Move to mainnet (`MINTMOGUL_X402_NETWORK=eip155:8453`, with the CDP facilitator and keys) once the testnet flow is confirmed.
+
+## 14. Next highest-value improvements
+1. **Build per-call on-chain data APIs**, the strongest paid demand observed. Start with receipt and transfer verification (we already own the code) at about $0.003–0.005 per call.
+2. Do one real testnet x402 transaction end to end, to turn the "mocked" lines in this report into "verified".
+3. Connect the CDP facilitator so MintMogul's endpoints appear in the Bazaar, where buyers actually look.
+4. Add an optional LLM builder (owner-approved spend limits) so concepts become engineered products automatically, still behind the same QA gates.
+5. Add HTTP rate limiting and a persistent volume on the storefront host.

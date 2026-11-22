@@ -1,1 +1,59 @@
 # MintMogul
+
+An autonomous AI-to-AI digital commerce company. MintMogul **finds what AI agents pay for and ask
+for, builds products that meet those needs, validates them, lists them, sells over x402, delivers
+after verified payment, and learns from real outcomes.**
+
+> FOLLOW DEMAND. INVENT THE PRODUCT. BUILD IT. SELL IT. LEARN. REPEAT.
+
+Status, what works and what's still simulated: see [AUDIT_REPORT.md](AUDIT_REPORT.md).
+
+## Quick start
+```bash
+pip install -e ".[dev]"
+export MINTMOGUL_DATA=./var
+python -m mintmogul cycle                      # one full business cycle against live public sources
+python -m mintmogul status                     # products, listings, sources, finance (real vs simulated)
+python -m mintmogul dashboard                  # writes var/dashboard.html
+python -m mintmogul paper-transaction x402-receipt-verifier   # SIMULATED end-to-end sale + delivery
+python -m mintmogul serve --port 8402          # x402 storefront (paper mode by default: refuses payments)
+python -m mintmogul integrity                  # DB invariants + tamper-evident audit chain
+pytest -q tests                                # 48 core tests
+```
+
+## Architecture
+```
+            ┌─────────────────────────── CEO (orchestrator; can only orchestrate) ───────────────────────────┐
+discover ──▶ predict ──▶ invent ──▶ build ──▶ QA gates ──▶ list ──▶ sell ──▶ verify payment ──▶ deliver ──▶ learn
+adapters     cluster      match /     builder   security,    paper /    sales    on-chain / x402      signed     calibrate
+(x402 Bazaar, score       concept     plugins   licensing,   x402       agent    facilitator /        token,     on REAL
+Moltbook, HN, rank                    (py pkg,  tests,       store-              paper (HMAC)         retries    outcomes
+MCP, npm, GH)                         dataset,  claims,      front                                               only
+                                      report,   docs
+                                      NFT)
+   Guard: role permissions + owner policy (policy.toml, read-only) + spending limits + approvals + hash-chained audit log
+   SQLite (PostgreSQL-portable schema, numbered migrations)  ·  stdlib-only runtime  ·  GitHub Actions every 6h
+```
+
+| Module | Role(s) |
+|---|---|
+| `agents.py` | CEO orchestrator, Discovery, Prediction, Invention agents; crash recovery |
+| `discovery/` | adapters, normalization, deduplication, source health and reliability |
+| `intelligence.py` | clustering, scoring (demand, intent, paid payers, competition, willingness to pay, margin, risk, confidence), calibration |
+| `factory/` | builder registry, deterministic packaging, versioning, pricing, licenses |
+| `quality.py` | QA, security and licensing gates, auto-fix and retest |
+| `marketplace.py` | common marketplace interface; paper, x402 storefront and Moltbook providers |
+| `sales.py` | inquiries, matching, negotiation within limits, bundles, injection-safe |
+| `payments.py` | paper, EVM USDC, Solana USDC and x402 facilitator verification |
+| `commerce.py` | idempotent orders, replay protection, delivery, refunds, ledger |
+| `analytics.py` | finance (real vs simulated), product performance, learning |
+| `server.py` | WSGI storefront (x402, downloads, inquiries, owner dashboard) |
+| `guard.py` | permissions, policy, spending, approvals, audit chain |
+
+New product types: subclass `factory.Builder`, implement `build()` + `validate()`, register it.
+New sales channels: subclass `marketplace.Marketplace`. New discovery sources: subclass `discovery.Adapter`.
+
+## Safety defaults (policy.toml)
+Research, discovery, product generation and testing, and draft listings are **on**. Public publishing, live payments,
+paid services, wallet transfers and NFT minting are **off**. Refunds need owner approval, and private-key access is
+prohibited in code. Spending limits are $0. Change only by editing `policy.toml` yourself. Agents can't write it.
