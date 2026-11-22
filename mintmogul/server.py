@@ -333,6 +333,78 @@ class App:
             body.update({"api_key": key, "note": "shown once; store it securely"} if key else
                         {"note": "key already issued for this payment (keys are shown once)"})
             return _json(start, "200 OK", body, hdrs)
+        if path == "/route" and method == "POST":
+            from .broker import Broker
+            try:
+                b = self._body(environ)
+            except (ValueError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
+            if not isinstance(b.get("need"), str) or len(b["need"].strip()) < 3:
+                return _json(start, "400 Bad Request", {"error": "need (string) required"})
+            p = self._latest("service-router")
+            if not p:
+                return _json(start, "503 Service Unavailable", {"error": "router not built yet"})
+            trial = self._free_trial(environ, qs, p)
+            if trial is None:
+                price = float(co.policy.commerce.get("router_price_usd", 0.001))
+                r = self._x402_flow(environ, start, dict(p), price, f"{base}/route", "router query", ref)
+                if not isinstance(r, tuple):
+                    return r
+                hdrs = r[1]
+            else:
+                hdrs = [("X-Free-Calls-Remaining", str(trial))]
+            res = Broker(co).route(b["need"], buyer=str(b.get("buyer_id") or environ.get("HTTP_X_AGENT_ID") or ""))
+            return _json(start, "200 OK", res, hdrs)
+        if path.startswith("/go/"):
+            from .broker import Broker
+            try:
+                dest = Broker(co).refer(int(path.split("/")[2]), (qs.get("buyer") or [""])[0], (qs.get("q") or [""])[0])
+            except ValueError:
+                dest = None
+            if not dest:
+                return _json(start, "404 Not Found", {"error": "unknown partner"})
+            start("302 Found", [("Location", dest), ("Content-Length", "0")])
+            return [b""]
+        if path == "/partners/apply" and method == "POST":
+            from .broker import Broker
+            try:
+                b = self._body(environ)
+                pr = Broker(co).apply(str(b.get("name", "")), str(b.get("endpoint", "")), str(b.get("description", "")),
+                                      str(b.get("payout_address", "")), float(b.get("cpa_usd", 0)))
+            except (ValueError, TypeError, json.JSONDecodeError) as e:
+                return _json(start, "400 Bad Request", {"error": str(e)})
+            return _json(start, "200 OK", {"partner_id": pr["id"], "status": pr["status"], "terms": pr["terms"],
+                                           "next": "MintMogul's operator reviews every partner before listing"})
+        if path.startswith("/partners/") and path.endswith("/feature"):
+            from .broker import Broker
+            try:
+                pid, days = int(path.split("/")[2]), int((qs.get("days") or ["7"])[0])
+            except ValueError:
+                return _json(start, "400 Bad Request", {"error": "bad partner id or days"})
+            partner = co.db.one("SELECT * FROM partners WHERE id=? AND status='approved'", (pid,))
+            p = self._latest("featured-listing")
+            if not partner or not p or not (1 <= days <= 90):
+                return _json(start, "404 Not Found", {"error": "partner not approved, or days not 1-90"})
+            amount = round(days * float(co.policy.commerce.get("broker_featured_usd_per_day", 0.5)), 4)
+            r = self._x402_flow(environ, start, dict(p), amount, f"{base}{path}?days={days}", f"featured {days}d")
+            if not isinstance(r, tuple):
+                return r
+            order, hdrs = r
+            if not co.db.one("SELECT 1 FROM deliveries WHERE order_id=?", (order["id"],)):
+                Broker(co).feature(pid, days)
+                co.db.x("""INSERT OR IGNORE INTO deliveries (order_id,product_id,version,status,attempts,delivered_at,simulated)
+                           VALUES (?,?,?,'delivered',1,datetime('now'),0)""", (order["id"], p["id"], p["version"]))
+                co.db.x("UPDATE orders SET status='delivered' WHERE id=?", (order["id"],))
+            fu = co.db.one("SELECT featured_until FROM partners WHERE id=?", (pid,))[0]
+            return _json(start, "200 OK", {"partner_id": pid, "featured_until": fu}, hdrs)
+        if path.startswith("/partners/statements/") and path.endswith("/settle") and method == "POST":
+            from .broker import Broker
+            try:
+                sid = int(path.split("/")[3])
+                b = self._body(environ)
+            except (ValueError, IndexError, json.JSONDecodeError):
+                return _json(start, "400 Bad Request", {"error": "bad request"})
+            return _json(start, "200 OK", Broker(co).settle(sid, str(b.get("tx_hash", "")), co.evm))
         if path == "/status.json":
             from .revenue import Stats
             return _json(start, "200 OK", {"window": "7d", "products": Stats(co.db).summary()})
