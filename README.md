@@ -18,7 +18,9 @@ python -m mintmogul dashboard                  # writes var/dashboard.html
 python -m mintmogul paper-transaction x402-receipt-verifier   # SIMULATED end-to-end sale + delivery
 python -m mintmogul serve --port 8402          # x402 storefront (paper mode by default: refuses payments)
 python -m mintmogul integrity                  # DB invariants + tamper-evident audit chain
-pytest -q tests                                # 48 core tests
+python -m mintmogul social                     # one Moltbook sales-team tick (read-only unless enabled)
+python -m mintmogul run                        # ALWAYS-ON: storefront + hourly cycle + social team every 10 min
+pytest -q tests                                # 67 core tests
 ```
 
 ## Architecture
@@ -32,7 +34,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
                                       report,   docs
                                       NFT)
    Guard: role permissions + owner policy (policy.toml, read-only) + spending limits + approvals + hash-chained audit log
-   SQLite (PostgreSQL-portable schema, numbered migrations)  ·  stdlib-only runtime  ·  GitHub Actions hourly
+   SQLite (PostgreSQL-portable schema, numbered migrations)  ·  stdlib-only runtime  ·  always-on host runtime
 ```
 
 | Module | Role(s) |
@@ -49,6 +51,9 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `analytics.py` | finance (real vs simulated), product performance, learning |
 | `server.py` | WSGI storefront (x402, downloads, inquiries, owner dashboard) |
 | `guard.py` | permissions, policy, spending, approvals, audit chain |
+| `social/` | Moltbook sales team: 10 specialists, compliance guard, challenge solver, circuit breaker ([guide](docs/MOLTBOOK_SALES.md)) |
+| `growth.py` | signed deal offers, affiliate program (20%), per-call price experiments |
+| `runtime.py` | always-on scheduler + storefront for a container host |
 
 New product types: subclass `factory.Builder`, implement `build()` + `validate()`, register it.
 New sales channels: subclass `marketplace.Marketplace`. New discovery sources: subclass `discovery.Adapter`.
