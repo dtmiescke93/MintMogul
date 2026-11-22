@@ -319,3 +319,18 @@ separately from organic results; only buyers who actually used the router are bi
 partner per day, with a daily cap (500); anonymous clicks are free; statements are receivables until a verified
 on-chain payment, and a tx already used for another payment is rejected. CEO step `broker` issues yesterday's
 statements each cycle. Tests: `tests/test_broker.py` (6).
+
+## 27. Update: open agent protocols + lessons from public research (2026-11-22)
+
+Surveyed GitHub for free, open-source agent-commerce projects (x402, MCP, A2A, ERC-8004, agent marketplaces).
+Nothing was forked or copied: features were re-implemented from public specs (x402 Apache-2.0, A2A Apache-2.0,
+a2a-x402 Apache-2.0) and from a CC0 field report (eltociear/awesome-molt-ecosystem).
+
+Added: MCP server with x402 MCP payments, A2A Agent Card + `message:send` (inbound demand capture),
+`/.well-known/x402` crawler manifest, MCP Registry `server.json` generator, GET + zero-input API calls (402
+instead of 405), self-payment exclusion from revenue, liveness alarms. Tests: `tests/test_protocols.py` (6).
+
+Honest context from that research: the whole x402 rail had about $8.5k lifetime volume at their last count, and one
+experienced seller with 148 routes measured $6.62 of outside x402 income. Distribution (routers, MCP Registry), not
+more endpoints, is the constraint. Not done: ERC-8004 on-chain identity registration (costs gas; blocked by the $0
+lock and needs owner approval).

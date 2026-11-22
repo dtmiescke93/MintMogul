@@ -6,12 +6,26 @@ from .db import DB, now
 from .intelligence import calibrate
 
 
+def own_addresses() -> set[str]:
+    """Addresses that are MintMogul's own (payout + MINTMOGUL_OWN_ADDRESSES, comma-separated). Payments from them
+    are the business paying itself (tests, monitoring, bootstrapping) and are never counted as revenue."""
+    import os
+    vals = [os.environ.get("MINTMOGUL_PAY_TO_EVM", "")] + os.environ.get("MINTMOGUL_OWN_ADDRESSES", "").split(",")
+    return {v.strip().lower() for v in vals if v.strip()}
+
+
 def finance(db: DB) -> dict:
     out = {}
+    own = own_addresses()
+    self_paid = sum(float(r["amount"]) for r in db.q(
+        "SELECT l.amount, o.buyer_id FROM ledger l JOIN orders o ON o.id=l.order_id "
+        "WHERE l.kind='revenue' AND l.simulated=0") if str(r["buyer_id"] or "").lower() in own) if own else 0.0
     for label, sim in (("real", 0), ("simulated", 1)):
         def row(kind, sim=sim):
             return float(db.one("SELECT COALESCE(SUM(amount),0) FROM ledger WHERE kind=? AND simulated=?", (kind, sim))[0])
         revenue, fees, cost, refunds = row("revenue"), row("marketplace_fee"), row("delivery_cost"), row("refund")
+        if sim == 0:
+            revenue -= self_paid  # our own wallets paying us is not income
         commissions = row("affiliate_commission")
         spend = float(db.one("SELECT COALESCE(SUM(amount),0) FROM spend")[0]) if sim == 0 else 0.0
         out[label] = {"verified_revenue": round(revenue, 6), "marketplace_fees": round(-fees, 6),
@@ -28,6 +42,7 @@ def finance(db: DB) -> dict:
                       "repeat_customers": db.one("""SELECT COUNT(*) FROM (SELECT buyer_id FROM orders WHERE simulated=?
                                                     AND status IN ('paid','delivered') GROUP BY buyer_id HAVING COUNT(*)>1)""",
                                                  (sim,))[0]}
+    out["real"]["self_paid_excluded"] = round(self_paid, 6)
     return out
 
 
