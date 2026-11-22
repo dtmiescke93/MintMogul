@@ -57,6 +57,8 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `growth.py` | signed deal offers, affiliate program (20%), per-call price experiments |
 | `autobuild.py` | **on-demand products**: composer (free, automatic), Claude LLM builder (opt-in), custom orders (`POST /requests`) |
 | `runtime.py` | always-on scheduler + storefront for a container host |
+| `directories.py` | official listings: x402 Bazaar / Agentic.Market metadata + validation, Open 402 `agent.json`, Circle OpenAPI + intake packet, `skill.md` for OpenClaw-style agents ([guide](docs/DIRECTORIES.md)) |
+| `brain.py` | optional conversational brain: `none` (templates), `ollama` (free local open models), `claude` (paid); can only rephrase approved drafts |
 
 New product types: subclass `factory.Builder`, implement `build()` + `validate()`, register it.
 New sales channels: subclass `marketplace.Marketplace`. New discovery sources: subclass `discovery.Adapter`.
