@@ -57,6 +57,11 @@ def main(argv=None) -> int:
     sub.add_parser("social")
     sub.add_parser("reset-breaker")
     sub.add_parser("autobuild")
+    x = sub.add_parser("record-payout", help="record a marketplace payout that reached you (e.g. Rapid)")
+    x.add_argument("market")
+    x.add_argument("usd", type=float)
+    x.add_argument("--ref", required=True, help="the marketplace's payout id")
+    sub.add_parser("markets", help="readiness, listing status and owner to-dos for every market")
     x = sub.add_parser("mcp-server-json", help="server.json for the official MCP Registry (publish with mcp-publisher)")
     x.add_argument("--name", required=True, help="e.g. io.github.<your-github-user>/mintmogul")
     for nm in ("approve-partner", "reject-partner"):
@@ -108,6 +113,12 @@ def main(argv=None) -> int:
     elif a.cmd == "mcp-server-json":
         from .protocols import registry_server_json
         out = registry_server_json(co, a.name)
+    elif a.cmd == "record-payout":
+        from .markets import record_payout
+        out = record_payout(co, a.market, a.usd, a.ref)
+    elif a.cmd == "markets":
+        from .markets import run_all
+        out = run_all(co)
     elif a.cmd == "autobuild":
         from .autobuild import autobuild_cycle
         out = autobuild_cycle(co)

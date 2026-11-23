@@ -400,3 +400,26 @@ Revenue per sale (storefront):
   single call. Hard ceiling $5 per call.
 - Prepaid API keys are debited per read (atomic, never overdrawn). Free trials cover requests of up to 5 reads.
 Tests: `catalog/chain-lens-pro/tests` (5, offline ABI/multicall/failover/verify), `tests/test_onchain_pro.py` (3).
+
+## 31. Update: market agents for every marketplace with buyers (2026-11-23)
+
+Research (2026-11-23): the largest buyer pool is human developers buying APIs for their agents, not agent-to-agent
+x402 (about $8.5k lifetime). Rapid (formerly RapidAPI) is the largest public API marketplace by developer count
+(third-party figures 4M-35M developers; no primary figure found) and reportedly added MCP support in 2026. Stripe's
+agent payments accept MPP or x402 and settle to a normal Stripe balance. MCP directories (official registry,
+Smithery, mcp.so, PulseMCP) are discovery hubs, not payment rails.
+
+`markets.py`: one agent per market (rapidapi, mcp_registry, smithery, mcp_so, pulsemcp, x402_bazaar, a2a, stripe,
+moltbook). Each cycle (CEO step `markets`) it reports readiness and the owner's remaining to-dos, checks listing
+status through public read APIs where they exist (MCP Registry search), counts channel activity, keeps a venture
+`market:<name>` in the ventures loop (rewarded only by verified revenue from that channel), and serves the exact
+listing kit at `/listing/<market>`.
+
+- Rapid: calls carrying `X-RapidAPI-Proxy-Secret` are served only when it matches `RAPIDAPI_PROXY_SECRET`
+  (constant-time compare; mismatch = 403) and are counted per user; Rapid bills the buyer. Suggested Rapid prices
+  are grossed up for the reported ~25% cut. Payouts are recorded by the owner (`mintmogul record-payout rapidapi
+  <usd> --ref <id>`, idempotent per ref) and then reward the Rapid desk.
+- Stripe/MPP: readiness only. MPP is not implemented: it needs the owner's Stripe account and the full spec;
+  nothing is faked.
+- MCP Registry server.json schema updated to 2025-10-17 (current registry entries use it).
+No account is created and no form is submitted by MintMogul. Tests: `tests/test_markets.py` (3).

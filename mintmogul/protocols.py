@@ -27,7 +27,7 @@ from .text import injection_flags, sanitize, terms
 
 MCP_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 A2A_X402_EXT = "https://github.com/google-agentic-commerce/a2a-x402/blob/main/spec/v0.2"
-SERVER_SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json"
+SERVER_SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json"
 
 
 def tool_name(slug: str) -> str:
