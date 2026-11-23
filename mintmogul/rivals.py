@@ -22,6 +22,10 @@ from .directories import _Spec, api_products
 from .text import injection_flags, sanitize
 
 MAX_NEW_BUILDS_PER_DAY = 3
+MAX_SANE_PRICE = 50.0
+# words that appear in almost every listing and say nothing about what a service does
+GENERIC = set("""usdc pay paid payment x402 api apis base agent agents data token tokens onchain chain chains
+service services tool tools json call calls get fetch query search price prices wallet ai web real time""".split())
 COMMON_EDGE = ["free daily trial calls (X-Agent-Id)", "MCP tool + A2A + plain HTTP", "an empty request returns a "
                "real example", "public 7-day uptime at /status.json", "sales verifiable on-chain at /proof/<slug>"]
 
@@ -47,7 +51,8 @@ class RivalLab:
                               AND suspicious=0 AND signal_type='paid_usage'"""):
             m = json.loads(r["metrics"] or "{}")
             price, calls, payers = float(m.get("price_usd") or 0), int(m.get("calls_30d") or 0), int(m.get("unique_payers_30d") or 0)
-            if payers < 2 or price <= 0 or injection_flags(f"{r['title']} {r['body']}"):
+            if payers < 2 or not 0 < price <= MAX_SANE_PRICE or injection_flags(f"{r['title']} {r['body']}"):
+                # >$50/call is almost always a non-USDC asset or a "maximum" amount, not a real price
                 continue
             rows.append({"url": r["url"], "title": sanitize(r["title"] or "", 140), "seller": r["author"] or "",
                          "price_usd": price, "payers_30d": payers, "calls_30d": calls,
@@ -67,15 +72,19 @@ class RivalLab:
 
     @staticmethod
     def match(rival_terms, ours) -> dict | None:
-        t = set(rival_terms)
-        best = max(ours, key=lambda o: len(t & o["terms"]), default=None)
-        return best if best and len(t & best["terms"]) >= 2 else None
+        t = set(rival_terms) - GENERIC
+        best = max(ours, key=lambda o: len(t & (o["terms"] - GENERIC)), default=None)
+        if not best:
+            return None
+        k = len(t & (best["terms"] - GENERIC))
+        return {**best, "confidence": "covered" if k >= 3 else "similar"} if k >= 2 else None
 
     def edge(self, rival: dict, ours: dict) -> list[str]:
         e = []
         if ours["price"] < rival["price_usd"]:
             e.append(f"{round((1 - ours['price'] / rival['price_usd']) * 100)}% cheaper per call "
-                     f"(${ours['price']} vs ${rival['price_usd']} published)")
+                     f"(${ours['price']} vs ${rival['price_usd']} published"
+                     + (", similar service, not verified equivalent)" if ours.get("confidence") == "similar" else ")"))
         e += list(ours["manifest"].get("claims") or [])[:3]
         from .revenue import Stats
         st = Stats(self.db).summary().get(ours["slug"], {})
@@ -97,7 +106,8 @@ class RivalLab:
             status, slug, price, edge, rid = "gap", None, None, [], prev["request_id"] if prev else None
             if mine:
                 slug, price, edge = mine["slug"], mine["price"], self.edge(r, mine)
-                status = "covered_cheaper" if price < r["price_usd"] else "covered_pricier"
+                # "similar" = keyword overlap only; never treated as proven equivalence (no price war on it)
+                status = f"{mine['confidence']}_{'cheaper' if price < r['price_usd'] else 'pricier'}"
                 counts["covered"] += 1
                 counts["we_are_cheaper" if price < r["price_usd"] else "price_gap"] += 1
             elif rid is None and filed_today < MAX_NEW_BUILDS_PER_DAY:

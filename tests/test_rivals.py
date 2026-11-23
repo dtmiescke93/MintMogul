@@ -26,7 +26,7 @@ def test_scan_rank_match_and_act(make_company):
     co = live_company(make_company)
     store_signals(co.db, [
         _rival("https://a.example/portfolio", "Wallet portfolio token balance across chains with usd value", 0.05, 300, 9000),
-        _rival("https://b.example/cheap", "Cheap prompt injection detection for agent text security", 0.0005, 50, 4000),
+        _rival("https://b.example/cheap", "Cheap prompt injection attack detection for untrusted agent text security", 0.0005, 50, 4000),
         _rival("https://c.example/weather", "Hyperlocal weather forecast radar storm alerts", 0.01, 40, 2000),
         _rival("https://d.example/wash", "Self test ping", 0.01, 1, 99999),  # one payer: excluded
     ])

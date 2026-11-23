@@ -437,3 +437,11 @@ No account is created and no form is submitted by MintMogul. Tests: `tests/test_
 - Edge claims are factual only: published-price comparison, product claims, measured uptime (>= 20 calls),
   free trials, MCP/A2A access, on-chain sales proof. No "100x" without a measurement.
 Dashboard: Rival Lab table. Tests: `tests/test_rivals.py` (3).
+
+Live scan (2026-11-23, 4,000 of the 39,740 resources in the Coinbase Bazaar index): 2,806 services with >= 2
+paying agents; estimated volume about $10.7k/month (30-day calls x listed price; prices above $50/call excluded
+as non-USDC or "maximum" amounts; estimates, not verified revenue). Highest-earning listings were AI text services
+(rewrite, sentiment, keyword extraction, topic classification at about $10/call with 25-76 payers), LLM inference,
+payment rails and people-data enrichment. On-chain reads have the most payers (hundreds each) at $0.005-$0.008.
+Matching uses non-generic demand terms only: 3+ shared terms = "covered", 2 = "similar" (keyword overlap, never
+treated as proven equivalence; no price tests on "similar"). 339 listings in that slice matched MintMogul's catalog.
