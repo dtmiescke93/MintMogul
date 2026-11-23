@@ -423,3 +423,17 @@ listing kit at `/listing/<market>`.
   nothing is faked.
 - MCP Registry server.json schema updated to 2025-10-17 (current registry entries use it).
 No account is created and no form is submitted by MintMogul. Tests: `tests/test_markets.py` (3).
+
+## 32. Update: Rival Lab, scan what sells and beat it on facts (2026-11-23)
+
+`rivals.py` runs every cycle (CEO step `rivals`, before `markets`/`strategize`):
+- Scans every indexed x402 Bazaar resource with real paying agents (>=2 payers; wash/self-test volume excluded),
+  now including each seller's PUBLISHED interface (example input, output field names) from Bazaar metadata.
+- Ranks by estimated monthly revenue (30-day calls x price) and payers.
+- Matches each rival to the catalog by demand terms. Covered and we are cheaper: records our measurable edge.
+  Covered and the rival is cheaper: the Strategist gets a price-test proposal. Gap: files a build request from
+  the rival's public interface description (composer builds on-chain reads at once; otherwise the free LLM
+  builder or recorded demand). Max 3 new build requests a day; never copies code.
+- Edge claims are factual only: published-price comparison, product claims, measured uptime (>= 20 calls),
+  free trials, MCP/A2A access, on-chain sales proof. No "100x" without a measurement.
+Dashboard: Rival Lab table. Tests: `tests/test_rivals.py` (3).

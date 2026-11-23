@@ -41,6 +41,20 @@ class X402Bazaar(Adapter):
         self.total = None
 
     @staticmethod
+    def interface(it: dict) -> dict:
+        """The seller's PUBLISHED interface (Bazaar metadata): example input and output field names only."""
+        info = (((it.get("extensions") or {}).get("bazaar") or {}).get("info") or {})
+        inp = (info.get("input") or {}).get("body") or (info.get("input") or {}).get("queryParams")
+        out = (info.get("output") or {}).get("example")
+        d = {}
+        if isinstance(inp, dict):
+            d["input_example"] = {str(k)[:40]: (v if isinstance(v, (int, float, bool)) else str(v)[:80])
+                                  for k, v in list(inp.items())[:12]}
+        if isinstance(out, dict):
+            d["output_fields"] = [str(k)[:40] for k in list(out)[:20]]
+        return d
+
+    @staticmethod
     def to_signal(it: dict) -> Signal | None:
         q = it.get("quality") or {}
         acc = (it.get("accepts") or [{}])[0]
@@ -63,7 +77,8 @@ class X402Bazaar(Adapter):
             signal_type="paid_usage" if payers > 0 else "supply",
             metrics={"unique_payers_30d": payers, "calls_30d": calls, "price_usd": price,
                      "network": acc.get("network"), "method": (((it.get("extensions") or {}).get("bazaar") or {})
-                                                               .get("info", {}).get("input", {}).get("method"))},
+                                                               .get("info", {}).get("input", {}).get("method")),
+                     **X402Bazaar.interface(it)},
             suspicious=suspicious)
 
     def fetch(self) -> list[Signal]:

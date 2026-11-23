@@ -77,6 +77,7 @@ MCP, npm, GH)                         dataset,  claims,      front              
 | `revenue.py` | prepaid call packs (100/1,000/10,000 calls at 10/25/40% off; hashed, atomically-debited API keys), response cache for on-chain reads, `/status.json` 7-day availability and latency |
 | `broker.py` | **agent-to-agent broker**: paid Service Router (`POST /route`), seller program with owner-approved partners, labelled featured placement (x402), agreed per-referral fees, daily statements settled and verified on-chain |
 | `protocols.py` | **every open agent protocol**: MCP server (`/mcp`, x402 MCP transport), A2A Agent Card + `message:send`, `/.well-known/x402` crawler manifest, MCP Registry `server.json` ([guide](docs/PROTOCOLS.md)) |
+| `rivals.py` | **Rival Lab**: ranks every paid x402 service by estimated monthly revenue, matches it to our catalog, files build requests for gaps, proposes price tests where a rival is cheaper, records our factual edge |
 | `markets.py` | **market agents**, one per marketplace (Rapid, MCP Registry, Smithery, mcp.so, PulseMCP, x402 Bazaar, A2A, Stripe, Moltbook): readiness, listing status, channel activity, listing kits at `/listing/<market>`, each a venture in the reward loop |
 | `liveness.py` | alarms on time since last success (cycle, sources), shown on the dashboard and `/status.json` |
 | `cdp_auth.py` | Coinbase CDP JWT (EdDSA) auth for the CDP x402 facilitator, which is what gets endpoints indexed in the Bazaar |

@@ -108,6 +108,12 @@ class Strategist:
                 props.append({"action": "free_tool", "params": {"slug": p["slug"]},
                               "hypothesis": f"nobody has tried {p['slug']}; a free in-thread demo creates first users",
                               "score": 4.0})
+        from .rivals import RivalLab
+        for g in RivalLab(self.co).price_gaps():  # a paid rival undercuts us: test matching its price
+            if g["our_slug"]:
+                props.append({"action": "price_test", "params": {"slug": g["our_slug"], "multiplier": 0.8},
+                              "hypothesis": f"a rival with {g['payers']} paying agents charges ${g['rival_price']}; "
+                                            "a lower price should win some of them", "score": 4.0 + min(g["payers"], 500) / 50})
         themes = {}
         for r in db.q("SELECT need FROM custom_requests WHERE status IN ('recorded_as_demand','queued_for_build')"):
             for t in terms(r["need"], 3):
