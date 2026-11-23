@@ -73,6 +73,20 @@ def render(co) -> str:
                 for v in Ventures(co).board()]
     bounty_rows = [[f"${b['amount_usd']:,.0f}" if b["amount_usd"] else "?", _e(b["repo"]), _e(b["title"]),
                     f"<a href='{_e(b['url'])}'>open</a>" if str(b['url']).startswith('https://github.com/') else ""] for b in BountyScout(co).top(15)]
+    from .markets import ensure as _markets_tables
+    _markets_tables(db)
+    market_rows = []
+    for r in db.q("SELECT market, state, checked_at FROM market_state ORDER BY market"):
+        st = json.loads(r["state"])
+        a = st.get("activity") or {}
+        market_rows.append([_e(r["market"]), "yes" if st.get("ready") else "no",
+                            _e("listed" if (st.get("listing") or {}).get("listed") else "-"),
+                            a.get("calls", 0), f"${a.get('verified_revenue_usd', 0):.2f}",
+                            _e("; ".join(st.get("owner_todo") or []) or "-")])
+    from .rivals import RivalLab
+    rival_rows = [[f"${r['est_monthly_usd']:,.2f}", r["payers_30d"], f"${r['price_usd']}", _e(r["title"][:70]),
+                   _e(r["status"]), _e(r["our_slug"] or "-"), _e("; ".join(r["edge"][:2]) or "-")]
+                  for r in RivalLab(co).top(20)]
     pol = co.policy.autonomy
     latest_run = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
 
@@ -155,6 +169,8 @@ are never added to real ones. Real revenue counts only payments verified on-chai
 {_table(["specialist", "action", "status", "count"], act_rows)}
 <h2>Affiliates (commissions owed need owner approval)</h2>{_table(["code", "agent", "rate", "referred sales", "owed"], aff_rows)}
 <h2>Broker partners (approve with <code>mintmogul approve-partner ID</code>; "due" is a receivable, not revenue)</h2>{_table(["id", "name", "endpoint", "fee/referral", "status", "featured until", "referrals", "due", "collected"], partner_rows)}
+<h2>Rival Lab: what sells on x402 and how we compare (gaps are filed as build requests, max 3 a day)</h2>{_table(["est. monthly", "paying agents", "their price", "rival", "status", "our product", "our edge"], rival_rows)}
+<h2>Market agents (one per marketplace; owner to-dos are things only you can do)</h2>{_table(["market", "ready", "listing", "calls", "verified revenue", "your to-do"], market_rows)}
 <h2>Ventures (rewarded only for verified, non-self-paid revenue; each goal reached clones a venture into a new space)</h2>{_table(["id", "space", "revenue", "next goal", "progress", "boost", "momentum", "hunger", "parent"], ven_rows)}
 <h2>Bounties for you to review (MintMogul never claims or opens PRs itself)</h2>{_table(["amount", "repo", "title", "link"], bounty_rows)}
 <h2>Price experiments (per-call APIs)</h2>{_table(["product", "multiplier", "quotes", "paid", "revenue", "conversion"], price_rows)}

@@ -103,6 +103,9 @@ class Ventures:
     def space_of(self, sale) -> str | None:
         if sale["marketplace"] == "broker":
             return "broker"
+        if sale["marketplace"] and sale["marketplace"] not in ("x402_storefront", "paper") and self.db.one(
+                "SELECT 1 FROM ventures WHERE space=? AND status='active'", (f"market:{sale['marketplace']}",)):
+            return f"market:{sale['marketplace']}"  # e.g. a Rapid payout rewards the Rapid desk
         if sale["category"] and self.db.one("SELECT 1 FROM ventures WHERE space=? AND status='active'", (sale["category"],)):
             return sale["category"]
         st = set(json.loads(sale["manifest"] or "{}").get("demand_terms") or []) if sale["manifest"] else set()

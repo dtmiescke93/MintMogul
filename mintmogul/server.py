@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -339,6 +340,15 @@ class App:
             if not req:
                 req = dict((json.loads(p["manifest"]).get("api") or {}).get("example_request") or {})
             units = metered_units(handler, req)  # batch/portfolio calls bill per read, at a volume discount
+            rapid = environ.get("HTTP_X_RAPIDAPI_PROXY_SECRET", "")
+            rapid_secret = os.environ.get("RAPIDAPI_PROXY_SECRET", "")
+            if rapid:
+                if not (rapid_secret and hmac.compare_digest(rapid, rapid_secret)):
+                    return _json(start, "403 Forbidden", {"error": "invalid RapidAPI proxy secret"})
+                from .markets import record_call
+                record_call(co.db, "rapidapi", p["slug"], environ.get("HTTP_X_RAPIDAPI_USER", ""))
+                return _json(start, "200 OK", self.runner.run(p["slug"], handler, req),
+                             [("X-MintMogul-Channel", "rapidapi (billed by Rapid)")])
             key = environ.get("HTTP_X_MINTMOGUL_KEY", "")
             if key:
                 left = self.keys.consume(key, p["slug"], units)
@@ -483,6 +493,11 @@ class App:
         if path == "/ventures.json":
             from .ventures import Ventures
             return _json(start, "200 OK", {"ventures": Ventures(co).board()})
+        if path.startswith("/listing/"):
+            from .markets import by_name
+            m = by_name(co, path.split("/", 2)[2])
+            kit = m.kit() if m else None
+            return _json(start, "200 OK", kit) if kit else _json(start, "404 Not Found", {"error": "no listing kit"})
         if path == "/status.json":
             from .revenue import Stats
             from .liveness import check

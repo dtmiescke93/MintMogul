@@ -400,3 +400,48 @@ Revenue per sale (storefront):
   single call. Hard ceiling $5 per call.
 - Prepaid API keys are debited per read (atomic, never overdrawn). Free trials cover requests of up to 5 reads.
 Tests: `catalog/chain-lens-pro/tests` (5, offline ABI/multicall/failover/verify), `tests/test_onchain_pro.py` (3).
+
+## 31. Update: market agents for every marketplace with buyers (2026-11-23)
+
+Research (2026-11-23): the largest buyer pool is human developers buying APIs for their agents, not agent-to-agent
+x402 (about $8.5k lifetime). Rapid (formerly RapidAPI) is the largest public API marketplace by developer count
+(third-party figures 4M-35M developers; no primary figure found) and reportedly added MCP support in 2026. Stripe's
+agent payments accept MPP or x402 and settle to a normal Stripe balance. MCP directories (official registry,
+Smithery, mcp.so, PulseMCP) are discovery hubs, not payment rails.
+
+`markets.py`: one agent per market (rapidapi, mcp_registry, smithery, mcp_so, pulsemcp, x402_bazaar, a2a, stripe,
+moltbook). Each cycle (CEO step `markets`) it reports readiness and the owner's remaining to-dos, checks listing
+status through public read APIs where they exist (MCP Registry search), counts channel activity, keeps a venture
+`market:<name>` in the ventures loop (rewarded only by verified revenue from that channel), and serves the exact
+listing kit at `/listing/<market>`.
+
+- Rapid: calls carrying `X-RapidAPI-Proxy-Secret` are served only when it matches `RAPIDAPI_PROXY_SECRET`
+  (constant-time compare; mismatch = 403) and are counted per user; Rapid bills the buyer. Suggested Rapid prices
+  are grossed up for the reported ~25% cut. Payouts are recorded by the owner (`mintmogul record-payout rapidapi
+  <usd> --ref <id>`, idempotent per ref) and then reward the Rapid desk.
+- Stripe/MPP: readiness only. MPP is not implemented: it needs the owner's Stripe account and the full spec;
+  nothing is faked.
+- MCP Registry server.json schema updated to 2025-10-17 (current registry entries use it).
+No account is created and no form is submitted by MintMogul. Tests: `tests/test_markets.py` (3).
+
+## 32. Update: Rival Lab, scan what sells and beat it on facts (2026-11-23)
+
+`rivals.py` runs every cycle (CEO step `rivals`, before `markets`/`strategize`):
+- Scans every indexed x402 Bazaar resource with real paying agents (>=2 payers; wash/self-test volume excluded),
+  now including each seller's PUBLISHED interface (example input, output field names) from Bazaar metadata.
+- Ranks by estimated monthly revenue (30-day calls x price) and payers.
+- Matches each rival to the catalog by demand terms. Covered and we are cheaper: records our measurable edge.
+  Covered and the rival is cheaper: the Strategist gets a price-test proposal. Gap: files a build request from
+  the rival's public interface description (composer builds on-chain reads at once; otherwise the free LLM
+  builder or recorded demand). Max 3 new build requests a day; never copies code.
+- Edge claims are factual only: published-price comparison, product claims, measured uptime (>= 20 calls),
+  free trials, MCP/A2A access, on-chain sales proof. No "100x" without a measurement.
+Dashboard: Rival Lab table. Tests: `tests/test_rivals.py` (3).
+
+Live scan (2026-11-23, 4,000 of the 39,740 resources in the Coinbase Bazaar index): 2,806 services with >= 2
+paying agents; estimated volume about $10.7k/month (30-day calls x listed price; prices above $50/call excluded
+as non-USDC or "maximum" amounts; estimates, not verified revenue). Highest-earning listings were AI text services
+(rewrite, sentiment, keyword extraction, topic classification at about $10/call with 25-76 payers), LLM inference,
+payment rails and people-data enrichment. On-chain reads have the most payers (hundreds each) at $0.005-$0.008.
+Matching uses non-generic demand terms only: 3+ shared terms = "covered", 2 = "similar" (keyword overlap, never
+treated as proven equivalence; no price tests on "similar"). 339 listings in that slice matched MintMogul's catalog.
