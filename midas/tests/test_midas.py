@@ -802,3 +802,23 @@ def test_mockups_and_safe_captions(tmp_path):
     stories.page_frame(p, "Inky the Octopus meets Toby the Turtle and Sunny the Seahorse near the coral reef today.")
     labels = [o for o in p.ops if o[0] == "label"]
     assert 1 <= len(labels) <= 2 and all(max(font.width(o[4], o[3]), len(o[4]) * o[3] * .62) <= 470 for o in labels)
+
+
+def test_starter_ad_money_is_capped_focused_and_one_time():
+    """Optional owner test money before the first sale: max $X total, max $Y/day, all on ONE book; then sales fund ads."""
+    from midas import config as C
+    db, eng = fresh(funding_mode="bootstrap", starter_ad_usd=10, starter_daily_max=3, total_daily_ad_cap=50)
+    db.x("DELETE FROM ledger")
+    ids = [eng.launch(_opp(db, t)) for t in ("Dino Coloring Pages Printable", "Space Bingo Printable", "Farm Chore Chart Printable")]
+    assert eng.effective_cap() <= 3
+    eng.allocate()
+    funded = [r["id"] for r in db.q("SELECT id FROM products WHERE daily_budget > 0")]
+    assert len(funded) == 1 and funded[0] in ids
+    assert db.one("SELECT SUM(daily_budget) s FROM products")["s"] <= 3
+    sim = 1
+    db.book(funded[0], "ad_spend", -10, sim)                  # starter money used up
+    assert eng.wallet()["available"] == 0 and eng.effective_cap() == 0
+    db.set_setting("starter_ad_usd", 0)
+    db.book(funded[0], "revenue", 30, sim)                    # a sale: now ads are funded by profit, starter rule off
+    w = eng.wallet()
+    assert not w["pre_sale"] and w["available"] == round(30 * w["reinvest_pct"] - 10, 2)

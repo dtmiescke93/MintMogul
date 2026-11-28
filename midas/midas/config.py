@@ -12,7 +12,9 @@ DEFAULTS = {
     "mode": "simulation",            # simulation | live   (live requires connected accounts)
     # --- funding: start with $0 for ads; ads are paid only from money the business has earned ---
     "funding_mode": "bootstrap",     # bootstrap = ad wallet funded by sales | fixed = owner-funded daily cap
-    "reinvest_pct": 0.8,             # share of gross profit from sales that goes into the ad wallet (tuned in the Lab)
+    "reinvest_pct": 0.8,
+    "starter_ad_usd": 0.0,           # optional owner-paid test money BEFORE the first sale (total, one time; e.g. 10)
+    "starter_daily_max": 3.0,        # starter money is spent at most this fast, on the ONE most promising book             # share of gross profit from sales that goes into the ad wallet (tuned in the Lab)
     "organic_enabled": True,
     "organic_actions_per_cycle": 40, # listings / posts / articles / videos / emails it produces per cycle
     "dormant_after": 30,
@@ -158,7 +160,7 @@ BOUNDS = {"aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests":
           "launch_per_cycle": (0, 50), "total_daily_ad_cap": (0, 1e6), "default_test_budget": (0, 1e5),
           "kill_confidence": (0.5, 0.99), "win_confidence": (0.5, 0.99), "explore_share": (0, 1),
           "max_product_share": (0.05, 1), "defensive_cap_pct": (0, 1), "scale_step": (0.01, 2),
-          "reinvest_pct": (0, 1), "organic_actions_per_cycle": (0, 2000), "dormant_after": (5, 1000)}
+          "reinvest_pct": (0, 1), "starter_ad_usd": (0, 100), "starter_daily_max": (0.5, 20), "organic_actions_per_cycle": (0, 2000), "dormant_after": (5, 1000)}
 
 
 def clean(key, val):

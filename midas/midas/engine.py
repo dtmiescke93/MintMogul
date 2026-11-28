@@ -365,14 +365,19 @@ class Engine:
                            COALESCE(-SUM(CASE WHEN kind IN ('ad_spend','fee') THEN amount END),0) spent
                            FROM ledger WHERE simulated=?""", (sim,))
         earned = max(0.0, r["gross"]) * s["reinvest_pct"]
+        starter = float(s.get("starter_ad_usd") or 0)          # owner's optional pre-sale test money (one time, capped)
         return {"gross_profit": round(r["gross"], 2), "earned": round(earned, 2), "spent": round(r["spent"], 2),
-                "available": round(max(0.0, earned - r["spent"]), 2), "reinvest_pct": s["reinvest_pct"]}
+                "starter": round(starter, 2), "pre_sale": r["gross"] <= 0,
+                "available": round(max(0.0, earned + starter - r["spent"]), 2), "reinvest_pct": s["reinvest_pct"]}
 
     def effective_cap(self, s=None):
         s = s or config.all_settings(self.db)
         cap = s["total_daily_ad_cap"]
         if s["funding_mode"] == "bootstrap":
-            cap = min(cap, self.wallet(s)["available"])   # never spend money the business hasn't earned
+            w = self.wallet(s)
+            cap = min(cap, w["available"])   # never spend money the business hasn't earned (plus the owner's starter money)
+            if w["pre_sale"] and w["starter"] > 0:
+                cap = min(cap, float(s.get("starter_daily_max") or 3))
         return round(cap * s["defensive_cap_pct"], 2) if self.defensive else round(cap, 2)
 
     def set_budget(self, pid, amount, by="owner", manual=False):
@@ -647,6 +652,19 @@ class Engine:
         for p in prods:
             d = jd(p)
             p["max_budget"] = min(x for x in (d.get("max_budget"), d.get("budget_hint")) if x) if (d.get("max_budget") or d.get("budget_hint")) else None
+        w = self.wallet(s) if s["funding_mode"] == "bootstrap" else {"pre_sale": False, "starter": 0}
+        if w["pre_sale"] and w["starter"] > 0:
+            # starter money: don't spread $10 thin across every test. Back the ONE book free marketing likes most
+            # (organic clicks, then score), and only on books that are actually built and listed.
+            def traction(p):
+                st = jd(p).get("org_stats", {})
+                return (sum(v.get("clicks", 0) for v in st.values()), p.get("score") or 0)
+            best = max(prods, key=traction)
+            for p in prods:
+                if p["budget_mode"] != "manual":
+                    self.set_budget(p["id"], min(cap, float(s.get("starter_daily_max") or 3)) if p["id"] == best["id"] else 0,
+                                    by="allocator")
+            return
         if s["allocator"] == "bandit":
             posts = self._posts if all(p["id"] in self._posts for p in prods) else self.posteriors(prods)
             plan = allocator.allocate(prods, posts, s, cap, self.rng)
