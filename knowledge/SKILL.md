@@ -79,3 +79,7 @@ File: `knowledge/videos/ai-run-gta-6-clipping-page-transcribe-cut-caption-post-v
 4. Render 1080x1920 with hook on top and credit line
 5. Post only original or permitted footage; queue for approval
 
+## ZPNaDD5sY ()
+
+File: `knowledge/videos/zpnadd5sy.md`. Not distilled yet: every free brain was busy. The raw report is saved; run the learner again later.
+

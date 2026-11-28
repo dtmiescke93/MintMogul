@@ -149,6 +149,16 @@
    "width": 380,
    "height": 160,
    "color": "5"
+  },
+  {
+   "id": "l-6",
+   "type": "file",
+   "file": "videos/zpnadd5sy.md",
+   "x": 2520,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
   }
  ],
  "edges": [
