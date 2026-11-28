@@ -105,6 +105,10 @@ def build(db, kind, theme="first words", title=None, pages=30, product_id=None, 
         db.log("warn", "studio", f"listing SEO skipped: {e}")
     db.insert("builds", build_id=res["build_id"], product_id=product_id, token=token, kind=kind, title=res["title"],
               pages=res["pages"], dir=res["dir"], status="ready", listing=json.dumps(res["listing"]), videos="[]")
+    if config.get(db, "mode") == "live":
+        from .. import notify
+        notify.send("Book ready: " + res["title"][:60], f"{res['pages']} pages, covers and listings are done. Open MIDAS -> Studio.",
+                    3, ("books",))
     db.log("win", "studio", f"built '{res['title']}' ({res['pages']} pages, {kind}) - interior + KDP/Lulu covers + listings"
            + (f" with {len(ai_imgs)} Open Higgsfield pages" if ai_imgs else ""))
     if config.get(db, "multiplier_enabled") is not False:

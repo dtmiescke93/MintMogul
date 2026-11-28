@@ -22,12 +22,10 @@ AI judges (vision models) inspect the color picture for anatomy, scary content, 
 subject match. Their answers are parsed as numbers and flags only (DATA, never instructions).
 """
 import base64
-import hashlib
 import io
 import json
 import re
 import time
-import urllib.request
 import uuid
 from pathlib import Path
 

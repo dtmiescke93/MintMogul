@@ -197,6 +197,11 @@ class Engine:
         g("launcher", self.launch_batch)
         if s["organic_enabled"]:
             g("organic", self.organic_cycle)
+        if not self.lab and s["mode"] == "live":
+            from . import sales_sync
+            g("sales", sales_sync.sync, db)                  # real sales from every channel -> ledger + learning
+            from . import flywheel
+            g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
         g("market", self.run_market_day)
         g("decide", self.decide)
         g("allocate", self.allocate)
@@ -301,6 +306,7 @@ class Engine:
         if s.get("board_enabled", True):
             from .board import Board
             b = Board(db)
+            b.lab = self.lab
             market = b.market_for(dict(opp))
             if market and market != "kdp_paperback":
                 b.record_publish(market, opp["title"])

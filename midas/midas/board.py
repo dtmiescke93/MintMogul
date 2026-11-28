@@ -172,6 +172,14 @@ class Board:
         tasks = self.db.get_setting("_human_tasks") or []
         tasks.append({"kind": kind, "title": title[:90], "minutes": HUMAN_MINUTES.get(kind, 5), "done": False})
         self.db.set_setting("_human_tasks", tasks[-500:])
+        if not getattr(self, "lab", False):
+            try:
+                from . import config as _cfg, notify
+                if _cfg.get(self.db, "mode") != "live":
+                    raise RuntimeError("simulation: no phone pings")
+                notify.send("MIDAS needs you (~%d min)" % HUMAN_MINUTES.get(kind, 5), title[:200], 3, ("clipboard",))
+            except Exception:
+                pass
 
     def human_stats(self):
         tasks = self.db.get_setting("_human_tasks") or []

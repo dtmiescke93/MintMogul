@@ -2,7 +2,6 @@
 inside the art area and returns the ground line y where characters stand.
 All scenery is original line art; characters drawn afterwards hide whatever is behind them."""
 import math
-import random
 
 from . import artgen
 from .draw import bez, circle_pts, ell

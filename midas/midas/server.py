@@ -1,5 +1,6 @@
 """HTTP server: JSON API + dashboard. Stdlib only."""
 import base64
+import hmac
 import json
 import mimetypes
 import time
@@ -198,6 +199,34 @@ def settings_payload():
             "llm": llm.status()}
 
 
+_FAILS = {}                  # ip -> [failed logins, last time]
+_HITS = {}                   # ip -> recent public-endpoint timestamps
+MAX_BODY = 120_000_000       # enough for ~60 phone pictures as base64
+JOBS = {}                    # background jobs (picture import) -> status
+
+
+def _rate_ok(ip, per_min=20):
+    now = time.time()
+    h = [t for t in _HITS.get(ip, []) if now - t < 60]
+    _HITS[ip] = h + [now]
+    return len(h) < per_min
+
+
+def _run_job(name, fn):
+    """Long work (importing a book of pictures) runs in the background so the engine and dashboard stay responsive."""
+    import threading
+    jid = f"{name}-{int(time.time() * 1000)}"
+    JOBS[jid] = {"status": "running", "started": time.time()}
+
+    def go():
+        try:
+            JOBS[jid].update(status="done", result=fn())
+        except Exception as e:
+            JOBS[jid].update(status="failed", error=f"{type(e).__name__}: {e}")
+    threading.Thread(target=go, daemon=True, name=jid).start()
+    return jid
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MIDAS/1.0"
 
@@ -215,17 +244,33 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            raise ValueError(f"request too large ({n // 1_000_000} MB > {MAX_BODY // 1_000_000} MB)")
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
     def _auth(self):
         pw = config.secret("DASHBOARD_PASSWORD")
         if not pw:
             return True
-        return self.headers.get("X-Midas-Key") == pw or parse_qs(urlparse(self.path).query).get("key", [""])[0] == pw
+        ip = self.client_address[0]
+        fails = _FAILS.get(ip, [0, 0.0])
+        if fails[0] >= 10 and time.time() - fails[1] < 900:
+            return False                                   # 10 wrong passwords -> locked for 15 minutes
+        given = self.headers.get("X-Midas-Key") or parse_qs(urlparse(self.path).query).get("key", [""])[0]
+        ok = hmac.compare_digest(str(given).encode(), str(pw).encode())
+        if ok:
+            _FAILS.pop(ip, None)
+        else:
+            _FAILS[ip] = [fails[0] + 1, time.time()]
+        return ok
 
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/health":
+            eng = get_engine()
+            return self._send(200, {"midas": "running", "engine_alive": bool(getattr(eng, "_thread", None) and eng._thread.is_alive()),
+                                    "cycle": getattr(eng, "cycle", 0)})
         if u.path.startswith("/api/"):
             if not self._auth():
                 return self._send(401, {"error": "auth"})
@@ -248,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/growth": lambda: growth_payload(),
                 "/api/alerts": lambda: get_db().q("SELECT * FROM alerts ORDER BY id DESC LIMIT 100"),
                 "/api/lab": lambda: {**lab.STATUS, "last": get_db().get_setting("_lab_last")},
+                "/api/jobs": lambda: {k: {kk: vv for kk, vv in v.items() if kk != "result"} | ({"result": v["result"]} if k == q.get("id") else {})
+                                      for k, v in list(JOBS.items())[-20:]},
                 "/api/ledger": lambda: get_db().q("SELECT l.*, p.name FROM ledger l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id DESC LIMIT 300"),
             }.get(u.path)
             if not route:
@@ -289,6 +336,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
+            if not _rate_ok(self.client_address[0]):
+                return self._send(429, {"error": "slow down"})
             try:
                 b = self._body()
                 email = str(b.get("email", "")).strip().lower()[:200]
@@ -427,6 +476,13 @@ class Handler(BaseHTTPRequestHandler):
                 manager.delete(db, b["build_id"])
                 return {"ok": True}
             return {"error": "unknown action"}
+        if path == "/api/sale":            # owner-reported real sale, or a KDP/store report upload
+            from . import sales_sync
+            if b.get("report"):
+                raw = base64.b64decode(str(b["report"]).split(",", 1)[-1])
+                return sales_sync.import_report(db, raw, str(b.get("filename") or "report.xlsx"))
+            return sales_sync.record_sale(db, b.get("title"), b.get("amount", 0), b.get("qty", 1), b.get("channel") or "manual",
+                                          b.get("product_id"), note=str(b.get("note", ""))[:80])
         if path == "/api/forge":
             from .studio import forge, manager
             a = b.get("action")
@@ -436,9 +492,12 @@ class Handler(BaseHTTPRequestHandler):
                 imgs = [base64.b64decode(str(x).split(",", 1)[-1]) for x in (b.get("images") or [])][:60]
                 if not imgs:
                     return {"error": "no images"}
-                with e.lock:
-                    return manager.build_from_pictures(db, imgs, b.get("theme") or "my pictures", b.get("title") or None,
-                                                       int(b.get("age", 6)), b.get("captions"))
+                args = (b.get("theme") or "my pictures", b.get("title") or None, int(b.get("age", 6)), b.get("captions"))
+
+                def job():
+                    with e.lock:
+                        return manager.build_from_pictures(db, imgs, *args)
+                return {"ok": True, "job": _run_job("import", job), "check": "/api/jobs?id=<job>"}
             return {"error": "unknown action"}
         if path == "/api/content":
             cid, a = int(b["id"]), b.get("action")

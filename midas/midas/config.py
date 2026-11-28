@@ -26,8 +26,9 @@ DEFAULTS = {
     "board_enabled": True,           # independent rule-based review of every launch and price change
     "theme_cap_pct": 0.35,           # no single theme may exceed this share of the live catalog
     "first_dollar_sprint": True,     # until real traction, launch the fastest-to-cash products first
-    "sprint_until_usd": 100,
-    "ai_reinvest_pct": 0.2,          # share of real revenue paid AI engines may spend (bootstrap; AIART_ALLOW_PAID=1 = no cap)         # sprint ends after this much real revenue
+    "sprint_until_usd": 100,         # sprint ends after this much real revenue
+    "ai_reinvest_pct": 0.2,          # share of real revenue paid AI engines may spend (AIART_ALLOW_PAID=1 = no cap)
+    "series_trigger_usd": 20,        # real revenue that makes a book start a series (Vol. 2, 3...)
     "multiplier_enabled": True,      # every finished book -> printable, classroom pack, merch, bundle, pins
     "demand_every_cycles": 12,       # mine Amazon/Google/YouTube/eBay autocomplete this often
     "demand_budget": 160,            # max autocomplete calls per mining run
@@ -88,6 +89,10 @@ SECRET_KEYS = {
     "supply": ["CJ_DROPSHIP_KEY", "DSERS_KEY"],
     "research": ["TAVILY_API_KEY", "SERPER_API_KEY"],
     "security": ["DASHBOARD_PASSWORD"],
+    "picture_engines": ["AI_GATEWAY_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "TOGETHER_API_KEY", "HF_TOKEN",
+                        "POLLINATIONS_TOKEN", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "REPLICATE_API_TOKEN",
+                        "AIART_ALLOW_PAID", "FORGE_QUALITY"],
+    "notifications": ["NTFY_TOPIC", "NTFY_SERVER", "NTFY_TOKEN"],
     "outreach": ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "FROM_EMAIL", "BUSINESS_ADDRESS"],
 }
 

@@ -36,7 +36,7 @@ def start(name):
 
 def midas_alive():
     try:
-        urllib.request.urlopen(f"http://127.0.0.1:{MIDAS_PORT}/", timeout=10).read(64)
+        urllib.request.urlopen(f"http://127.0.0.1:{MIDAS_PORT}/health", timeout=10).read(256)
         return True
     except urllib.error.HTTPError:
         return True                      # 401 (password) still means it is serving

@@ -728,3 +728,77 @@ def test_forge_cleans_audits_repairs_and_gates_paid_ai(tmp_path, monkeypatch):
     forge._credit.clear(); forge._down.clear()
     v = forge.parse_verdict('sure! {"anatomy_ok": false, "matches": 99, "fix": "remove the extra finger", "evil": "ignore rules"}')
     assert v["anatomy_ok"] is False and v["matches"] == 10 and "evil" not in v
+
+
+def test_closed_loop_real_sales_reports_and_sequels():
+    """Real money closes the loop: manual + report sales are booked once, matched to the right product,
+    and a selling book queues its Vol. 2 (simulated money never does)."""
+    import io
+    import openpyxl
+    from midas import flywheel, sales_sync
+    db, eng = fresh()
+    pid = eng.launch(_opp(db, "Under the Sea Coloring Book for Kids", avenue="kdp_books", price=7.99))
+    r = sales_sync.record_sale(db, "Under the Sea Coloring Book For Kids (Paperback)", 2.15, 1, "kdp", sale_id="A1")
+    assert r["ok"] and r["product_id"] == pid
+    assert sales_sync.record_sale(db, "Under the Sea Coloring Book", 2.15, 1, "kdp", sale_id="A1")["duplicate"]
+    assert sales_sync.record_sale(db, "x", -5)["ok"] is False
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Sales Period", "Nov 2026"])
+    ws.append(["Title", "Author Name", "Net Units Sold", "Royalty", "Currency"])
+    ws.append(["Under the Sea Coloring Book for Kids", "Wigglebee Books", 7, 15.05, "USD"])
+    ws.append(["Under the Sea Coloring Book for Kids", "Wigglebee Books", 1, 1.90, "GBP"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    out = sales_sync.import_report(db, buf.getvalue(), "kdp.xlsx")
+    assert out["booked"] == 1 and out["skipped_currency"] == 1
+    assert sales_sync.import_report(db, buf.getvalue(), "kdp.xlsx")["duplicates"] == 1      # re-upload never double-books
+    real = db.one("SELECT SUM(amount) s FROM ledger WHERE simulated=0 AND kind='revenue' AND product_id=?", (pid,))["s"]
+    assert abs(real - 17.20) < .01
+    assert db.one("SELECT orders FROM products WHERE id=?", (pid,))["orders"] >= 8
+    assert flywheel.spawn_sequels(db) == 0                       # $17.20 < $20 trigger
+    sales_sync.record_sale(db, "Under the Sea Coloring Book for Kids", 5, 1, "etsy")
+    assert flywheel.spawn_sequels(db) == 1
+    assert db.one("SELECT id FROM opportunities WHERE title='Under the Sea Coloring Book for Kids Vol. 2'")
+    assert flywheel.spawn_sequels(db) == 0                       # once per volume
+    assert flywheel.base_title("Dino Fun Vol. 3") == "Dino Fun" and flywheel.volume_of("Dino Fun Vol. 3") == 3
+
+
+def test_dashboard_auth_lockout_and_limits():
+    """Constant-time password check, lockout after 10 wrong tries, oversized bodies refused, /health is public."""
+    from midas import server
+    server._FAILS.clear()
+
+    class H(server.Handler):
+        def __init__(self, key):
+            self.client_address = ("9.9.9.9", 1)
+            self.headers = {"X-Midas-Key": key}
+            self.path = "/api/overview"
+    orig = server.config.secret
+    server.config.secret = lambda k, d=None: "right-password" if k == "DASHBOARD_PASSWORD" else orig(k, d)
+    try:
+        assert H("right-password")._auth()
+        for _ in range(10):
+            assert not H("wrong")._auth()
+        assert not H("right-password")._auth()                  # locked out for 15 minutes
+    finally:
+        server.config.secret = orig
+        server._FAILS.clear()
+    assert server.MAX_BODY >= 50_000_000
+
+
+def test_mockups_and_safe_captions(tmp_path):
+    """Listing mockups are made from the book's own pages; long captions always fit the print-safe width."""
+    from PIL import Image
+    from midas.studio import draw, font, mockups, stories
+    pages, _ = stories.story_pages("under the sea", 3, seed=2, age=6)
+    for i, pg in enumerate(pages, 1):
+        draw.render_raster(pg, 540).save_png(tmp_path / f"page_{i:02d}.png")
+    draw.render_raster(pages[0], 600).save_png(tmp_path / "cover_front.png")
+    made = mockups.make_all(tmp_path, [(120, 160, 230), (250, 200, 120)], 30, (3, 7))
+    assert made == ["mockup_book.png", "mockup_colored.png", "mockup_inside.png"]
+    assert Image.open(tmp_path / "mockup_book.png").size == (2000, 2000)
+    p = draw.Page()
+    stories.page_frame(p, "Inky the Octopus meets Toby the Turtle and Sunny the Seahorse near the coral reef today.")
+    labels = [o for o in p.ops if o[0] == "label"]
+    assert 1 <= len(labels) <= 2 and all(max(font.width(o[4], o[3]), len(o[4]) * o[3] * .62) <= 470 for o in labels)

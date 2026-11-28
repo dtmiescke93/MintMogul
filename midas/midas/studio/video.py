@@ -14,7 +14,7 @@ import subprocess
 import wave
 from pathlib import Path
 
-from . import draw, factory
+from . import factory
 from .draw import Page, Raster, render_raster
 
 KIDS_HOOKS = ["SCREEN-FREE FUN FOR LITTLE HANDS", "RAINY DAY? SORTED.", "QUIET TIME THEY ACTUALLY ENJOY",
@@ -108,7 +108,6 @@ def build_scenes(build_dir, hook, ratio="9:16", seed=1, cta_where="ON AMAZON"):
         scenes.append({"file": str(p), "dur": dur, "motion": motion, "name": name})
 
     cover = Raster(1, 1)
-    cpath = d / "cover_front.png"
     front = factory.front_panel(lst["title"], lst.get("subtitle"), lst.get("ages"),
                                 art[:4] if len(art) >= 4 else art[0], (pal, ink))
     cover = render_raster(front, 360)
@@ -179,7 +178,6 @@ def _page_from_ops(ops):
 # -------------------------------------------------------------- music ----
 def synth_music(path, seconds, sr=22050, seed=0):
     """Upbeat, royalty-free background loop (C-G-Am-F), synthesized from scratch."""
-    rng = random.Random(seed)
     bpm = 112
     beat = 60 / bpm
     chords = [[261.63, 329.63, 392.0], [196.0, 246.94, 293.66], [220.0, 261.63, 329.63], [174.61, 220.0, 261.63]]

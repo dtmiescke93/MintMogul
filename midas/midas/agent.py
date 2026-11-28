@@ -234,10 +234,24 @@ def t_health(**_):
     return selfheal.health(get_db())
 
 
+SECRET_HINTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASS", "AUTH", "CREDENTIAL", "PRIVATE")
+
+
+def _clean_env():
+    """Child processes the agent starts never see API keys or passwords (no exfiltration via shell/python)."""
+    import os
+    return {k: v for k, v in os.environ.items() if not any(h in k.upper() for h in SECRET_HINTS)}
+
+
+def t_record_sale(title="", amount=0, qty=1, channel="manual", product_id=None, **_):
+    from . import sales_sync
+    return sales_sync.record_sale(get_db(), title, amount, qty, channel, product_id)
+
+
 def t_shell(command, **_):
     if not config.get(get_db(), "agent_shell_enabled"):
         return {"error": "shell is disabled. Owner can enable 'agent_shell_enabled' in Settings."}
-    r = subprocess.run(command, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(command, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=60, env=_clean_env())  # noqa: S602 owner opt-in
     return {"code": r.returncode, "out": r.stdout[-4000:], "err": r.stderr[-2000:]}
 
 
@@ -245,7 +259,7 @@ def t_python(code, **_):
     ok, why = guardrails.check_generated_code(code)
     if not ok:
         return {"error": why}
-    r = subprocess.run(["python3", "-I", "-c", code], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["python3", "-I", "-c", code], capture_output=True, text=True, timeout=30, env=_clean_env())
     return {"out": r.stdout[-4000:], "err": r.stderr[-2000:]}
 
 
@@ -268,6 +282,8 @@ def t_task_done(index, **_):
 
 
 TOOLS = {
+    "record_sale": (t_record_sale, "book a REAL sale the owner reports (KDP royalties, Etsy, a craft fair...): title or product_id, amount in USD, qty, channel",
+                    {"title": "str", "amount": "float", "qty": "int", "channel": "str", "product_id": "optional int"}),
     "board": (t_board, "the Board's recent vetoes/adjustments, first-dollar sprint status, and the owner's task list + time", {}),
     "task_done": (t_task_done, "mark one of the owner's open manual tasks as done (0 = first open task)", {"index": "int"}),
     "status": (t_status, "overall business + system status", {}),

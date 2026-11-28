@@ -27,7 +27,6 @@ def image_url(prompt, w=1080, h=1080):
 
 def generate(product, n=6, offline=False, rng=None):
     name, niche = product["name"], product.get("niche") or "busy people"
-    is_aff = product["avenue"] == "affiliate"
     if offline:
         return _finalize(product, _template_creatives(product, n, rng), n)
     prompt = f"""Write {n} high-converting ad_creatives for "{name}" (niche: {niche}, price ${product.get('price', 0)}).

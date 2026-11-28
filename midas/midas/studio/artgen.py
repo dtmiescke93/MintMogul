@@ -4,7 +4,6 @@ Every function draws into a draw.Page in points. Lines are thick and shapes big
 so pages work for toddlers and young kids; difficulty scales with `age`.
 """
 import math
-import random
 
 from .draw import Page, circle_pts
 

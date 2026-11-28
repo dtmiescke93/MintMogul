@@ -12,8 +12,6 @@ Art is original and procedural by default (no AI, no copyright risk). Optional A
 from Open Higgsfield's Muapi backend (studio/higgsfield.py) and is disclosed as AI-generated.
 """
 import json
-import math
-import os
 import random
 import re
 import time
@@ -54,8 +52,7 @@ def bonus_pages(kind, theme, cast, title):
     award certificate at the back. They come ON TOP of the 30 story pages."""
     if kind not in ("story_coloring", "toddler_coloring", "kids_coloring"):
         return [], []
-    import math as _m
-    from . import boldeasy, characters as C, stories
+    from . import boldeasy, characters as C
     hero = (cast or {}).get("hero") or "your new friends"
     hs = (cast or {}).get("hero_species")
     # 1. color test page: big round swatches to try crayons and markers before coloring
@@ -541,7 +538,10 @@ def build_book(kind="kids_coloring", theme="animals", title=None, subtitle=None,
     bad, fps = dedupe.audit(art)
     lst["duplicate_check"] = {"pages": len(art), "duplicate_pairs": len(bad), "threshold": dedupe.THRESH}
     lst["fingerprints"] = [format(f, "x") for f in fps]
-    lst["files"] = ["interior.pdf", "cover_kdp.pdf", "cover_lulu.pdf", "cover_front.png", "printable.pdf", "sample_free.pdf"] + previews
+    from . import mockups                             # listing images that convert: 3D book, colored example, look inside
+    lst["mockups"] = mockups.make_all(d, palette, n_pages if not spec["single_sided"] else len(art), ages, seed or 0)
+    lst["files"] = (["interior.pdf", "cover_kdp.pdf", "cover_lulu.pdf", "cover_front.png", "printable.pdf", "sample_free.pdf"]
+                    + lst["mockups"] + previews)
     (d / "listing.json").write_text(json.dumps(lst, indent=2))
     return {"build_id": build_id, "dir": str(d), "pages": n_pages, "title": title, "kind": kind, "files": lst["files"],
             "palette": palette, "listing": lst, "_art": art}

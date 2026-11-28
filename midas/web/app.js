@@ -496,3 +496,38 @@ async function refresh() {
 refresh();
 setInterval(() => { if (!["agent", "settings", "lab", "studio"].includes(PAGE)) refresh(); else loadOverview().catch(() => {}); }, 5000);
 window.addEventListener("resize", () => PAGE === "overview" && lineChart($("#perf-chart"), STATE.series || []));
+
+
+/* ---------- real sales + picture import ---------- */
+const fileB64 = f => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(f); });
+async function recordSale() {
+  const amount = parseFloat($("#sale-amt").value);
+  if (!(amount > 0)) return toast("Enter the amount you earned");
+  const r = await api("/api/sale", { title: $("#sale-title").value, amount, qty: +$("#sale-qty").value || 1, channel: $("#sale-ch").value || "manual" });
+  $("#sale-note").textContent = r.ok ? (r.product_id ? "Booked to the matching product" : "Booked (no matching product)") : (r.error || "failed");
+  if (r.ok) { $("#sale-amt").value = ""; toast("Sale recorded"); }
+}
+async function uploadReport(inp) {
+  const f = inp.files[0]; if (!f) return;
+  $("#sale-note").textContent = "Reading report...";
+  const r = await api("/api/sale", { report: await fileB64(f), filename: f.name });
+  $("#sale-note").textContent = r.error ? r.error : `Booked ${r.booked} sales, ${r.duplicates} already counted` + (r.skipped_currency ? `, ${r.skipped_currency} non-USD rows skipped` : "");
+  inp.value = "";
+}
+async function importPictures(inp) {
+  const files = [...inp.files].slice(0, 60); if (!files.length) return;
+  $("#imp-note").textContent = `Uploading ${files.length} pictures...`;
+  const images = []; for (const f of files) images.push(await fileB64(f));
+  const r = await api("/api/forge", { action: "import", images, title: $("#imp-title").value, theme: $("#imp-theme").value, age: +$("#imp-age").value || 6 });
+  if (!r.job) { $("#imp-note").textContent = r.error || "failed"; return; }
+  inp.value = "";
+  const poll = async () => {
+    const j = (await api("/api/jobs?id=" + r.job))[r.job] || {};
+    if (j.status === "running") { $("#imp-note").textContent = "Checking and fixing every page... (a few minutes)"; return setTimeout(poll, 5000); }
+    const res = j.result || {};
+    $("#imp-note").textContent = j.status === "failed" ? "Failed: " + j.error
+      : res.ok ? `Book built: ${res.used} of ${res.report.length} pictures passed. See it below.` : (res.error || "No picture passed the checks");
+    if (res.ok) loadStudio();
+  };
+  poll();
+}

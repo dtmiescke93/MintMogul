@@ -387,3 +387,8 @@ AI judge -> AI edit -> pick best -> catalog duplicate check**.
   tops the book up to 30 pages and builds interior, covers and listings. `{"action":"status"}` shows engines and budget.
 - Settings: `AIART_PIPELINE` (forge|basic), `FORGE_CANDIDATES`, `FORGE_SPREAD=1` (one candidate per engine),
   `FORGE_JUDGE=off`, `GEMINI_IMAGE_MODEL`, `OPENAI_IMAGE_MODEL`, `REPLICATE_MODEL`, `ANTHROPIC_MODEL`, `COST_<ENGINE>`.
+
+## v14 - Closed money loop, series flywheel, mockups, phone alerts (see AUDIT_REPORT.md)
+- Real sales flow back automatically (Shopify, Gumroad) or from the dashboard ("Record sale", "Upload KDP report").
+- Books with real revenue queue their sequel (Vol. 2, 3...); every book ships with 3 listing mockups.
+- Free phone notifications with ntfy (`NTFY_TOPIC`); a hardened dashboard (lockout, size limits, background jobs, `/health`).

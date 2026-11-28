@@ -8,7 +8,6 @@ treated as solid), so nothing touches, overlaps a character, or creates slivers 
 Sizes and counts follow the age: toddlers get two or three huge objects, older kids get a full scene.
 """
 import math
-import random
 
 from .boldeasy import FRAME, _art, _balloon, _chest, _mushroom, _present, _sandcastle, _shell, _snowflake, _solid, _star, _bubble, _planet
 from .draw import bez, circle_pts, ell, render_raster

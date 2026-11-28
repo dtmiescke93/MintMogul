@@ -243,16 +243,25 @@ def _name(species, rng, hero=False):
 def page_frame(p, caption, title_mode=False):
     boldeasy.frame(p, 5)          # thick rounded frame inside the 0.375 in safe margin
     if caption:
-        size = 20 if len(caption) < 46 else 17 if len(caption) < 60 else 15
-        words, lines, cur = caption.split(), [], ""
-        for w in words:
-            if len(cur + " " + w) * size * .5 > 520 and cur:
-                lines.append(cur)
-                cur = w
-            else:
-                cur = (cur + " " + w).strip()
-        lines.append(cur)
-        for i, ln in enumerate(lines[:2]):
+        from . import font
+        max_w = 470                     # stays inside the frame and the 0.375 in print-safe margin on every printer
+
+        def w_of(t, sz):                # wider of the raster stroke font and the PDF's Helvetica-Bold (~0.62 em)
+            return max(font.width(t, sz), len(t) * sz * .62)
+
+        def wrap(sz):
+            lines, cur = [], ""
+            for w in caption.split():
+                if cur and w_of(cur + " " + w, sz) > max_w:
+                    lines.append(cur)
+                    cur = w
+                else:
+                    cur = (cur + " " + w).strip()
+            return lines + [cur]
+        size = 20
+        while size > 11 and (len(wrap(size)) > 2 or any(w_of(ln, size) > max_w for ln in wrap(size))):
+            size -= 1
+        for i, ln in enumerate(wrap(size)[:2]):
             p.label(306, 728 + i * (size + 6), size, ln, True, True)
 
 

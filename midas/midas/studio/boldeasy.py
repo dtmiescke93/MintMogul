@@ -10,7 +10,6 @@ The look they share:
 This module only adds the frame and fillers; the kawaii face lives in characters.py (STYLE).
 """
 import math
-import random
 
 from .draw import Page, circle_pts, ell, render_raster
 

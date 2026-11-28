@@ -140,6 +140,32 @@
         </div>
         <div class="card"><h3>Production</h3><div class="sub">What's connected</div><div id="st-status"></div></div>
       </div>
+      <div class="grid g-2 mt">
+        <div class="card"><h3>Money in (real sales)</h3><div class="sub">Shopify and Gumroad sales arrive by themselves. For KDP, Etsy payouts or anything else, add them here so MIDAS learns from real money.</div>
+          <div class="studio-form">
+            <label>Book or product<input class="in" id="sale-title" placeholder="e.g. Under the Sea Coloring Book"></label>
+            <label>Amount (USD)<input class="in" id="sale-amt" type="number" step="0.01" min="0"></label>
+            <label>Copies<input class="in" id="sale-qty" type="number" value="1" min="1"></label>
+            <label>Where<input class="in" id="sale-ch" value="kdp"></label>
+          </div>
+          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button class="btn primary" onclick="recordSale()">Record sale</button>
+            <label class="btn">Upload KDP report<input type="file" id="sale-report" accept=".xlsx,.csv" style="display:none" onchange="uploadReport(this)"></label>
+            <span class="muted" id="sale-note" style="font-size:12px;color:var(--text-3)"></span>
+          </div>
+        </div>
+        <div class="card"><h3>Turn your pictures into a book</h3><div class="sub">Pick pictures you made for free (Gemini app, ZSky, Adobe Express). MIDAS traces, checks and fixes every page, fills the book to 30 pages and makes covers, mockups and listings.</div>
+          <div class="studio-form">
+            <label>Title<input class="in" id="imp-title" placeholder="auto"></label>
+            <label>Theme<input class="in" id="imp-theme" value="my pictures"></label>
+            <label>Child's age<input class="in" id="imp-age" type="number" value="6" min="1" max="12"></label>
+          </div>
+          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <label class="btn primary">Choose pictures<input type="file" id="imp-files" accept="image/*" multiple style="display:none" onchange="importPictures(this)"></label>
+            <span class="muted" id="imp-note" style="font-size:12px;color:var(--text-3)"></span>
+          </div>
+        </div>
+      </div>
       <div id="st-builds" class="builds mt"></div>
       <div class="card mt"><h3>Print orders</h3><div class="sub">Paid orders sent to Lulu to print and ship (Amazon orders are printed by KDP itself)</div><div class="table-wrap"><table class="tbl" id="st-ful"></table></div></div>
     </section>

@@ -18,7 +18,6 @@ Channels:
   partners       commission-only affiliates/creators recruited through partner programs
 """
 import math
-import random
 
 from . import avenues, guardrails
 

@@ -17,7 +17,6 @@ so a book never ships an unusable AI page.
 """
 import io
 import json
-import math
 import os
 import ssl
 import time
