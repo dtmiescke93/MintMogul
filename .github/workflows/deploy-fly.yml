@@ -73,6 +73,10 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           REPLICATE_API_TOKEN: ${{ secrets.REPLICATE_API_TOKEN }}
+          N8N_WEBHOOK_URL: ${{ secrets.N8N_WEBHOOK_URL }}
+          N8N_SHARED_SECRET: ${{ secrets.N8N_SHARED_SECRET }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PUBLIC_URL: ${{ secrets.MIDAS_PUBLIC_URL }}
         run: |
           args=("MINTMOGUL_PAY_TO_EVM=$PAY_TO" "MINTMOGUL_OWNER_TOKEN=$OWNER" "MINTMOGUL_PUBLIC_URL=https://$APP.fly.dev")
           [ -n "$CDP_ID" ] && args+=("CDP_API_KEY_ID=$CDP_ID")
@@ -80,7 +84,8 @@ jobs:
           [ -n "$MOLTBOOK" ] && args+=("MOLTBOOK_API_KEY=$MOLTBOOK")
           [ -n "$MIDAS_PW" ] && args+=("DASHBOARD_PASSWORD=$MIDAS_PW")
           for k in AI_GATEWAY_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TOGETHER_API_KEY HF_TOKEN POLLINATIONS_TOKEN \
-                   GEMINI_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY REPLICATE_API_TOKEN; do
+                   GEMINI_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY REPLICATE_API_TOKEN \
+                   N8N_WEBHOOK_URL N8N_SHARED_SECRET NTFY_TOPIC PUBLIC_URL; do
             [ -n "${!k}" ] && args+=("$k=${!k}")
           done
           if [ "$MAINNET" = "true" ]; then

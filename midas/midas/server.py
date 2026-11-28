@@ -323,19 +323,46 @@ class Handler(BaseHTTPRequestHandler):
             row = db.one("SELECT dir FROM builds WHERE build_id=?", (parts[1],))
         else:
             row = db.one("SELECT dir FROM builds WHERE token=?", (parts[1],))
-            if parts[2] not in ("interior.pdf", "cover_lulu.pdf", "cover_kdp.pdf", "cover_front.png"):
+            from .n8n import PUBLIC_RE        # print files for the printer + marketing images/videos for social posts
+            if parts[2] not in ("interior.pdf", "cover_lulu.pdf", "cover_kdp.pdf", "cover_front.png") and \
+                    not _re.match(PUBLIC_RE, parts[2]):
                 row = None
         if not row:
             return self._send(404, {"error": "not found"})
         f = Path(row["dir"]) / parts[2]
+        if not f.is_file() and f.suffix == ".jpg" and f.with_suffix(".png").is_file():
+            try:                                   # JPEG copy on demand (Instagram and some printers want JPEG)
+                from PIL import Image
+                Image.open(f.with_suffix(".png")).convert("RGB").save(f, "JPEG", quality=92)
+            except Exception:
+                pass
         if not f.is_file() or f.resolve().parent != Path(row["dir"]).resolve():
             return self._send(404, {"error": "not found"})
-        ctype = {".pdf": "application/pdf", ".png": "image/png", ".mp4": "video/mp4", ".json": "application/json",
+        ctype = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".json": "application/json",
                  ".wav": "audio/wav"}.get(f.suffix, "application/octet-stream")
         return self._send(200, f.read_bytes(), ctype)
 
+    def _hook(self, action):
+        """n8n -> MIDAS. Only HMAC-signed requests are accepted (shared secret N8N_SHARED_SECRET)."""
+        from . import n8n
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 2_000_000:
+            return self._send(413, {"error": "too large"})
+        raw = self.rfile.read(n) if n else b""
+        if not _rate_ok("hook:" + self.client_address[0], 120) or not n8n.verify(raw, self.headers.get("X-Midas-Signature")):
+            return self._send(401, {"error": "bad signature"})
+        try:
+            data = json.loads(raw or b"{}")
+        except ValueError:
+            return self._send(400, {"error": "json expected"})
+        e = get_engine()
+        with e.lock:
+            return self._send(200, n8n.handle(get_db(), action, data if isinstance(data, dict) else {}, e))
+
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path.startswith("/hook/"):
+            return self._hook(u.path.split("/", 2)[2][:40])
         if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
             if not _rate_ok(self.client_address[0]):
                 return self._send(429, {"error": "slow down"})

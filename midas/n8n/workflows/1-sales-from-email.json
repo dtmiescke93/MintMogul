@@ -1,0 +1,174 @@
+{
+  "name": "MIDAS - Sales from email",
+  "nodes": [
+    {
+      "id": "ed2b48cf-0be3-5849-9b68-2996acc0a23b",
+      "name": "New sale email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 10,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "from:(etsy.com OR payhip.com OR teacherspayteachers.com) subject:(\"you made a sale\" OR \"new order\" OR \"sold\")"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "222b5eb5-3367-51b9-84d9-76c25c1595f7",
+      "name": "Sale body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Turn a \"you made a sale\" email into a MIDAS sale. sale_id = Gmail message id, so nothing is counted twice.\nreturn $input.all().map(i => {\n  const m = i.json, text = `${m.subject || ''} ${m.snippet || m.text || ''}`;\n  const amt = (text.match(/\\$\\s?([0-9]+(?:\\.[0-9]{2})?)/) || [])[1];\n  const from = String(m.from?.value?.[0]?.address || m.from || '').toLowerCase();\n  const channel = from.includes('etsy') ? 'etsy' : from.includes('payhip') ? 'payhip' : from.includes('teacherspayteachers') ? 'tpt' : 'email';\n  const title = ((text.match(/(?:sold|order(?:ed)?|purchased)[:\\s]+[\"\u201c]?([^\"\u201d\\n$]{4,90})/i) || [])[1] || m.subject || '').trim();\n  const body = JSON.stringify({ sale_id: String(m.id), title, amount: amt ? Number(amt) : 0, qty: 1, channel });\n  return { json: { body, amount: amt ? Number(amt) : 0 } };\n}).filter(i => i.json.amount > 0);"
+      }
+    },
+    {
+      "id": "2abb151e-29e8-52ea-976a-76abd3c9cabf",
+      "name": "Sale sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.body }}",
+        "dataPropertyName": "sig",
+        "secret": "={{ $('Settings').item.json.secret }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "0fb40a9c-efe4-5c0c-9f9e-f6930f74e4dc",
+      "name": "Sale to MIDAS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.midas_url }}/hook/sale",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Midas-Signature",
+              "value": "=sha256={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "New sale email": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Sale body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sale body": {
+      "main": [
+        [
+          {
+            "node": "Sale sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sale sign": {
+      "main": [
+        [
+          {
+            "node": "Sale to MIDAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

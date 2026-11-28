@@ -68,6 +68,8 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
     try:
         from . import notify
         notify.send(f"Sale! ${amount:.2f} on {channel}", f"{(title or 'product #' + str(pid))[:80]}", 4, ("moneybag", "tada"))
+        from . import n8n
+        n8n.emit("sale", {"title": title, "amount": amount, "qty": qty, "channel": channel, "product_id": pid})
     except Exception:
         pass
     db.log("win", "sales", f"REAL sale ${amount:.2f} on {channel}: {(title or 'product #' + str(pid))[:60]}"

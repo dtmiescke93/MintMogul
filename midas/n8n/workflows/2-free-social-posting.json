@@ -1,0 +1,330 @@
+{
+  "name": "MIDAS - Free social posting (Facebook + Instagram)",
+  "nodes": [
+    {
+      "id": "8a975aa2-cf24-5bcc-a4a1-bd15e88a1e2c",
+      "name": "Twice a day",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10,18 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            },
+            {
+              "id": "3",
+              "name": "page_id",
+              "value": "YOUR FACEBOOK PAGE ID",
+              "type": "string"
+            },
+            {
+              "id": "4",
+              "name": "ig_id",
+              "value": "YOUR INSTAGRAM BUSINESS ID",
+              "type": "string"
+            },
+            {
+              "id": "5",
+              "name": "token",
+              "value": "LONG-LIVED PAGE TOKEN",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "7b416a6d-d2cc-5039-80c3-27a0f7eef8b4",
+      "name": "Ask body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { body: JSON.stringify({ n: 1 }) } }];"
+      }
+    },
+    {
+      "id": "2826cb2b-5bec-545e-af7e-229580e1b84c",
+      "name": "Ask sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.body }}",
+        "dataPropertyName": "sig",
+        "secret": "={{ $('Settings').item.json.secret }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "0c4e4ea5-351a-5a02-a937-3fe7bd1a8c45",
+      "name": "Ask to MIDAS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.midas_url }}/hook/content",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Midas-Signature",
+              "value": "=sha256={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "01af895a-35ec-5899-89de-870877a4d079",
+      "name": "One post each",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "fieldToSplitOut": "posts",
+        "options": {}
+      }
+    },
+    {
+      "id": "d8e94036-b125-530e-93ce-57c876cdecda",
+      "name": "Facebook Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v23.0/{{ $('Settings').item.json.page_id }}/photos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.image_url }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $json.caption }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $('Settings').item.json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "05d42339-4b94-5960-803e-ede03148b5ba",
+      "name": "Instagram media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v23.0/{{ $('Settings').item.json.ig_id }}/media",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{ $('One post each').item.json.image_url }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $('One post each').item.json.caption.replace(/https?:\\S+/g, '(link in bio)') }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $('Settings').item.json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f867e35f-6961-5566-8772-bcb25ad4cac9",
+      "name": "Instagram publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v23.0/{{ $('Settings').item.json.ig_id }}/media_publish",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $('Settings').item.json.token }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Twice a day": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Ask body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask body": {
+      "main": [
+        [
+          {
+            "node": "Ask sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask sign": {
+      "main": [
+        [
+          {
+            "node": "Ask to MIDAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask to MIDAS": {
+      "main": [
+        [
+          {
+            "node": "One post each",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One post each": {
+      "main": [
+        [
+          {
+            "node": "Facebook Page",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Instagram media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instagram media": {
+      "main": [
+        [
+          {
+            "node": "Instagram publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

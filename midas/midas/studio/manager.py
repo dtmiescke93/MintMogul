@@ -107,6 +107,8 @@ def build(db, kind, theme="first words", title=None, pages=30, product_id=None, 
               pages=res["pages"], dir=res["dir"], status="ready", listing=json.dumps(res["listing"]), videos="[]")
     if config.get(db, "mode") == "live":
         from .. import notify
+        from .. import n8n
+        n8n.emit("book_ready", {"title": res["title"], "pages": res["pages"], "build_id": res["build_id"]})
         notify.send("Book ready: " + res["title"][:60], f"{res['pages']} pages, covers and listings are done. Open MIDAS -> Studio.",
                     3, ("books",))
     db.log("win", "studio", f"built '{res['title']}' ({res['pages']} pages, {kind}) - interior + KDP/Lulu covers + listings"

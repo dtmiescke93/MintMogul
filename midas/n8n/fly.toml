@@ -1,0 +1,31 @@
+# Optional: your own free n8n (Community Edition) on Fly, next to MintMogul + MIDAS.
+# Fly bills the machine: about $3/month for 512 MB (n8n itself is free). Deploy with Actions -> deploy-n8n.
+app = "mintmogul-n8n"
+primary_region = "ord"
+
+[build]
+  image = "docker.n8n.io/n8nio/n8n:latest"
+
+[env]
+  N8N_PORT = "5678"
+  N8N_PROTOCOL = "https"
+  GENERIC_TIMEZONE = "America/Chicago"
+  N8N_DIAGNOSTICS_ENABLED = "false"
+  N8N_PERSONALIZATION_ENABLED = "false"
+  N8N_RUNNERS_ENABLED = "true"
+
+[mounts]
+  source = "n8n_data"
+  destination = "/home/node/.n8n"
+
+[http_service]
+  internal_port = 5678
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

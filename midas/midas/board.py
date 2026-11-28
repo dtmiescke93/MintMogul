@@ -178,6 +178,8 @@ class Board:
                 if _cfg.get(self.db, "mode") != "live":
                     raise RuntimeError("simulation: no phone pings")
                 notify.send("MIDAS needs you (~%d min)" % HUMAN_MINUTES.get(kind, 5), title[:200], 3, ("clipboard",))
+                from . import n8n
+                n8n.emit("task", {"kind": kind, "title": title, "minutes": HUMAN_MINUTES.get(kind, 5)})
             except Exception:
                 pass
 

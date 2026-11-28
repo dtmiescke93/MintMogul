@@ -887,3 +887,48 @@ def test_ad_team_runs_one_pooled_campaign_by_the_playbook(tmp_path, monkeypatch)
     assert ("status", loser["ad_id"], "PAUSED") in fm.calls                  # 2x break-even, no sale -> paused
     assert [c[0] for c in fm.calls].count("launch") == 1                     # replacements join the same campaign
     assert not any(c[0] == "budget" for c in fm.calls)                       # no cheap sales -> no scaling
+
+
+def test_n8n_bridge_is_signed_and_feeds_the_loop(monkeypatch):
+    """Only correctly signed n8n calls are accepted; email sales book once; organic results teach the ad team."""
+    import hashlib
+    import hmac as _h
+    from midas import adteam, n8n, sales_sync
+    db, eng = fresh()
+    monkeypatch.setattr(n8n.config, "secret", lambda k, d=None: {"N8N_SHARED_SECRET": "s3cret", "PUBLIC_URL": "https://m.example"}.get(k, d))
+    body = b'{"sale_id":"gmail-1","title":"Ocean Coloring Book","amount":4.5,"channel":"etsy"}'
+    good = "sha256=" + _h.new(b"s3cret", body, hashlib.sha256).hexdigest()
+    assert n8n.verify(body, good) and not n8n.verify(body, "sha256=00") and not n8n.verify(body + b" ", good)
+    pid = eng.launch(_opp(db, "Ocean Coloring Book"))
+    import json as _j
+    r = n8n.handle(db, "sale", _j.loads(body))
+    assert r["ok"] and r["product_id"] == pid
+    assert n8n.handle(db, "sale", _j.loads(body))["duplicate"]
+    assert not n8n.handle(db, "sale", {"title": "x", "amount": 3})["ok"]          # no id -> refused (no double counts)
+    n8n.handle(db, "post_result", {"angle": "gift", "views": 1000, "clicks": 30, "product_id": pid})
+    assert adteam._state(db)["angles"]["gift"]["clicks"] > 0
+    assert n8n.handle(db, "nope", {})["ok"] is False
+
+
+def test_ad_analyst_credits_amazon_sales_and_judges_by_probability():
+    """No pixel on Amazon: real sales above the pre-ad baseline are credited to that book's ads, so a selling ad is
+    never paused as 'no sale'. A clearly worse ad (by Beta posterior) is paused; fatigue is detected."""
+    import time as _t
+    from midas import adteam
+    db, eng = fresh()
+    pid = eng.launch(_opp(db, "Farm Friends Coloring Book", avenue="kdp_books", price=7.99))
+    now = _t.time()
+    mk = lambda ang, impr, clicks, spend: {"product_id": pid, "angle": ang, "headline": ang, "status": "active", "breakeven": 2.5,
+                                          "created": now - 5 * 86400, "impressions": impr, "clicks": clicks, "spend": spend}
+    st = {"ads": [mk("gift", 4000, 120, 6.0), mk("travel", 4000, 110, 6.0), mk("bedtime", 4000, 8, 6.0)], "angles": {},
+          "campaign": None, "budget": 3, "last_change": 0}
+    for _ in range(4):                                          # 4 real KDP sales after the ads started, none before
+        db.book(pid, "revenue", 2.6, False, note="kdp sale")
+    dec = adteam.Analyst().review(db, st, now)
+    paused = {d[1]["angle"] for d in dec if d[0] == "pause"}
+    assert "bedtime" in paused                                  # 0.2% CTR vs ~3%: ~0% chance of being best
+    assert not paused & {"gift", "travel"}                      # credited with the Amazon sales -> kept
+    assert sum(a["sales_est"] for a in st["ads"]) >= 3.9
+    tired = {"frequency": 4.2, "hist": [[i, i * 1000, i * 40] for i in range(4)] + [[4 + i, 4000 + i * 1000, 160 + i * 10] for i in range(1, 5)]}
+    assert adteam.Analyst.fatigued(tired)
+    assert not adteam.Analyst.fatigued({"frequency": 1.5, "hist": tired["hist"]})

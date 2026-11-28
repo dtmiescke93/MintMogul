@@ -102,13 +102,16 @@ class Strategist:
         """Season first, then Thompson-style: angles that produced sales (or clicks) get picked more."""
         import random
         base = SEASON_ANGLES.get(month, ["screen_free", "gift", "character"])
+        day = datetime.now(timezone.utc).day
+        late_gift = month == 12 and day > 17                  # paperbacks won't arrive before Christmas anymore
         learned = st.get("angles", {})
 
         def draw(a):
             r = learned.get(a, {})
             return random.betavariate(1 + r.get("sales", 0) * 5 + r.get("clicks", 0) * .05,
                                       1 + r.get("impr", 0) / 2000) + (.15 if a in base else 0)
-        return sorted(ANGLES, key=draw, reverse=True)[:k]
+        pool = [a for a in ANGLES if not (late_gift and a == "gift")]
+        return sorted(pool, key=draw, reverse=True)[:k]
 
 
 class CreativeDirector:
@@ -157,6 +160,8 @@ class MediaBuyer:
         """What the campaign may spend per day: wallet-limited, learning-protected, +20 % steps."""
         s = config.all_settings(db)
         cap = engine.effective_cap(s) if engine else min(s["total_daily_ad_cap"], 3.0)
+        if engine and s["funding_mode"] == "bootstrap":     # runway: money must last 3+ days or Meta never learns
+            cap = min(cap, engine.wallet(s)["available"] / 3)
         cur = st.get("budget") or 0
         if cur <= 0:
             return round(min(cap, max(1.0, float(s.get("starter_daily_max") or 3))), 2)
@@ -181,6 +186,40 @@ class MediaBuyer:
 
 
 class Analyst:
+    """Reads results, attributes sales, and decides. Amazon/Etsy can't report purchases back to Meta (no pixel), so
+    the Analyst also counts REAL sales of each advertised book above its pre-ad baseline and credits them to that
+    book's ads by link clicks. Losers are judged by probability (Beta-Bernoulli on CTR), not one noisy number."""
+
+    @staticmethod
+    def attributed_sales(db, st, now):
+        out = {}
+        by_book = {}
+        for a in st["ads"]:
+            by_book.setdefault(a["product_id"], []).append(a)
+        for pid, ads in by_book.items():
+            start = min(a.get("created", now) for a in ads)
+            before = db.one("""SELECT COUNT(*) n FROM ledger WHERE product_id=? AND kind='revenue' AND simulated=0
+                               AND ts BETWEEN ? AND ?""", (pid, start - 14 * 86400, start))["n"]
+            during = db.one("""SELECT COUNT(*) n FROM ledger WHERE product_id=? AND kind='revenue' AND simulated=0
+                               AND ts >= ?""", (pid, start))["n"]
+            days = max(1.0, (now - start) / 86400)
+            lift = max(0.0, during - before / 14 * days)             # sales above what free marketing already did
+            clicks = sum(a.get("clicks", 0) for a in ads) or len(ads)
+            for a in ads:
+                out[id(a)] = lift * ((a.get("clicks", 0) or 1) / clicks)
+        return out
+
+    @staticmethod
+    def p_best(ads, draws=3000):
+        """Probability each ad has the best click-through rate (Thompson draws on Beta posteriors)."""
+        import random
+        rng = random.Random(7)
+        wins = [0] * len(ads)
+        for _ in range(draws):
+            v = [rng.betavariate(1 + a.get("clicks", 0), 1 + max(0, a.get("impressions", 0) - a.get("clicks", 0))) for a in ads]
+            wins[v.index(max(v))] += 1
+        return [w / draws for w in wins]
+
     def review(self, db, st, now):
         """Read per-ad results (Meta when connected), book real spend, decide pause/scale. Returns decisions."""
         meta = connectors.get("meta_ads")
@@ -197,30 +236,53 @@ class Analyst:
             new_spend = max(0.0, float(r.get("spend", 0)) - a.get("spend", 0))
             if new_spend and live:
                 db.book(a["product_id"], "ad_spend", -round(new_spend, 2), False, note=f"Meta ad '{a['headline'][:30]}'")
-            for k in ("spend", "impressions", "clicks", "purchases"):
+            for k in ("spend", "impressions", "clicks", "purchases", "frequency"):
                 if k in r:
                     a[k] = float(r[k])
+            if r:                                              # daily history -> fatigue detection
+                a.setdefault("hist", []).append([now, a.get("impressions", 0), a.get("clicks", 0)])
+                a["hist"] = a["hist"][-30:]
             ang = st["angles"].setdefault(a["angle"], {"impr": 0, "clicks": 0, "sales": 0, "spend": 0})
-            for k, src in (("impr", "impressions"), ("clicks", "clicks"), ("sales", "purchases"), ("spend", "spend")):
+            for k, src in (("impr", "impressions"), ("clicks", "clicks"), ("spend", "spend")):
                 ang[k] = ang.get(k, 0) + max(0.0, float(r.get(src, 0)) - a.get("_seen_" + src, 0))
                 a["_seen_" + src] = float(r.get(src, 0) or a.get("_seen_" + src, 0))
+        attr = self.attributed_sales(db, st, now)
+        for a in st["ads"]:
+            est = max(a.get("purchases", 0), attr.get(id(a), 0))
+            gain = max(0.0, est - a.get("sales_est", 0))
+            a["sales_est"] = est
+            st["angles"][a["angle"]]["sales"] = st["angles"][a["angle"]].get("sales", 0) + gain
         active = [a for a in st["ads"] if a.get("status", "active") == "active"]
-        for a in active:
-            if now - a.get("created", now) < LEARN_H * 3600:
-                continue                                       # learning phase: hands off
+        mature = [a for a in active if now - a.get("created", now) >= LEARN_H * 3600]
+        pb = dict(zip(map(id, mature), self.p_best(mature))) if len(mature) >= 3 else {}
+        for a in mature:                                       # ads still learning are left alone
             be = a.get("breakeven", 2.5)
             ctr = a.get("clicks", 0) / a["impressions"] if a.get("impressions") else None
-            if a.get("purchases", 0) == 0 and a.get("spend", 0) >= 2 * be:
+            if a.get("sales_est", 0) < .5 and a.get("spend", 0) >= 2 * be:
                 decisions.append(("pause", a, f"spent ${a['spend']:.2f} (2x break-even ${be}) with no sale"))
-            elif ctr is not None and a.get("impressions", 0) >= 1500 and ctr < .006:
-                decisions.append(("pause", a, f"CTR {ctr:.2%} after {int(a['impressions'])} impressions"))
+            elif ctr is not None and a.get("impressions", 0) >= 1500 and (ctr < .004 or pb.get(id(a), 1) < .03):
+                decisions.append(("pause", a, f"CTR {ctr:.2%}: {pb.get(id(a), 0):.0%} chance of being the best ad"))
+            elif self.fatigued(a):
+                decisions.append(("pause", a, f"creative fatigue (seen {a.get('frequency', 0):.1f}x per person, CTR down)"))
         # losers are always paused (they burn money); the CreativeDirector refills the slots in the same pass
         spent = sum(a.get("spend", 0) for a in st["ads"])
-        sales = sum(a.get("purchases", 0) for a in st["ads"])
-        if sales and spent / sales < .7 * min(a.get("breakeven", 2.5) for a in st["ads"]) and \
+        sales = sum(a.get("sales_est", 0) for a in st["ads"])
+        if sales >= 1 and spent / sales < .7 * min(a.get("breakeven", 2.5) for a in st["ads"]) and \
                 now - st.get("last_change", 0) >= STEP_H * 3600:
             decisions.append(("scale", None, f"cost per sale ${spent / sales:.2f} is under 70 % of profit per sale"))
         return decisions
+
+    @staticmethod
+    def fatigued(a):
+        h = a.get("hist") or []
+        if a.get("frequency", 0) < 3.5 or len(h) < 6:
+            return False
+
+        def ctr(rows):
+            di = rows[-1][1] - rows[0][1]
+            return (rows[-1][2] - rows[0][2]) / di if di > 0 else None
+        early, late = ctr(h[:4]), ctr(h[-4:])
+        return bool(early and late is not None and late < .65 * early)
 
 
 # ----------------------------------------------------------------------------------------------- the director
@@ -291,6 +353,10 @@ def run(db, engine=None, force=False):
     # 4. MediaBuyer: budget (wallet + Board limits) and placement
     mb = MediaBuyer()
     budget = mb.daily_budget(db, st, engine)
+    if new_ads:                                          # every compliant ad also feeds free posting (n8n / organic)
+        lib = {(a["product_id"], a["angle"]): a for a in st.get("library", [])}
+        lib.update({(a["product_id"], a["angle"]): a for a in new_ads})
+        st["library"] = list(lib.values())[-60:]
     if budget <= 0:
         log("MediaBuyer: the ad wallet is empty. Free marketing keeps going; ads resume after the next real sale "
             "(or set Starter ad money).")
@@ -311,9 +377,28 @@ def run(db, engine=None, force=False):
                                         f"{len([a for a in st['ads'] if a['status'] == 'active'])} ads) - see Marketing -> Ad team")
             except Exception:
                 pass
+    if now - st.get("last_digest", 0) >= 7 * 86400 and st["ads"] and not (engine and engine.lab):
+        st["last_digest"] = now
+        spent = sum(a.get("spend", 0) for a in st["ads"])
+        sales = sum(a.get("sales_est", 0) for a in st["ads"])
+        top = max(st["ads"], key=lambda a: (a.get("sales_est", 0), a.get("clicks", 0)))
+        msg = (f"Spend ${spent:.2f}, about {sales:.0f} sales from ads"
+               + (f" (${spent / sales:.2f} each)" if sales >= 1 else "") + f". Best ad: '{top['headline']}' ({top['angle']}).")
+        log("Weekly digest: " + msg)
+        try:
+            from . import notify
+            if config.get(db, "mode") == "live":
+                notify.send("MIDAS ads: your week", msg, 3, ("bar_chart",))
+        except Exception:
+            pass
     st["briefs"].append(brief)
     _save(db, st)
     db.log("info", "adteam", " | ".join(brief["steps"])[:900])
+    try:
+        from . import n8n
+        n8n.emit("ad_brief", {"steps": brief["steps"], "budget": st.get("budget")})
+    except Exception:
+        pass
     return brief
 
 
@@ -346,7 +431,7 @@ def status(db):
     st = _state(db)
     active = [a for a in st["ads"] if a.get("status", "active") == "active"]
     spend = sum(a.get("spend", 0) for a in st["ads"])
-    sales = sum(a.get("purchases", 0) for a in st["ads"])
+    sales = sum(a.get("sales_est", a.get("purchases", 0)) for a in st["ads"])
     return {"budget": st.get("budget", 0), "placed_on": "meta" if st.get("campaign") else ("kit" if st.get("kit") else None),
             "active_ads": active, "paused": len(st["ads"]) - len(active), "spend": round(spend, 2), "sales": int(sales),
             "cost_per_sale": round(spend / sales, 2) if sales else None, "angles": st.get("angles", {}),

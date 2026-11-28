@@ -1,0 +1,28 @@
+name: deploy-n8n
+# Optional: your own n8n for MIDAS (free software; Fly charges ~$3/month for the machine).
+on: workflow_dispatch
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Create app and volume (skipped if they exist)
+        working-directory: midas/n8n
+        run: |
+          flyctl apps create mintmogul-n8n || true
+          flyctl volumes list -a mintmogul-n8n | grep -q n8n_data || flyctl volumes create n8n_data -a mintmogul-n8n -r ord -s 1 -y
+      - name: Secrets
+        working-directory: midas/n8n
+        env:
+          KEY: ${{ secrets.N8N_ENCRYPTION_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::add the repository secret N8N_ENCRYPTION_KEY (any long random text) first"; exit 1; }
+          flyctl secrets set --stage -a mintmogul-n8n N8N_ENCRYPTION_KEY="$KEY" \
+            N8N_HOST=mintmogul-n8n.fly.dev WEBHOOK_URL=https://mintmogul-n8n.fly.dev/
+      - name: Deploy
+        working-directory: midas/n8n
+        run: flyctl deploy --remote-only --ha=false -a mintmogul-n8n

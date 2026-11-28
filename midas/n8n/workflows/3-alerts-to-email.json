@@ -1,0 +1,80 @@
+{
+  "name": "MIDAS - Alerts to email",
+  "nodes": [
+    {
+      "id": "5bf3cf40-9464-5cd2-aa10-d74f60a2c3ce",
+      "name": "From MIDAS",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "midas-CHANGE-THIS-TO-SOMETHING-RANDOM",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "eebc372a-9072-466e-8fa8-5ebdddb75f68"
+    },
+    {
+      "id": "ef48f133-cd03-5d81-83a8-4137070ca13e",
+      "name": "Write it nicely",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const e = $json.body || $json; const d = e.data || {};\nconst s = { sale: [`Sale! $${d.amount} on ${d.channel}`, `${d.title || ''}`],\n            book_ready: [`Book ready: ${d.title}`, `${d.pages} pages. Open MIDAS -> Studio to upload it.`],\n            task: [`MIDAS needs you (~${d.minutes} min)`, d.title],\n            ad_brief: [`Ad team brief ($${d.budget}/day)`, (d.steps || []).join('\\n')] }[e.event] || [`MIDAS: ${e.event}`, JSON.stringify(d)];\nreturn [{ json: { event: e.event, subject: s[0], text: s[1], ...d } }];"
+      }
+    },
+    {
+      "id": "03956a76-c07a-5c0a-831a-3b00d8f52a1f",
+      "name": "Email me",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "From MIDAS": {
+      "main": [
+        [
+          {
+            "node": "Write it nicely",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write it nicely": {
+      "main": [
+        [
+          {
+            "node": "Email me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

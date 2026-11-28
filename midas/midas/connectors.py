@@ -243,10 +243,11 @@ class MetaAds(Connector):
         """Lifetime results per ad -> {ad_id: {spend, impressions, clicks, purchases}}."""
         t = config.secret("META_ACCESS_TOKEN")
         url = (f"{self.G}/{campaign_id}/insights?level=ad&date_preset=maximum&fields=ad_id,spend,impressions,"
-               f"inline_link_clicks,actions&access_token={t}")
+               f"inline_link_clicks,frequency,actions&access_token={t}")
         out = {}
         for r in _req("GET", url).get("data", []):
             out[r["ad_id"]] = {"spend": float(r.get("spend", 0) or 0), "impressions": int(r.get("impressions", 0) or 0),
+                               "frequency": float(r.get("frequency", 0) or 0),
                                "clicks": int(r.get("inline_link_clicks", 0) or 0),
                                "purchases": sum(int(float(a["value"])) for a in r.get("actions", [])
                                                 if a.get("action_type") in ("purchase", "offsite_conversion.fb_pixel_purchase"))}

@@ -405,3 +405,14 @@ Five agents run paid ads the way strong small-budget media buyers do, once a day
   the book's break-even with no sale or have CTR < 0.6 %, and scales +20 % per 48 h only while cost per sale < 70 % of profit.
 Without a Meta key the team hands you a ready-to-paste kit (Marketing → Ad team) and a to-do task. Settings:
 `ads_structure` (team | per_product), `ads_objective` (traffic | sales with `META_PIXEL_ID`), `META_API_VERSION`.
+
+## v16 - Smarter ad team + n8n (see `n8n/README.md`)
+- **Sales attribution without a pixel**: Amazon/Etsy can't tell Meta about a sale, so the Analyst credits REAL sales of
+  each advertised book above its pre-ad baseline to that book's ads (by link clicks). Selling ads are never paused as "no sale".
+- **Decisions by probability**: an ad is paused when it has under a 3 % chance (Beta posterior) of being the best clicker,
+  after 1,500 impressions; **creative fatigue** (seen 3.5+ times per person and CTR down 35 %) retires tired ads.
+- **Runway pacing**: the daily budget never drains the wallet in under 3 days (Meta needs that long to learn).
+- **Season-aware**: the gift angle stops after Dec 17 (paperbacks won't arrive by Christmas); weekly phone digest.
+- **n8n bridge** (`midas/n8n.py`): signed events out (sale, book ready, task, ad brief) and signed actions in
+  (`/hook/sale`, `/hook/post_result`, `/hook/content`). Three importable workflows: sales from email (Etsy/Payhip/TPT),
+  free Facebook + Instagram posting of the best ads, alerts to email. Optional `deploy-n8n` puts n8n on Fly.
