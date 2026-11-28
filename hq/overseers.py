@@ -14,10 +14,14 @@ Reports go to the status page, the morning page and the assistant ("sectors" too
   research    scans, lessons, tool candidates               nothing
   mintmogul   AI-to-AI sales, approvals                     nothing
   money       revenue, profit kept (80%), growth fund       nothing
+  freelance   jobs found, proposals, bids, deliveries, pay  nothing (bids/deliveries wait for your yes unless
+                                                            you turn on Freelancer.com auto-bid)
 Nothing here spends money, publishes, or changes your ad share.
 """
 import json
+import os
 import time
+from pathlib import Path
 
 
 def _jd(v, d=None):
@@ -43,6 +47,8 @@ def collect(mdb, status=None):
                      "new_ideas_7d": int(_one(mdb, "SELECT COUNT(*) n FROM opportunities WHERE created>?", week).get("n") or 0)
                      if _has(mdb, "opportunities", "created") else None,
                      "by_line": [dict(r) for r in lines],
+                     "hunter_finds_7d": {r["avenue"]: r["n"] for r in mdb.q(
+                         "SELECT avenue, COUNT(*) n FROM opportunities WHERE source LIKE 'hunt:%' AND created>? GROUP BY avenue", (week,))},
                      "scout_ideas_7d": {r["avenue"]: r["n"] for r in mdb.q(
                          "SELECT avenue, COUNT(*) n FROM opportunities WHERE source LIKE 'scout:%' AND created>? GROUP BY avenue", (week,))},
                      "lines_selling": len([r for r in lines if r["revenue"] > 0])}
@@ -91,6 +97,12 @@ def collect(mdb, status=None):
     mm = ((status.get("businesses") or {}).get("mintmogul") or {}).get("pnl") or {}
     s["mintmogul"] = {"revenue": mm.get("revenue", 0), "net_profit": mm.get("net_profit", 0),
                       "up": not ((((status.get("businesses") or {}).get("mintmogul") or {}).get("health") or {}).get("error"))}
+    try:
+        from hq import freelance
+        mmdb = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "mintmogul.db"
+        s["freelance"] = freelance.summary(mmdb) if mmdb.exists() else {"pipeline": {}, "earned": 0}
+    except Exception:
+        s["freelance"] = {"pipeline": {}, "earned": 0}
     rev24 = float(_one(mdb, "SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue' AND simulated=0 AND ts>?", day).get("s") or 0)
     comp = status.get("company") or {}
     share = s["ads"]["ad_share_of_profit"]
@@ -116,6 +128,9 @@ def check(s):
     try:
         from hq.scout import LINE_SCOUTS
         quiet = [LINE_SCOUTS[a][0] for a in LINE_SCOUTS if not p.get("scout_ideas_7d", {}).get(a)]
+        cold = [LINE_SCOUTS[a][0].replace(" Scout", "") for a in LINE_SCOUTS if not p.get("hunter_finds_7d", {}).get(a)]
+        if p.get("hunter_finds_7d") and cold:
+            f["products"].append(f"{len(cold)} line(s) where both product hunters found nothing this week: " + ", ".join(cold[:4]))
         if p.get("scout_ideas_7d") and quiet:
             f["products"].append(f"{len(quiet)} line scout(s) found nothing this week: " + ", ".join(quiet[:4]))
     except Exception:
@@ -137,6 +152,15 @@ def check(s):
             f["channels"].append(f"{a['channel']} on {a['platform']} qualifies for {best['program']}: apply now.")
         elif best:
             f["channels"].append(f"{a['channel']} {a['platform']}: {best['pct']}% of {best['program']} ({a['growth_7d']:+} this week).")
+    fp = s.get("freelance", {}).get("pipeline", {})
+    if fp.get("needs_yes", 0) >= 5:
+        f["freelance"].append(f"{fp['needs_yes']} freelance proposals wait for your yes (MintMogul approvals).")
+    if fp.get("send_yourself"):
+        f["freelance"].append(f"{fp['send_yourself']} approved proposals are ready for you to paste on their site.")
+    if fp.get("deliver_now"):
+        f["freelance"].append(f"{fp['deliver_now']} approved deliveries are ready to send to clients.")
+    if not os.environ.get("FREELANCER_OAUTH_TOKEN"):
+        f["freelance"].append("Add FREELANCER_OAUTH_TOKEN so approved Freelancer.com bids go out by themselves.")
     if s["research"]["pending_lessons"]:
         f["research"].append(f"{s['research']['pending_lessons']} lessons wait for a free AI brain: add a GEMINI_API_KEY.")
     if not s["mintmogul"]["up"]:

@@ -1,6 +1,6 @@
 name: Goldloop scout (daily)
 
-# Every day: scan the internet (demand, parents and teachers, new tools), hunt the best new videos,
+# Every day: 18 line scouts scan the internet, then 36 product hunters (2 per line) go after products, hunt the best new videos,
 # learn from them, and save everything to knowledge/ (the Obsidian vault). The live app pulls new lessons
 # by itself within 30 minutes; demand words become MIDAS book ideas through its guardrails.
 # Run it now from the phone: GitHub app > Actions > Goldloop scout > Run workflow.
@@ -61,6 +61,7 @@ jobs:
           MINTMOGUL_DATA: ${{ runner.temp }}/data
         run: |
           python -m hq.scout all || echo "scout had a problem; learning what is queued anyway"
+          python -m hq.hunters || echo "a product hunter had a problem; the rest still ran"
           python -m hq.learn --queue knowledge/queue.txt
       - name: Save to the vault
         run: |

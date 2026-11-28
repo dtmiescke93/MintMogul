@@ -68,6 +68,17 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
         status["sectors"] = {k: {"flags": v["flags"], "did": v["did"], "next": v["next"]} for k, v in rep.get("sectors", {}).items()}
     except Exception as e:
         mdb.log("warn", "hq", f"overseers: {e}")
+    try:                                              # MintMogul freelance desk: every 2 hours, in the background
+        import subprocess
+        last = float(mdb.get_setting("hq_freelance_last") or 0)
+        if mm_db.exists() and os.environ.get("FREELANCE", "on").lower() not in ("0", "off", "false") and time.time() - last > 7200:
+            subprocess.Popen([sys.executable, "-m", "hq.freelance"], cwd=str(ROOT),  # noqa: S603 fixed module
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            mdb.set_setting("hq_freelance_last", time.time())
+        from hq import freelance
+        status["freelance"] = freelance.summary(mm_db) if mm_db.exists() else {}
+    except Exception as e:
+        mdb.log("warn", "hq", f"freelance: {e}")
     try:                                              # AI channels: render today's videos in the background
         import subprocess
         lock = Path(os.environ.get("MIDAS_DATA") or data / "midas") / "channels" / ".running"

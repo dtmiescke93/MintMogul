@@ -44,7 +44,7 @@ def test_eight_overseers_report_daily_and_reach_the_morning_page(tmp_path, monke
     monkeypatch.setattr(freebrain, "ask_json", lambda *a, **k: {"channels": ["Post 2 rain videos before Christmas"],
                                                                  "money": ["Keep 80%"], "nonsense": ["x"]})
     rep = overseers.run(db, {"company": {"real_revenue": 0}}, force=True)
-    assert set(rep["sectors"]) == {"products", "books", "affiliate", "channels", "ads", "research", "mintmogul", "money"}
+    assert set(rep["sectors"]) == {"products", "books", "affiliate", "channels", "ads", "research", "mintmogul", "money", "freelance"}
     assert rep["sectors"]["money"]["numbers"]["kept_share"] == 0.8
     assert rep["sectors"]["channels"]["next"] == ["Post 2 rain videos before Christmas"]
     assert any("YOUTUBE_API_KEY" in x for x in rep["sectors"]["channels"]["flags"])

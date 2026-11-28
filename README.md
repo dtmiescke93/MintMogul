@@ -159,3 +159,13 @@ prohibited in code. Spending limits are $0. Change only by editing `policy.toml`
 - **Seasons** (`hq/seasons.py`) and **markets** (`hq/markets.py`): the retail calendar with lead times and month
   notes, and the 28 places Goldloop can sell, earn commission or get paid, with what each needs.
 - Full map and key list: `docs/goldloop-map.html`.
+
+## Product hunters and the freelance desk
+
+- **Product hunters** (`hq/hunters.py`): two per product line (36), daily after the scouts. Winners hunters go after
+  what already sells, Gaps hunters after unmet demand. Each plans its own searches, gathers evidence, proposes,
+  runs a skeptical critic pass and a live demand check, never repeats a find, and gains weight when its finds sell.
+- **Freelance desk** (`hq/freelance.py`, MintMogul): Freelancer.com official API plus the free Remotive, Remote OK,
+  Himalayas, Jobicy, Arbeitnow and GitHub bounty feeds. It writes honest AI-assisted proposals, auto-bids only on
+  Freelancer.com when `FREELANCE_AUTOBID=1`, drafts and QA-checks deliverables, and books pay as MintMogul revenue.
+  Upwork works only through its official MCP server; Fiverr gigs are prepared for you.

@@ -383,6 +383,58 @@ def t_channel_stats(channel, platform, subscribers=0, views=0):
     return channels.progress(get_db())
 
 
+def t_hunt_line(line):
+    """Run one product line's two product hunters now (Winners + Gaps); finds go into the idea queue."""
+    _scout()
+    from hq import hunters
+    if line not in hunters.LINE_TERMS:
+        return {"error": "unknown line", "lines": list(hunters.LINE_TERMS)}
+    return [{"hunter": h["hunter"], "products": h["products"]} for h in hunters.hunt_line(line)]
+
+
+def _mm_db():
+    import os
+    from pathlib import Path
+    return Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "mintmogul.db"
+
+
+def t_freelance(status=""):
+    """MintMogul's freelance desk: jobs found, proposals waiting for your yes, bids, wins, deliveries, earnings."""
+    _scout()
+    import sqlite3
+    from hq import freelance
+    con = freelance._db(_mm_db())
+    q = "SELECT id, site, title, url, score, budget, status, proposal FROM freelance_jobs"
+    rows = [dict(r) for r in con.execute(q + (" WHERE status=?" if status else "") + " ORDER BY updated_at DESC LIMIT 15",
+                                          (status,) if status else ())]
+    con.close()
+    return {"summary": freelance.summary(_mm_db()), "jobs": rows}
+
+
+def t_freelance_decide(id, approve=True):
+    """Owner's yes/no on a freelance proposal or delivery (by job id)."""
+    _scout()
+    import datetime as dt
+    from hq import freelance
+    con = freelance._db(_mm_db())
+    r = con.execute("SELECT approval_id, delivery_approval, status FROM freelance_jobs WHERE id=?", (str(id),)).fetchone()
+    if not r:
+        return {"error": "unknown job"}
+    aid = r["delivery_approval"] if r["status"] == "delivery_needs_yes" else r["approval_id"]
+    con.execute("UPDATE approvals SET status=?, decided_at=?, decided_by='owner' WHERE id=? AND status='pending'",
+                ("approved" if approve else "rejected", dt.datetime.now(dt.timezone.utc).isoformat(), aid))
+    con.commit()
+    con.close()
+    return freelance.run(_mm_db(), queries=[]) if approve else {"ok": True, "rejected": id}
+
+
+def t_freelance_mark(id, status, paid=0):
+    """Mark a freelance job won / delivered / paid (books MintMogul revenue) / lost."""
+    _scout()
+    from hq import freelance
+    return freelance.mark(_mm_db(), str(id), str(status), float(paid or 0))
+
+
 def t_lessons(topic=""):
     """What Goldloop learned from videos (and the loop feeder's plan)."""
     sc = _scout()
@@ -407,6 +459,13 @@ TOOLS = {
     "channel_stats": (t_channel_stats, "record a channel's subscribers/followers and views for a platform; shows payout progress",
                       {"channel": "calm|comedy|explainer", "platform": "youtube|tiktok|instagram|facebook",
                        "subscribers": "int", "views": "int"}),
+    "hunt_line": (t_hunt_line, "run a product line's 2 product hunters now (Winners: what already sells; Gaps: unmet demand)",
+                  {"line": "a product line, e.g. dropshipping, digital_products, kdp_books"}),
+    "freelance": (t_freelance, "MintMogul's freelance desk: jobs, proposals waiting for your yes, bids, wins, earnings",
+                  {"status": "optional needs_yes|bid|send_yourself|won|delivery_needs_yes|deliver_now|paid"}),
+    "freelance_decide": (t_freelance_decide, "approve or reject a freelance proposal or delivery by job id", {"id": "str", "approve": "bool"}),
+    "freelance_mark": (t_freelance_mark, "mark a freelance job won, delivered, paid (with amount) or lost",
+                       {"id": "str", "status": "won|delivered|paid|lost", "paid": "optional float USD"}),
     "lessons": (t_lessons, "the lessons and tools Goldloop learned from videos", {"topic": "optional str"}),
     "record_sale": (t_record_sale, "book a REAL sale the owner reports (KDP royalties, Etsy, a craft fair...): title or product_id, amount in USD, qty, channel",
                     {"title": "str", "amount": "float", "qty": "int", "channel": "str", "product_id": "optional int"}),

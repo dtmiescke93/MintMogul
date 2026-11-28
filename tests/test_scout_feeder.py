@@ -129,3 +129,46 @@ def test_assistant_has_read_only_web_tools(monkeypatch):
     out = agent.TOOLS["web_read"][0]("https://example.com")
     assert out["text"] == "hello page" and "DATA" in out["note"]
     assert "lessons" in agent.TOOLS["lessons"][0]("agents")
+
+
+def test_two_advanced_product_hunters_per_line(tmp_path, monkeypatch):
+    from hq import browser, hunters
+    monkeypatch.setattr(learn, "KB", tmp_path / "kb")
+    searched = []
+    monkeypatch.setattr(browser, "search", lambda q, n=8: searched.append(q) or
+                        [{"title": "Top sellers", "url": "https://example.com/top", "snippet": "x"}])
+    monkeypatch.setattr(browser, "read", lambda url, chars=12000: "Best sellers list: budget planner, chore chart...")
+    monkeypatch.setattr(hunters.scout, "demand", lambda seeds, av="x": {"budget planner for moms": 2, "chore chart": 1})
+    monkeypatch.setattr(hunters.scout, "reddit", lambda subs: [{"title": "Is there a chore chart that works?", "url": "u", "sub": "s", "score": 5}])
+    monkeypatch.setattr(hunters.scout, "hackernews", lambda q: [])
+    monkeypatch.setattr(hunters.scout, "_focus", lambda: {"themes": []})
+
+    def fake_json(prompt, **k):
+        if "search queries" in prompt:
+            return {"queries": ["extra query one"]}
+        if "skeptical" in prompt:
+            return {"verdicts": [{"title": "Saturated Thing", "keep": False, "reason": "too many sellers"}]}
+        kind = "Winners" if "Winners Hunter" in prompt else "Gaps"
+        return {"products": [{"title": f"{kind} Budget Planner for Moms", "keyword": "budget planner", "why": "evidence",
+                              "evidence_url": "https://example.com/top", "demand": .9, "competition": .6, "margin": .8, "fit": .9},
+                             {"title": "Saturated Thing", "keyword": "x", "demand": 1, "competition": 1, "margin": 1, "fit": 1},
+                             {"title": "Disney Planner", "demand": 1, "competition": 1, "margin": 1, "fit": 1}]}
+
+    monkeypatch.setattr(hunters.freebrain, "ask_json", fake_json)
+    sent = []
+    monkeypatch.setattr(hunters.scout, "send_demand", lambda items, source="": sent.append((source, items)))
+    rep = hunters.run()
+    assert len(rep) == 36 and len({r["hunter"] for r in rep}) == 36              # 2 hunters x 18 lines, all different
+    assert {s_ for s_, _ in sent} == {f"hunt:{k}:{ln}"[:30] for ln in hunters.LINE_TERMS for k in "wg"}
+    for src, items in sent:
+        assert [i["title"].split()[0] for i in items] in (["Winners"], ["Gaps"])   # critic + brand filter worked
+        assert items[0]["avenue"].startswith(src.split(":")[2]) and items[0]["demand_hits"] == 2
+    assert "extra query one" in searched and any("best selling" in q for q in searched)
+    mem = json.loads((tmp_path / "kb" / "hunts" / "memory.json").read_text())
+    assert len(mem["seen"]) == 36                                                 # 2 per line, remembered per line
+    sent.clear()
+    hunters.run(["dropshipping"])
+    assert all(items == [] for _, items in sent) or not sent
+    mem["seen"] = {k: v for k, v in mem["seen"].items()}
+    mem2 = hunters.learn_from_sales(mem, {"themes": [{"theme": "budget planner"}]})
+    assert any(w > 1.0 for w in mem2["weights"].values())                         # past finds that sell -> more weight

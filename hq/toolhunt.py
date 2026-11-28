@@ -31,6 +31,7 @@ GOALS = {   # what the owner asked Goldloop to do -> GitHub queries
     "ecommerce": ["shopify mcp", "etsy api", "ecommerce automation agent", "print on demand api"],
     "affiliate": ["affiliate marketing automation", "amazon product advertising api", "affiliate link manager"],
     "marketplaces": ["gumroad api", "payhip", "digital products storefront open source"],
+    "freelance": ["freelancer api", "upwork mcp", "freelance automation", "job board api"],
     "agents": ["mcp server", "claude code skills", "ai agent framework", "browser automation agent"],
     "seo": ["seo automation open source", "programmatic seo"],
     "social": ["social media scheduler open source", "postiz", "auto post tiktok instagram"],

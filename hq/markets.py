@@ -37,6 +37,15 @@ M = [
     ("Pinterest", "affiliate", "api", ["PINTEREST_TOKEN", "PINTEREST_BOARD_ID"], "Pins for books, printables, affiliate."),
     ("Clipping campaigns (creators who pay for permitted clips)", "content_monetization", "signup", [], "Only clips the creator allows."),
     ("Newsletter (Brevo via n8n)", "memberships_newsletters", "n8n", ["N8N_WEBHOOK_URL"], "Welcome series and launches."),
+    # ---- freelance (MintMogul's freelance desk)
+    ("Freelancer.com (official API: find + bid)", "freelance_gigs", "api", ["FREELANCER_OAUTH_TOKEN"],
+     "Auto-bid only with FREELANCE_AUTOBID=1, capped per day; otherwise each bid waits for your yes."),
+    ("Upwork (official MCP server in your Claude app)", "freelance_gigs", "signup", [],
+     "Upwork bans unapproved bots; connect https://mcp.upwork.com/mcp in Claude, the desk drafts proposals."),
+    ("Fiverr gigs", "freelance_gigs", "assist", [], "Gigs + custom deliveries prepared; Fiverr bans automated mass messages."),
+    ("Remote job feeds (Remotive, Remote OK, Himalayas, Jobicy, Arbeitnow)", "freelance_gigs", "api", [],
+     "Free public APIs; contract/freelance roles; you apply with the drafted proposal."),
+    ("GitHub bounties", "freelance_gigs", "api", [], "Open issues with bounty labels; code work, paid by maintainers."),
     # ---- AI-to-AI (MintMogul)
     ("MintMogul storefront (x402 USDC payments)", "ai_services", "api", ["MINTMOGUL_PAY_TO_EVM", "MINTMOGUL_OWNER_TOKEN"], "Agents pay per call."),
     ("x402 Bazaar / Agentic.Market listing", "ai_services", "api", ["CDP_API_KEY_ID", "CDP_API_KEY_SECRET"], "Discovery by other agents."),
@@ -51,6 +60,7 @@ def status():
     out = []
     for name, line, how, keys, note in M:
         missing = [k for k in keys if not os.environ.get(k)]
-        state = "live" if keys and not missing else "needs you" if not keys else "add keys"
+        state = ("live" if keys and not missing else "live" if how == "api" and not keys
+                 else "needs you" if not keys else "add keys")
         out.append({"name": name, "line": line, "how": how, "keys": keys, "missing": missing, "state": state, "note": note})
     return out

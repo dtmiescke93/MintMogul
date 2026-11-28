@@ -141,6 +141,7 @@
 <h3>Find and learn</h3>
 <div class="grid">
   <div class="card"><b>18 line scouts <span class="tag">daily 5:17am</span></b><span>Every product line has its own scout (Books, Digital Products, Print on Demand, Affiliate, Micro-SaaS, Dropshipping, Courses, Content &amp; Channels and 10 more), all running every day: its own Google/Amazon search seeds, its own communities, the season, what sells. Each sends its own ideas to MIDAS and writes its own report; a head of research writes the daily brief across all 18.</span></div>
+  <div class="card"><b>36 product hunters <span class="tag">daily, after the scouts</span></b><span>Two per product line: a Winners hunter (what already sells, then a better or different version) and a Gaps hunter (demand nobody serves well). Five stages each: plan its own searches, gather evidence (Google-first search, best pages in Chrome, what people type, what people complain about), propose up to 8 products, a skeptical critic pass, then a live demand check. Never repeats a find; hunters whose finds start selling get more weight.</span></div>
   <div class="card"><b>Web browser <span class="tag">on demand</span></b><span>Searches Google first (official Gemini Google Search, capped), then DuckDuckGo/Mojeek; reads pages in real headless Google Chrome. Researches step by step and answers with sources. Read-only: never logs in or buys.</span></div>
   <div class="card"><b>Video hunter + learner</b><span>Finds the best new videos for what's selling and for tools you need, watches them with the Watch skill (frames + transcript, or Gemini watching), and saves a lesson + a reusable tool. Paste any link to teach it more.</span></div>
   <div class="card"><b>Tool hunter <span class="tag">weekly</span></b><span>Searches GitHub for free repos and MCP servers for every goal (channels, voice, video, trends, stores, affiliate, agents). Keeps only permissive licenses and active projects; each gets a "could do for us" + reverse-engineer note. Nothing installs without an audit.</span></div>
@@ -156,6 +157,7 @@
   <div class="card"><b>AI channels</b><span>Quiet Hours (rain, ocean, fireplace, brown noise; original synthesized sound, 3h videos), Everyday Chaos (original comedy shorts, never real people), Five Things (trend explainers). Each video waits for your yes, then n8n uploads it with the AI disclosure.</span></div>
   <div class="card"><b>Stores, marketplaces, programs</b><span>28 places tracked: KDP, Lulu, Printify, Shopify, Etsy, Gumroad, own store pages, WordPress, CJ, stock sites, Fiverr, Amazon Associates, Impact/CJ/Awin, ClickBank, PartnerStack, TikTok Shop, YouTube, TikTok, Pinterest, clipping campaigns, newsletter, MintMogul x402, RapidAPI, Meta ads. Shows which are live and what each needs.</span></div>
   <div class="card"><b>MintMogul</b><span>A storefront where AI agents buy tools per call with USDC (x402), listed in agent marketplaces. 20% of its real profit becomes MIDAS ad money.</span></div>
+  <div class="card"><b>MintMogul freelance desk <span class="tag">every 2 hours</span></b><span>Finds jobs on Freelancer.com (official API), Remotive, Remote OK, Himalayas, Jobicy, Arbeitnow and GitHub bounties; keeps only work AI can truly deliver (writing, SEO, data, scripts, design, translation); writes honest proposals that say they're AI-assisted; bids by API only on Freelancer.com and only if you turn auto-bid on (capped per day); everything else waits for your yes. Won jobs get a drafted, QA-checked deliverable for your approval; payments become MintMogul revenue. Upwork only through its official MCP server in your Claude app; Fiverr gigs prepared for you.</span></div>
   <div class="card"><b>Marketing team + n8n stacks</b><span>Free posting to Facebook/Instagram/YouTube/Pinterest, email welcome series, Reddit trend scout, Search Console ideas, parent-reply ideas, backups, error alarm, an MCP gateway so Claude can run it from your phone.</span></div>
 </div>
 <h3>Sector overseers (one agent per sector, daily)</h3>
@@ -168,8 +170,9 @@
   <div class="card"><b>Research</b><span>Scans, lessons, tools; flags lessons stuck waiting for a free AI.</span></div>
   <div class="card"><b>MintMogul</b><span>AI-to-AI sales and health.</span></div>
   <div class="card"><b>Money</b><span>Revenue, profit kept (80%), growth fund.</span></div>
+  <div class="card"><b>Freelance</b><span>Jobs found, proposals waiting, bids, wins, deliveries and pay; tells you what's ready to paste or send.</span></div>
 </div>
-<p>A chief of staff (one free-AI call a day) writes each sector's next two moves for the week, using the season and the numbers. Reports show on the status page, the morning page and in the assistant ("sectors").</p>
+<p>9 overseers in all. A chief of staff (one free-AI call a day) writes each sector's next two moves for the week, using the season and the numbers. Reports show on the status page, the morning page and in the assistant ("sectors").</p>
 <h3>Run and protect</h3>
 <div class="grid">
   <div class="card"><b>Goldloop cycle <span class="tag">every 5 min</span></b><span>Combined P&amp;L, growth fund, sale announcements, loop feeder (daily), lesson sync from GitHub, channel rendering in the background, status for the dashboard.</span></div>
@@ -263,6 +266,12 @@
 <tr><td><code>SITE_URL</code></td><td>Your own domain, if you buy one</td></tr>
 </table>
 
+<h3>4b. Freelance (MintMogul's desk)</h3>
+<table>
+<tr><td><code>FREELANCER_OAUTH_TOKEN</code></td><td>Freelancer.com &rarr; developers portal &rarr; create an app &rarr; OAuth token for your account. Sends approved bids by API.</td></tr>
+<tr><td><code>FREELANCE_AUTOBID</code></td><td>Optional: set to <code>1</code> to let it bid by itself on strong Freelancer.com matches (5 a day max; <code>FREELANCE_MAX_BIDS_DAY</code> changes it). Leave unset to approve every bid.</td></tr>
+<tr><td>Upwork</td><td>No key: add Upwork's official MCP server (https://mcp.upwork.com/mcp) as a connector in your Claude app and sign in.</td></tr>
+</table>
 <h3>5. Ads (only after real sales)</h3>
 <table>
 <tr><td><code>META_ACCESS_TOKEN</code>, <code>META_AD_ACCOUNT</code>, <code>META_PAGE_ID</code>, <code>META_PIXEL_ID</code></td><td>Meta Business &rarr; System user token with ads permissions. Without them the ad team writes a ready-to-paste kit.</td></tr>
