@@ -46,14 +46,47 @@ NEG = "no shading, no gray, no color, no text, no letters, no signature, no wate
 COLOR_STYLE = {
     "toddler": "cute children's picture book illustration, one big adorable {s}, flat bright colors, bold dark outlines, "
                "very simple shapes, plain light background, kawaii face with big shiny eyes",
-    "preschool": "cute children's picture book illustration of {s} together with their friends, flat bright colors, "
-                 "bold dark outlines, simple shapes, a full scene with big background objects like trees, flowers, houses, clouds and toys, kawaii style",
-    "early": "cozy children's book illustration of {s} with two or three cute friends, flat colors, clean dark outlines, "
-             "kawaii characters, a full cozy scene packed with fun objects to color in the background and foreground",
-    "older": "cozy detailed children's book illustration of {s} with a group of cute friends, flat colors, clean dark outlines, "
-             "a busy cozy scene full of fun objects, furniture, plants and simple patterns, every area filled",
+    "preschool": "charming storybook illustration of {s} together with their friends, soft natural proportions, "
+                 "flat bright colors with clear dark outlines, simple readable shapes, a full scene with big background "
+                 "objects like trees, flowers, houses, clouds and toys",
+    "early": "detailed storybook illustration of {s} with two or three friends, believable natural proportions and anatomy, "
+             "gentle textures (fur, feathers, leaves, wood grain), clean dark outlines, a cozy scene with a clear "
+             "foreground, middle ground and background packed with fun objects",
+    "older": "richly detailed storybook illustration of {s} with a group of friends, realistic proportions and anatomy, "
+             "visible textures (fur strands, feathers, scales, bark, wood grain, fabric folds), clean dark outlines, "
+             "a busy scene with layered depth, every area filled with objects, furniture, plants and patterns",
 }
-COLOR_NEG = "no text, no letters, no watermark, no signature, no gradients, no photo, no realistic shading, no extra limbs, no deformed hands"
+# the art director: composition rules every source picture follows (so the tracer gets something worth tracing)
+DIRECTION = ("centered composition, every character fully inside the picture with its whole body visible, nothing cropped "
+             "at the edges, characters large and in front, the setting clearly readable, even soft daylight, "
+             "clear separation between objects, high detail, sharp focus")
+REALISM = {"toddler": "", "preschool": "", "early": "lifelike storybook realism, ", "older": "lifelike storybook realism, "}
+COLOR_NEG = ("no text, no letters, no watermark, no signature, no photo, no heavy shadows, no blur, no cropped body parts, "
+             "nothing cut off by the frame, no border, no extra limbs, no extra fingers, no deformed hands, no merged objects, "
+             "no busy noise, no logos, no brand characters")
+
+# caption words -> the setting the picture must show (the same story check the vector pages use)
+SETTINGS = [
+    (r"under the sea|underwater|swims|coral|reef|ocean floor", "deep under the sea among coral, seaweed, shells and bubbles"),
+    (r"space|alien|planet|rocket|stars", "in outer space with planets, stars and a rocket"),
+    (r"beach|sandcastle|seashell|boat|waves", "on a sunny beach with sand, waves and palm trees"),
+    (r"snow|winter|sled", "in a snowy winter landscape with pine trees"),
+    (r"castle|royal|princess|prince|king|queen", "in front of a fairytale castle with towers and flags"),
+    (r"farm|barn|tractor", "on a farm with a red barn, fences and hay"),
+    (r"forest|mushroom|woods|campfire", "in a friendly forest with mushrooms, ferns and big trees"),
+    (r"garden|flower|snail", "in a blooming garden with flowers and a wooden fence"),
+    (r"bed|bedtime|wakes|goodnight", "in a cozy bedroom with a bed, rug, toys and a window"),
+    (r"party|birthday|present", "at a birthday party with balloons, a cake and presents"),
+]
+
+
+def setting_for(text):
+    import re
+    t = (text or "").lower()
+    for pat, where in SETTINGS:
+        if re.search(pat, t):
+            return where
+    return ""
 
 
 def setting(k, default=None):
@@ -87,7 +120,9 @@ def prompt_for(subject, age_profile="preschool", method="lineart"):
         raise ValueError(f"blocked subject: {why}")
     trig = setting("AIART_TRIGGER", "")
     if method == "trace":
-        return f"{COLOR_STYLE.get(age_profile, COLOR_STYLE['preschool']).format(s=subject)}, {COLOR_NEG}"
+        where = setting_for(subject)
+        base = COLOR_STYLE.get(age_profile, COLOR_STYLE['preschool']).format(s=subject)
+        return f"{REALISM.get(age_profile, '')}{base}{', ' + where if where else ''}, {DIRECTION}, {COLOR_NEG}"
     return f"{trig + ', ' if trig else ''}{STYLE.get(age_profile, STYLE['preschool']).format(s=subject)}, {NEG}"
 
 

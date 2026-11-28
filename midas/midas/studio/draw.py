@@ -50,6 +50,14 @@ class Page:
         if bg:
             self.ops.append(("fillrect", 0, 0, w, h, bg))
 
+    def grouped(self, tag, fn, *a, **k):
+        """Draw one object as a removable/movable group (the refiner can slide, shrink or remove it whole)."""
+        start = len(self.ops)
+        out = fn(self, *a, **k)
+        if len(self.ops) > start:
+            self.groups.append((start, len(self.ops), tag))
+        return out
+
     def poly(self, pts, w=4, closed=False, dash=None):
         self.ops.append(("poly", [tuple(p) for p in pts], w, closed, dash))
         return self

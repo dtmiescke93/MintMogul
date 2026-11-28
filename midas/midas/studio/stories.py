@@ -7,7 +7,7 @@ All characters and stories are original; the fairy tales are public-domain stori
 import math
 import random
 
-from . import boldeasy, characters as C, dedupe, dress, people, quality, scenes as S
+from . import boldeasy, refine, characters as C, dedupe, dress, people, quality, scenes as S
 from .draw import Page
 
 
@@ -31,6 +31,7 @@ def compose(scene, actors, caption, seed, age=6):
         bg = Page()
         portrait = level == 4
         g = 600 if portrait else (S.SCENES[scene](bg, random.Random(seed)) if scene else 600)
+        early_fixes = refine.fix_frame(bg)[0] if not portrait else []   # scenery inside the frame before anything is placed
         if portrait:      # a gentle hill edge-to-edge closes the floor into one big space
             bg.poly([(32, g + 4)] + [(x, g - 10 * math.sin((x - 32) / 552 * math.pi)) for x in range(40, 581, 20)] + [(580, g + 4)], 4)
         if len(actors) == 1 and (portrait or level == 3):
@@ -49,10 +50,27 @@ def compose(scene, actors, caption, seed, age=6):
                 cast_here = [dict(a, x=a["x"] - 45 - 20 * k) for k, a in enumerate(cast_here)]
         for attempt in range(5):     # everything (incl. held kites/balloons) must sit inside the frame
             fg = Page()
+            spans = []
             for a in cast_here:
                 H = min(520, a.get("H", 280) * scale * (1.0 if len(cast_here) == 1 else .95))
+                st = len(fg.ops)
                 C.critter(fg, a["species"], a["x"], g + 6, H, pose=a.get("pose", "idle"), expr=a.get("expr", "happy"),
                           flip=a.get("flip", False), acc=a.get("acc", ()), hold=a.get("hold"))
+                spans.append(fg.bbox(st, len(fg.ops)))
+            # the critic's rule for the cast: friends stand side by side, never drawn on top of each other
+            order = sorted(range(len(spans)), key=lambda i: cast_here[i]["x"])
+            clash = max([spans[order[k]][2] - spans[order[k + 1]][0] for k in range(len(order) - 1)
+                         if spans[order[k]] and spans[order[k + 1]]] or [0])
+            if clash > 6 and attempt < 4:
+                need = clash + 10
+                span = max(b[2] for b in spans if b) - min(b[0] for b in spans if b)
+                if span + need <= 515:                   # room: spread them apart around the middle
+                    mid = (len(order) - 1) / 2
+                    step = need / max(1, len(order) - 1)
+                    cast_here = [dict(a, x=a["x"] + (order.index(i) - mid) * step) for i, a in enumerate(cast_here)]
+                else:
+                    scale *= .88
+                continue
             bb = fg.bbox()
             if not bb or (bb[0] >= 45 and bb[2] <= 567 and bb[1] >= 45):
                 break
@@ -66,7 +84,10 @@ def compose(scene, actors, caption, seed, age=6):
         S.clear_around(bg, keep)
         if True:                                                            # big scenery standing behind the cast
             dress.backdrop(bg, scene, g, keep, pname, random.Random(seed * 13 + level), line_w=4.5)
+        cs = len(bg.ops)
         bg.ops += fg.ops
+        if fg.ops:
+            bg.groups.append((cs, len(bg.ops), "cast"))
         quality.thicken(bg, pr["lw"])
         page_frame(bg, caption)
         prng = random.Random(seed * 7 + level)
@@ -81,7 +102,11 @@ def compose(scene, actors, caption, seed, age=6):
         fsize, fmax = boldeasy.FILL[pname]
         boldeasy.fill_space(bg, "night" if night and scene != "bedroom" else scene, g, min(fsize, cast_h * .16), fmax, prng,
                             line_w=4.5 * pr["lw"])
-        q = quality.judge(bg, age)
+        rep = refine.refine(bg, scene, caption, age)        # the critic: slide/shrink/remove, story fit, trim safety
+        rep["actions"] = early_fixes + rep["actions"]
+        q = dict(bg.quality)
+        if not rep["ok"]:
+            q.update(ok=False, penalty=q.get("penalty", 0) + 100)
         bg.quality = {**q, "level": level}
         # keep the RICHEST page that passes (most to color), else the one closest to passing
         if best is None or (q["ok"] and (not best.quality["ok"] or q["regions"] > best.quality["regions"])) or \
@@ -90,7 +115,7 @@ def compose(scene, actors, caption, seed, age=6):
         if q["ok"] and len([1 for _ in range(1)]) and level >= 1 and best.quality["ok"]:
             break                                       # a passing full scene (level 0/1) is as rich as it gets
     C.DETAIL, S.LEVEL = 2, 0
-    best.meta = {"species": [a["species"] for a in actors], "hold": actors[0].get("hold"), "caption": caption, "scene": scene,
+    best.meta = {**(getattr(best, "meta", None) or {}), "species": [a["species"] for a in actors], "hold": actors[0].get("hold"), "caption": caption, "scene": scene,
                  "fixed_layout": any(a.get("fixed") for a in actors)}
     return best
 
@@ -373,10 +398,16 @@ def _vary(actors, attempt, rng, scenes, sc):
 
 
 def _place(pages, fps, sc, actors, cap, seed, age, rng, scenes):
-    """Compose a page that does not look like any page in fps. Returns page or None."""
+    """Compose a page that does not look like any page in fps, in a scene that fits its caption, that the refiner
+    passes. Returns page or None."""
+    sc = refine.pick_scene(cap, scenes, sc)
+    fitting = [x for x in scenes if refine.scene_fits(x, cap)] or [sc]
     for attempt in range(8):
-        acts, sc2 = _vary(actors, attempt, rng, scenes, sc) if attempt else (actors, sc)
+        acts, sc2 = _vary(actors, attempt, rng, fitting, sc) if attempt else (actors, sc)
+        sc2 = sc2 if refine.scene_fits(sc2, cap) else sc
         pg = compose(sc2, acts, cap, seed + attempt * 977, age)
+        if not pg.meta.get("refine", {}).get("ok", True) and attempt < 7:
+            continue                                     # the critic rejected it: redraw (different layout/scene)
         fp = dedupe.fingerprint(pg)
         if dedupe.most_similar(fp, fps) < dedupe.THRESH:
             fps.append(fp)

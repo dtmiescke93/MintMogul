@@ -1,0 +1,2 @@
+# Paste a video link per line (YouTube, TikTok, Instagram, X, Vimeo...). Optional: # what to focus on
+# Example: https://www.youtube.com/watch?v=XXXX # how they make coloring book ads

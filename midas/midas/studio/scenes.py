@@ -63,8 +63,15 @@ def clear_around(p, keepout, margin=12):
             if bb[0] < x1 + margin and bb[2] > x0 - margin and bb[1] < y1 + margin and bb[3] > y0 - margin:
                 drop.update(range(start, end))
                 break
+    keep_groups = [g for g in list(p.groups) + runs if not drop.intersection(range(g[0], g[1]))]
+    newidx, n = {}, 0
+    for i in range(len(p.ops)):
+        if i not in drop:
+            newidx[i] = n
+            n += 1
     p.ops = [op for i, op in enumerate(p.ops) if i not in drop]
-    p.groups = []
+    # surviving objects stay whole, movable groups (the refiner needs them)
+    p.groups = sorted(((newidx[a], newidx[b - 1] + 1, t) for a, b, t in keep_groups), key=lambda g: g[0])
 TOP, BOTTOM, LEFT, RIGHT = 40, 680, 40, 572
 GROUND = 600
 

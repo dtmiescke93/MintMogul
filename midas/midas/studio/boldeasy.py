@@ -165,7 +165,7 @@ def fill_space(p, scene, ground, size, max_n, rng, line_w=4.5, gap=12):
         if not _free(r, sc, x, y, s + gap + line_w):
             continue
         fn = rng.choice(low if y > ground + s * .5 and y > (y0 + y1) / 2 else sky)
-        fn(p, x, y, s, line_w)
+        p.grouped("filler", fn, x, y, s, line_w)
         placed += 1
         r = render_raster(_solid(p), W)
     return placed
@@ -284,7 +284,7 @@ def place_prop(p, fn, size, ground, rng, line_w, gap=14, flying=False, min_size=
             cands = [(rng.uniform(x0 + size, x1 - size), rng.uniform(y0 + size, ground - size * 1.4)) for _ in range(150)]
         for x, y in cands:
             if _free(r, sc, x, y, size * .85 + gap):
-                fn(p, x, y, size, line_w)
+                p.grouped("story", fn, x, y, size, line_w)
                 return True
         size *= .88
     return False

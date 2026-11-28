@@ -996,3 +996,58 @@ def test_store_sells_print_on_demand_books_with_sales_pictures_only(tmp_path, mo
     assert not site.join(db, {"email": "mom@example.com"}) and not site.join(db, {"email": "nope", "consent": "1"})
     assert db.one("SELECT COUNT(*) n FROM subscribers")["n"] == 1
     assert n8n.handle(db, "status", {})["subscribers"] == 1
+
+
+def test_refiner_fixes_frame_overflow_and_story_mismatch():
+    from midas.studio import refine, stories, scenes as S
+    from midas.studio.draw import Page
+    assert refine.scene_fits("underwater", "Inky the Octopus swims down under the sea.")
+    assert not refine.scene_fits("beach", "Inky the Octopus swims down under the sea.")
+    assert refine.pick_scene("Inky swims down under the sea.", ["beach", "underwater"], "beach") == "underwater"
+    p = Page()
+    S.SCENES["beach"](p, __import__("random").Random(4))
+    assert any(p.bbox(s, e)[2] > refine.INNER[2] for s, e, _ in p.groups)      # the palm pokes out
+    acts, over = refine.fix_frame(p)
+    assert acts and not over
+    assert all(not refine._outside(p.bbox(s, e)) for s, e, _ in p.groups)
+    pg = stories.compose("beach", [dict(species="octopus", x=306, H=280)], "Inky builds a sandcastle at the beach.", 4, 6)
+    r = pg.meta["refine"]
+    assert r["ok"] and r["margin_ink"] == 0 and r["actions"]
+
+
+def test_story_pages_always_match_caption_scene():
+    from midas.studio import stories, refine
+    pages, _ = stories.story_pages("under the sea", 12, seed=4, age=6)
+    for p in pages:
+        assert refine.scene_fits(p.meta["scene"], p.meta["caption"]), (p.meta["scene"], p.meta["caption"])
+        assert p.meta["refine"]["margin_ink"] == 0
+
+
+def test_realistic_prompts_and_detail_lines_stay_colorable(tmp_path):
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+    from midas.studio import aiart, trace
+    pr = aiart.prompt_for("Inky the Octopus swims down under the sea", "older", "trace")
+    assert "under the sea" in pr and "nothing cropped" in pr and "realism" in pr
+    assert "realism" not in aiart.prompt_for("a puppy", "toddler", "trace")
+    # a furry source picture: a big mid-tone body with long fur strands
+    im = Image.new("RGB", (1100, 1180), (235, 240, 250))
+    d = ImageDraw.Draw(im)
+    d.ellipse((250, 300, 850, 900), fill=(200, 140, 70), outline=(20, 20, 20), width=8)
+    for k in range(14):
+        x = 330 + k * 34
+        d.line((x, 420, x + 25, 560), fill=(150, 95, 40), width=5)
+    src = tmp_path / "fur.png"
+    im.save(src)
+    old = dict(trace.AGE["older"])
+    trace.AGE["older"]["detail"] = 0
+    flat, _ = trace.trace(src, "older")
+    trace.AGE["older"].update(old)
+    rich, _ = trace.trace(src, "older")
+    a, b = np.array(flat) < 128, np.array(rich) < 128
+    assert b.sum() > a.sum() * 1.05                                    # fur strands became lines
+    space, k = ndimage.label(~b)
+    sizes = ndimage.sum(np.ones_like(space), space, range(1, k + 1))
+    px_in = trace.DPI
+    assert sizes.min() >= trace.AGE["older"]["min_in2"] * px_in * px_in * .3   # no slivers too small to color

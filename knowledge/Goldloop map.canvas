@@ -1,0 +1,192 @@
+{
+ "nodes": [
+  {
+   "id": "p-midas",
+   "type": "file",
+   "file": "MIDAS.md",
+   "x": 0,
+   "y": 0,
+   "width": 400,
+   "height": 120,
+   "color": "4"
+  },
+  {
+   "id": "p-mintmogul",
+   "type": "file",
+   "file": "MintMogul.md",
+   "x": 520,
+   "y": 0,
+   "width": 400,
+   "height": 120,
+   "color": "4"
+  },
+  {
+   "id": "p-goldloop",
+   "type": "file",
+   "file": "Goldloop.md",
+   "x": 1040,
+   "y": 0,
+   "width": 400,
+   "height": 120,
+   "color": "4"
+  },
+  {
+   "id": "l-0",
+   "type": "file",
+   "file": "videos/claude-faceless-video-mcp-one-prompt-makes-and-posts-a-facel.md",
+   "x": 0,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-0",
+   "type": "text",
+   "text": "**Tool `mcp-one-prompt-video`**\n\nWhen a repeat content job should run from one sentence in Claude",
+   "x": 0,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-1",
+   "type": "file",
+   "file": "videos/the-one-person-marketing-team-36-agents-in-7-departments-run.md",
+   "x": 420,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-1",
+   "type": "text",
+   "text": "**Tool `agent-department-map`**\n\nWhen designing or auditing an autonomous team for any project",
+   "x": 420,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-2",
+   "type": "file",
+   "file": "videos/137-ai-agents-run-a-whole-company-one-job-and-one-written-wo.md",
+   "x": 840,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-2",
+   "type": "text",
+   "text": "**Tool `workflow-per-agent`**\n\nWhen adding or fixing any agent in MIDAS, MintMogul or Goldloop",
+   "x": 840,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e-0-midas",
+   "fromNode": "l-0",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-0-mintmogul",
+   "fromNode": "l-0",
+   "fromSide": "top",
+   "toNode": "p-mintmogul",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-0-goldloop",
+   "fromNode": "l-0",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-0",
+   "fromNode": "l-0",
+   "fromSide": "bottom",
+   "toNode": "t-0",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-1-midas",
+   "fromNode": "l-1",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-1-mintmogul",
+   "fromNode": "l-1",
+   "fromSide": "top",
+   "toNode": "p-mintmogul",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-1-goldloop",
+   "fromNode": "l-1",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-1",
+   "fromNode": "l-1",
+   "fromSide": "bottom",
+   "toNode": "t-1",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-2-midas",
+   "fromNode": "l-2",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-2-mintmogul",
+   "fromNode": "l-2",
+   "fromSide": "top",
+   "toNode": "p-mintmogul",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-2-goldloop",
+   "fromNode": "l-2",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-2",
+   "fromNode": "l-2",
+   "fromSide": "bottom",
+   "toNode": "t-2",
+   "toSide": "top",
+   "label": "tool"
+  }
+ ]
+}

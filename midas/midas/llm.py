@@ -86,12 +86,41 @@ def _try_gemini(messages, temperature, max_tokens):
     body = {"contents": contents, "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
     if sys_txt:
         body["systemInstruction"] = {"parts": [{"text": sys_txt}]}
-    out = _post(f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}",
+    out = _post(f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key={key}",
                 body, {})
     return out["candidates"][0]["content"]["parts"][0]["text"]
 
 
-PROVIDERS = [("ollama", _try_ollama), ("openrouter", _try_openrouter),
+def _try_goldloop(messages, temperature, max_tokens):
+    """The shared Goldloop free brain (Gemini / Groq / Cerebras / Mistral / OpenRouter-free / Cloudflare)."""
+    fb = _freebrain()
+    if not fb or not fb.configured():
+        raise RuntimeError("no free brain keys")
+    task = "long" if sum(len(m["content"]) for m in messages) > 24000 else "smart"
+    txt, _ = fb.chat(messages, task=task, temperature=temperature, max_tokens=max_tokens)
+    if not txt:
+        raise RuntimeError("all free tiers busy")
+    return txt
+
+
+def _freebrain():
+    try:
+        from hq import freebrain
+        return freebrain
+    except ImportError:
+        import sys
+        from pathlib import Path
+        root = str(Path(__file__).resolve().parents[2])
+        if root not in sys.path:
+            sys.path.append(root)
+        try:
+            from hq import freebrain
+            return freebrain
+        except ImportError:
+            return None
+
+
+PROVIDERS = [("goldloop", _try_goldloop), ("ollama", _try_ollama), ("openrouter", _try_openrouter),
              ("openai_compat", _try_compat), ("gemini", _try_gemini)]
 
 last_provider = {"name": "offline"}
@@ -117,8 +146,33 @@ def chat(messages, temperature=0.7, max_tokens=1500):
     return offline_brain(messages), "offline"
 
 
-def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", **kw):
+def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", topic=None, **kw):
+    """topic (ads, marketing, social, art, store, agents...) adds the owner's video lessons for it to the prompt."""
+    lessons = _lessons(topic or _guess_topic(prompt))
+    if lessons:
+        system = f"{system}\n\n{lessons}"
     return chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}], **kw)[0]
+
+
+def _guess_topic(text):
+    t = (text or "").lower()
+    for topic, words in (("ads", ("ad ", "ads", "campaign", "creative")), ("social", ("post", "caption", "tiktok", "reel")),
+                         ("email", ("email", "newsletter")), ("seo", ("keyword", "seo", "listing")),
+                         ("agents", ("agent", "workflow", "automation"))):
+        if any(w in t for w in words):
+            return topic
+    return None
+
+
+def _lessons(topic):
+    if not topic or str(config.secret("GOLDLOOP_LESSONS", "on")).lower() in ("0", "off", "false"):
+        return ""
+    try:
+        _freebrain()                                     # puts the project root on the path
+        from hq import learn
+        return learn.context(topic, limit=3, chars=1800)
+    except Exception:
+        return ""
 
 
 def ask_json(prompt, system="Respond ONLY with valid JSON. No prose.", default=None, **kw):

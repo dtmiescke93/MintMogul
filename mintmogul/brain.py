@@ -4,6 +4,8 @@
     provider = "ollama"  free, open models (Llama, Qwen, Mistral...) via a local Ollama server (OLLAMA_URL)
     provider = "colibri" free, local frontier open models (Qwen3.6, DeepSeek V4, GLM-5.2...) via a self-hosted
                          colibri server (github.com/JustVugg/colibri, Apache-2.0; OpenAI-compatible, COLIBRI_URL)
+    provider = "goldloop" the shared Goldloop free brain (hq/freebrain.py): every free LLM API tier with failover,
+                         used automatically when provider is "none" and any free key is set (GOLDLOOP_BRAIN=off stops it)
     provider = "claude"  Claude Opus 5.5 via the Anthropic SDK; paid, so every call is pre-authorised
                          against the owner's spending limits
 
@@ -42,6 +44,13 @@ class Brain:
         self.co = co
         cfg = co.policy.social
         self.provider = str(cfg.get("brain_provider", "none")).lower()
+        if self.provider == "none" and os.environ.get("GOLDLOOP_BRAIN", "on").lower() not in ("0", "off", "false"):
+            try:
+                from hq import freebrain
+                if freebrain.configured():
+                    self.provider = "goldloop"
+            except ImportError:
+                pass
         self.ollama_url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
         self.ollama_model = os.environ.get("OLLAMA_MODEL", cfg.get("brain_ollama_model", "qwen2.5:7b-instruct"))
         self.http = http or co.http
@@ -59,7 +68,7 @@ class Brain:
             return False  # $0 lock: never call a paid model
         if self.provider == "free_api":
             return bool(self.free_key) and self._free_model_ok()
-        return self.provider in ("ollama", "colibri", "claude")
+        return self.provider in ("ollama", "colibri", "claude", "goldloop")
 
     def _free_model_ok(self) -> bool:
         # On OpenRouter only ':free' model ids are zero-cost; refuse anything else.
@@ -81,6 +90,12 @@ class Brain:
             return self._free_api(messages)
         if self.provider == "colibri":
             return self._colibri(messages)
+        if self.provider == "goldloop":
+            from hq import freebrain
+            txt, _ = freebrain.chat(messages, task="smart", temperature=0.6, max_tokens=800, private=True)
+            if not txt:
+                raise RuntimeError("all free tiers busy")
+            return txt
         return self._claude_call(messages)
 
     def raw(self, prompt: str) -> str:

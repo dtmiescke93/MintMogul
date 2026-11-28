@@ -265,7 +265,7 @@ def backdrop(p, scene, ground, cast_boxes, age_profile, rng, line_w=4.5, gap=10)
         r = render_raster(_solid(p), W)
         if not _box_free(r, sc, x - half * .8, ground - h * .65, x + half * .8, ground - 12):   # sky bits may sit behind it
             continue
-        G_[kind](p, x, ground + 2, h, line_w)
+        p.grouped("backdrop", G_[kind], x, ground + 2, h, line_w)
         placed.append(kind)
     return placed
 S_ = {"sun": s_sun, "cloud": s_cloud, "rainbow": s_rainbow, "moon": s_moon, "window": s_window, "frame": s_frame,
@@ -346,7 +346,7 @@ def dress(p, scene, ground, age_profile, rng, line_w=4.5, gap=12, level=0, cast_
                         continue
                     half = s * .55
                     if _box_free(r, sc, x - half - gap, base - s - gap, x + half + gap, base - 8):
-                        fn(p, x, base, s, line_w)
+                        p.grouped("ground", fn, x, base, s, line_w)
                         placed.append(name)
                         done = True
                         break
@@ -369,7 +369,7 @@ def dress(p, scene, ground, age_profile, rng, line_w=4.5, gap=12, level=0, cast_
                     ok = (x, y)
                     break
             if ok:
-                fn(p, ok[0], ok[1], s, line_w)
+                p.grouped("sky" if name in ("sun", "cloud", "rainbow", "balloon", "kite") else "small", fn, ok[0], ok[1], s, line_w)
                 placed.append(name)
                 break
     return placed

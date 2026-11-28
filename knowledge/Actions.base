@@ -1,0 +1,25 @@
+filters: 'file.hasTag("action")'
+views:
+  - type: kanban
+    name: "Apply the lessons"
+    groupBy:
+      property: note.status
+      direction: ASC
+    groupOrder:
+      - todo
+      - doing
+      - done
+    order:
+      - file.name
+      - project
+      - effort
+      - cost
+  - type: table
+    name: "All actions"
+    order:
+      - file.name
+      - project
+      - status
+      - effort
+      - cost
+      - lesson

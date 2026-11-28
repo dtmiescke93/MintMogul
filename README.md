@@ -117,3 +117,27 @@ New sales channels: subclass `marketplace.Marketplace`. New discovery sources: s
 Research, discovery, product generation and testing, and draft listings are **on**. Public publishing, live payments,
 paid services, wallet transfers and NFT minting are **off**. Refunds need owner approval, and private-key access is
 prohibited in code. Spending limits are $0. Change only by editing `policy.toml` yourself. Agents can't write it.
+
+## Goldloop free brain, video learner and knowledge vault
+
+- **Free brain** (`hq/freebrain.py`): one LLM router for MIDAS, MintMogul and the learner, over every free tier:
+  Gemini, Groq, Cerebras, SambaNova, NVIDIA, Mistral, OpenRouter (`:free` models only), Z.ai GLM, Cohere,
+  Cloudflare Workers AI, Hugging Face, Ollama Cloud, LongCat and local Ollama. Three no-key services (LLM7,
+  Pollinations, OVHcloud) go last and are never used for private data. Model lists are read live because free
+  models rotate. When a tier hits its limit the next one answers. A cut-off answer is handed to the next model,
+  which continues from the same spot. Load is spread so no tier becomes the bottleneck; `Session` lets any model
+  pick up a conversation. Add any of these keys as secrets: `GEMINI_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY`,
+  `SAMBANOVA_API_KEY`, `NVIDIA_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY`, `ZAI_API_KEY`, `COHERE_API_KEY`,
+  `HF_TOKEN`, `OLLAMA_API_KEY`, `LONGCAT_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`.
+- **Video learner** (`hq/learn.py`): uses [claude-video's Watch skill](https://github.com/bradautomates/claude-video)
+  (in `vendor/claude-video`, MIT) to watch a video, then the free brain turns it into a lesson, action cards
+  and a reusable tool. From the phone: GitHub app > Actions > *Learn from a video* > paste a link, or add a line to
+  `knowledge/queue.txt`.
+- **Knowledge vault** (`knowledge/`): an Obsidian vault written with
+  [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) (in `vendor/obsidian-skills`, MIT). It holds the
+  lessons as notes with properties and links, `Lessons.base` (table and cards), `Actions.base` (a kanban board for
+  applying the lessons), `Goldloop map.canvas`, and `SKILL.md` so Claude can use every lesson's tool on the projects.
+  MIDAS agents read matching lessons automatically (`GOLDLOOP_LESSONS=off` turns it off).
+- **Morning page** (`hq/morning.py`): a 7:00 phone alert with yesterday's money, the agent log and what needs your
+  yes, plus interrupts for approvals waiting, unsubscribe spikes, free AI running low, the ad wallet running low
+  and agent errors.

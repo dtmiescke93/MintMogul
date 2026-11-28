@@ -55,6 +55,16 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
                                 "health": _health(f"http://127.0.0.1:{mm_port or os.environ.get('PORT', '8080')}/health")},
                   "midas": {**brand.BUSINESSES["midas"], "pnl": md,
                             "health": _health(f"http://127.0.0.1:{midas_port or os.environ.get('MIDAS_PORT', '8787')}/health")}}}
+    try:                                              # morning page + interrupt list (owner's phone)
+        from hq import morning
+        status["morning"] = morning.run(mdb, mm_db if mm_db.exists() else None, status)["sent"]
+    except Exception as e:
+        mdb.log("warn", "hq", f"morning page: {e}")
+    try:
+        from hq import freebrain
+        status["brain"] = freebrain.status()
+    except Exception:
+        pass
     out = data / "hq" / "status.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")

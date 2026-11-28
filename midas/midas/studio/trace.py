@@ -21,12 +21,53 @@ from scipy import ndimage
 DPI = 300
 ART_W_IN, ART_H_IN = 7.6, 9.0
 
-AGE = {   # palette size, min space (sq in at print size), line px at 300dpi, collapse background, max regions
-    "toddler":   dict(colors=6, min_in2=0.30, line=13, collapse_bg=True, max_regions=24),
-    "preschool": dict(colors=9, min_in2=0.12, line=10, collapse_bg=False, max_regions=45),
-    "early":     dict(colors=13, min_in2=0.06, line=7, collapse_bg=False, max_regions=90),
-    "older":     dict(colors=18, min_in2=0.03, line=5, collapse_bg=False, max_regions=170),
+AGE = {   # palette size, min space (sq in at print size), line px at 300dpi, collapse background, max regions,
+          # detail = share of the strongest texture edges drawn as thin interior lines (fur, feathers, wood grain)
+    "toddler":   dict(colors=6, min_in2=0.30, line=13, collapse_bg=True, max_regions=24, detail=0),
+    "preschool": dict(colors=9, min_in2=0.12, line=10, collapse_bg=False, max_regions=45, detail=0),
+    "early":     dict(colors=13, min_in2=0.06, line=7, collapse_bg=False, max_regions=90, detail=2.5),
+    "older":     dict(colors=18, min_in2=0.03, line=5, collapse_bg=False, max_regions=170, detail=4.5),
 }
+
+
+def _detail_lines(im, edge, pct, min_len):
+    """Thin interior lines that make a picture read as real (fur strands, feather rows, bark, folds), taken from the
+    source picture's own texture: a black top-hat finds thin dark strokes as ONE line each (an edge detector would
+    draw both sides of every strand), only the strongest pct %, only long strokes, never on top of an outline."""
+    lum = np.array(im.convert("L")).astype(float)
+    g = ndimage.gaussian_filter(lum, 1.0)
+    hat = ndimage.grey_closing(g, size=(11, 11)) - g                         # how much darker than its surroundings
+    thr = np.percentile(hat, 100 - pct)
+    e = hat > max(thr, 14)
+    near = ndimage.binary_dilation(edge, iterations=8)                       # region borders are already lines
+    near |= ndimage.binary_dilation(lum < 95, iterations=7)                  # so are the source's own dark outlines
+    e &= ~near
+    e = ndimage.binary_opening(e, iterations=1)                              # no specks
+    l, n = ndimage.label(e, structure=np.ones((3, 3)))
+    if not n:
+        return e
+    ext = ndimage.find_objects(l)
+    keep = [i + 1 for i, sl in enumerate(ext) if max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) >= min_len]
+    return np.isin(l, keep)
+
+
+def _drop_pinching(detail, ink, min_px):
+    """Remove every detail stroke that walls off a space too small to color (the line art stays colorable)."""
+    l, n = ndimage.label(detail, structure=np.ones((3, 3)))
+    for _ in range(3):
+        space, k = ndimage.label(~(ink | (l > 0)))
+        if not k:
+            break
+        sizes = ndimage.sum(np.ones_like(space), space, range(1, k + 1))
+        tiny = np.isin(space, 1 + np.flatnonzero(sizes < min_px))
+        if not tiny.any():
+            break
+        bad = np.unique(l[ndimage.binary_dilation(tiny, iterations=2)])
+        bad = bad[bad > 0]
+        if not len(bad):
+            break
+        l[np.isin(l, bad)] = 0
+    return l > 0
 
 
 def _load(src):
@@ -231,6 +272,17 @@ def trace(src, age_profile="preschool", out_path=None, color_out=None):
     ink = np.array(big) > 60
     ink = ndimage.binary_dilation(ink, iterations=max(1, cfg["line"] // 2 - 2))
     ink = np.array(Image.fromarray((ink * 255).astype("uint8")).filter(ImageFilter.GaussianBlur(1.6))) > 127
+    if cfg.get("detail"):                                        # realism: texture strokes, thinner than outlines
+        det = _detail_lines(im, edge, cfg["detail"], min_len=int(W * .025))
+        if det.any():
+            db = Image.fromarray((det * 255).astype("uint8")).resize((ink.shape[1], ink.shape[0]), Image.BILINEAR)
+            db = np.array(db.filter(ImageFilter.GaussianBlur(1.2))) > 90
+            if int(scale) > 1:                                   # texture strokes stay thinner than outlines
+                thin = ndimage.binary_erosion(db, iterations=int(scale) - 1)
+                db = thin if thin.sum() > db.sum() * .2 else db
+            db &= ~ink
+            db = _drop_pinching(db, ink, int(min_px * scale * scale))
+            ink |= db
     if feature.any():                                            # eyes etc. as solid black shapes
         fb = Image.fromarray((feature * 255).astype("uint8")).resize((ink.shape[1], ink.shape[0]), Image.BILINEAR)
         ink |= np.array(fb.filter(ImageFilter.GaussianBlur(1.5))) > 127

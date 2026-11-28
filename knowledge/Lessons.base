@@ -1,0 +1,32 @@
+filters:
+  and:
+    - 'file.hasTag("lesson")'
+    - 'file.inFolder("videos")'
+formulas:
+  age_days: '(today() - date(learned)).days.round(0)'
+properties:
+  note.creator:
+    displayName: "Creator"
+  formula.age_days:
+    displayName: "Days ago"
+views:
+  - type: table
+    name: "All lessons"
+    order:
+      - file.name
+      - creator
+      - topics
+      - projects
+      - tool
+      - learned
+    sort:
+      - property: learned
+        direction: DESC
+  - type: cards
+    name: "By topic"
+    groupBy:
+      property: note.topics
+      direction: ASC
+    order:
+      - file.name
+      - tool
