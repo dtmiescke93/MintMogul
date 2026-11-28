@@ -89,6 +89,66 @@
    "width": 380,
    "height": 160,
    "color": "5"
+  },
+  {
+   "id": "l-3",
+   "type": "file",
+   "file": "videos/4-claude-code-plugins-that-cut-token-use-ponytail-graphify-r.md",
+   "x": 1260,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-3",
+   "type": "text",
+   "text": "**Tool `token-diet`**\n\nBefore sending logs, transcripts or pages to an LLM",
+   "x": 1260,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-4",
+   "type": "file",
+   "file": "videos/everything-claude-code-the-open-harness-of-agents-skills-hoo.md",
+   "x": 1680,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-4",
+   "type": "text",
+   "text": "**Tool `tool-adoption-audit`**\n\nBefore adding any repo, skill or MCP server to Goldloop",
+   "x": 1680,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-5",
+   "type": "file",
+   "file": "videos/ai-run-gta-6-clipping-page-transcribe-cut-caption-post-verti.md",
+   "x": 2100,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-5",
+   "type": "text",
+   "text": "**Tool `vertical-clip-maker`**\n\nTurning long footage you may use into short vertical clips",
+   "x": 2100,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
   }
  ],
  "edges": [
@@ -185,6 +245,78 @@
    "fromNode": "l-2",
    "fromSide": "bottom",
    "toNode": "t-2",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-3-goldloop",
+   "fromNode": "l-3",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-3-midas",
+   "fromNode": "l-3",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-3",
+   "fromNode": "l-3",
+   "fromSide": "bottom",
+   "toNode": "t-3",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-4-goldloop",
+   "fromNode": "l-4",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-4-midas",
+   "fromNode": "l-4",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-4",
+   "fromNode": "l-4",
+   "fromSide": "bottom",
+   "toNode": "t-4",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-5-midas",
+   "fromNode": "l-5",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-5-goldloop",
+   "fromNode": "l-5",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-5",
+   "fromNode": "l-5",
+   "fromSide": "bottom",
+   "toNode": "t-5",
    "toSide": "top",
    "label": "tool"
   }

@@ -53,24 +53,44 @@ def facts(mdb, mm_db=None, status=None):
                  "ORDER BY id DESC LIMIT 6", (day,))
     pending_midas = q("SELECT COUNT(*) n FROM skills WHERE status='awaiting_approval'")
     try:
+        cq = mdb.get_setting("channel_queue") or []
+        videos = len([i for i in (json.loads(cq) if isinstance(cq, str) else cq) if i.get("status") == "needs_yes"])
+    except Exception:
+        videos = 0
+    try:
         from hq import freebrain
         brain = freebrain.status()
     except Exception:
         brain = {"configured": [], "resting": {}, "used_today": {}}
-    return {"sales": int(sales.get("n") or 0), "revenue": round(float(sales.get("s") or 0), 2),
+    reps = mdb.get_setting("sector_reports") or {}
+    return {"sectors": json.loads(reps) if isinstance(reps, str) else reps, "sales": int(sales.get("n") or 0), "revenue": round(float(sales.get("s") or 0), 2),
             "new_subscribers": int(subs.get("n") or 0), "unsubscribes": int(unsubs.get("n") or 0),
             "errors": int(errors.get("n") or 0), "agent_log": [dict(w) for w in wins][::-1],
-            "needs_yes": int(pending_midas.get("n") or 0) + (_mm_pending(mm_db) if mm_db else 0),
+            "needs_yes": int(pending_midas.get("n") or 0) + videos + (_mm_pending(mm_db) if mm_db else 0),
+            "videos_waiting": videos,
             "brain": brain, "company": (status or {}).get("company", {})}
 
 
 def page(f):
     lines = [f"Yesterday: {f['sales']} real sale(s), ${f['revenue']:.2f}. "
              f"All-time net ${f['company'].get('real_net_profit', 0):.2f}.",
-             f"New parents on the list: {f['new_subscribers']}. Waiting on you: {f['needs_yes']}."]
+             f"New subscribers: {f['new_subscribers']}. Waiting on you: {f['needs_yes']} "
+             f"({f.get('videos_waiting', 0)} channel video(s) to approve)."]
     for e in f["agent_log"][-5:]:
         t = datetime.fromtimestamp(e["ts"]).strftime("%H:%M") if e.get("ts") else ""
         lines.append(f"{t} {e.get('module')}: {str(e.get('message'))[:70]}")
+    try:
+        from hq import seasons
+        mk = seasons.market_notes()
+        if mk["upcoming"]:
+            lines.append("Coming up: " + ", ".join(mk["upcoming"][:3]) + ".")
+    except Exception:
+        pass
+    try:
+        from hq import overseers
+        lines += overseers.summary_lines(f.get("sectors") or {})
+    except Exception:
+        pass
     b = f["brain"]
     lines.append(f"Free brain: {len(b.get('configured', []))} tiers ready, {sum(b.get('used_today', {}).values())} calls today.")
     return "\n".join(lines)

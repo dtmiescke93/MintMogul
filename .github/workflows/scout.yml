@@ -1,0 +1,77 @@
+name: Goldloop scout (daily)
+
+# Every day: scan the internet (demand, parents and teachers, new tools), hunt the best new videos,
+# learn from them, and save everything to knowledge/ (the Obsidian vault). The live app pulls new lessons
+# by itself within 30 minutes; demand words become MIDAS book ideas through its guardrails.
+# Run it now from the phone: GitHub app > Actions > Goldloop scout > Run workflow.
+on:
+  schedule:
+    - cron: "17 11 * * *"        # 5:17 am Chicago (before the 7:00 morning page)
+  workflow_dispatch:
+    inputs:
+      videos:
+        description: "How many new videos to learn today"
+        required: false
+        default: "3"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: learn-video              # never at the same time as a manual "Learn from a video" run
+  cancel-in-progress: false
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Install free tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python -m pip install -q --upgrade yt-dlp
+      - name: Scan, hunt and learn
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_SEARCH_API_KEY: ${{ secrets.GOOGLE_SEARCH_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
+          LONGCAT_API_KEY: ${{ secrets.LONGCAT_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MIDAS_PUBLIC_URL: ${{ secrets.MIDAS_PUBLIC_URL }}
+          N8N_SHARED_SECRET: ${{ secrets.N8N_SHARED_SECRET }}
+          SCOUT_VIDEOS_PER_DAY: ${{ github.event.inputs.videos || '3' }}
+          GOLDLOOP_BRAIN_STATE: ${{ runner.temp }}/freebrain.json
+          MINTMOGUL_DATA: ${{ runner.temp }}/data
+        run: |
+          python -m hq.scout all || echo "scout had a problem; learning what is queued anyway"
+          python -m hq.learn --queue knowledge/queue.txt
+      - name: Save to the vault
+        run: |
+          git config user.name "goldloop-scout"
+          git config user.email "goldloop-scout@users.noreply.github.com"
+          git add knowledge
+          if ! git diff --cached --quiet; then git commit -q -m "Scout: internet scan + new lessons" && git push; fi
+      - name: Tell the owner
+        if: always()
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          [ -z "$NTFY_TOPIC" ] && exit 0
+          curl -s -H "Title: Goldloop scout" -d "Daily scan + video lessons done (${{ job.status }}). See knowledge/scans." "https://ntfy.sh/$NTFY_TOPIC" >/dev/null

@@ -45,6 +45,7 @@ jobs:
         env:
           # the free brain uses whichever of these exist; none are required except one LLM key for distilling
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_SEARCH_API_KEY: ${{ secrets.GOOGLE_SEARCH_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
           SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
@@ -72,7 +73,7 @@ jobs:
           git config user.name "goldloop-learner"
           git config user.email "goldloop-learner@users.noreply.github.com"
           git add knowledge
-          git diff --cached --quiet || git commit -m "Learned from a video" && git push
+          if ! git diff --cached --quiet; then git commit -q -m "Learned from a video" && git push; fi
       - name: Tell the owner
         if: always()
         env:

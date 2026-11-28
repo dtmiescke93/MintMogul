@@ -38,8 +38,10 @@ KB = Path(os.environ.get("GOLDLOOP_KNOWLEDGE", ROOT / "knowledge"))
 TOPICS = ["ads", "marketing", "social", "video", "art", "books", "store", "seo", "email", "agents", "automation",
           "sales", "pricing", "customer", "analytics", "mcp", "tools", "general"]
 PROJECTS = {
-    "midas": "MIDAS: kids' coloring books (imprint Wigglebee Books), print on demand (Amazon KDP + Lulu), "
-             "AI picture pipeline, free marketing first, pooled Meta ads only after real sales, n8n stacks",
+    "midas": "MIDAS: an autonomous store that sells anything legal online across 18 product lines (digital products, "
+             "print on demand, books incl. the Wigglebee Books kids' coloring books, affiliate, dropshipping, micro-SaaS, "
+             "AI services, courses, stock assets, prompts, newsletters, lead gen...), free marketing first, pooled ads only "
+             "after real sales, n8n stacks",
     "mintmogul": "MintMogul: an AI-to-AI storefront that sells to other AI agents",
     "goldloop": "Goldloop: the owner's private software joining MIDAS and MintMogul in one closed money loop "
                 "(shared P&L, growth fund, alerts to the owner's phone, free LLM brain)",
@@ -202,28 +204,38 @@ def save(lesson, source, engine=None, report=None):
     if report:                                       # keep local paths (temp dirs, uploads) out of the repo
         report = re.sub(r"(/tmp|/mnt|/home|/Users|C:\\)[^\s`)]*", "(local path)", report)
         (KB / "videos" / f"{sid}.report.md").write_text(report[:200000])
-    rows = [r for r in all_lessons() if r.get("id") != sid] + [lesson]
+    rows = [r for r in all_lessons(include_live=False) if r.get("id") != sid] + [lesson]
     (KB / "lessons.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     rebuild()
     return sid
 
 
-def all_lessons():
-    f = KB / "lessons.jsonl"
-    if not f.exists():
-        return []
+LIVE = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "knowledge" / "lessons.jsonl"   # synced by hq/sync.py
+
+
+def _read(f):
     out = []
-    for line in f.read_text().splitlines():
-        try:
-            out.append(json.loads(line))
-        except Exception:
-            pass
+    if f.exists():
+        for line in f.read_text().splitlines():
+            try:
+                out.append(json.loads(line))
+            except Exception:
+                pass
     return out
+
+
+def all_lessons(include_live=True):
+    """Lessons in the repo plus newer ones pulled from GitHub by the live app (same id: the newest wins)."""
+    rows = {r.get("id"): r for r in _read(KB / "lessons.jsonl")}
+    if include_live:
+        for r in _read(LIVE):
+            rows[r.get("id")] = r
+    return list(rows.values())
 
 
 def rebuild():
     """INDEX.md for people, SKILL.md for Claude: every lesson's tool, ready to use on the projects."""
-    rows = all_lessons()
+    rows = all_lessons(include_live=False)
     idx = ["# Video lessons", "", "Everything Goldloop learned from videos. Add a link to `queue.txt` "
            "(or run the *Learn from a video* action) to teach it more.", "",
            "| Lesson | Topics | Tool | Source |", "|---|---|---|---|"]

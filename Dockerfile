@@ -1,7 +1,10 @@
 # MintMogul + MIDAS: one always-on container. MintMogul (storefront + hourly cycle + social team) and
-# MIDAS (kids' coloring books: research -> build -> audit -> list -> learn), both supervised by ops/run_all.py.
+# MIDAS (sells anything legal: books, digital, POD, affiliate, AI channels...), both supervised by ops/run_all.py.
 # Runs on any free container host (Render, Fly.io, Koyeb). Mount a persistent volume at /data.
 FROM python:3.12-slim
+# ffmpeg: video ads + AI channels; fonts: captions, covers, mockups; chromium: Goldloop's browser renders pages
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core chromium ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml policy.toml ./
 COPY mintmogul ./mintmogul

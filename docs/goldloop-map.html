@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goldloop: how it all works + keys you need</title>
+<style>
+  :root { --bg:#fbfaf7; --fg:#1d1b17; --mut:#6b665c; --line:#d9d4c8; --gold:#b8860b; --card:#fff; --ok:#2f7d4f; --warn:#a2541c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16150f; --fg:#efeadf; --mut:#a8a193; --line:#3a372e; --gold:#e0b44c; --card:#1f1d16; --ok:#6cc08b; --warn:#e39a63; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 1.6rem; margin: .2em 0 .1em; }
+  h2 { font-size: 1.2rem; margin: 2em 0 .5em; padding-top: .6em; border-top: 1px solid var(--line); }
+  h3 { font-size: 1rem; margin: 1.2em 0 .3em; }
+  p.lead { color: var(--mut); margin-top: 0; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin: 14px 0; }
+  nav a { font-size:.85rem; padding:6px 10px; border:1px solid var(--line); border-radius:999px; color:var(--fg); text-decoration:none; }
+  figure { margin: 16px 0; }
+  figure svg { width:100%; height:auto; color:var(--fg); }
+  figcaption { color:var(--mut); font-size:.85rem; margin-top:6px; }
+  .grid { display:grid; grid-template-columns: 1fr; gap:10px; }
+  @media (min-width: 620px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .card b { display:block; margin-bottom:2px; }
+  .card span { color:var(--mut); font-size:.9rem; }
+  .tag { display:inline-block; font-size:.72rem; padding:1px 7px; border-radius:999px; border:1px solid var(--line); color:var(--mut); margin-left:4px; vertical-align:middle; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:.78rem; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+  td code, li code { font-size:.82rem; word-break: break-all; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .must { color:var(--gold); font-weight:700; }
+  .note { border-left:3px solid var(--gold); padding:8px 12px; background:var(--card); border-radius:0 8px 8px 0; margin:12px 0; font-size:.92rem; }
+  ol li, ul li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Goldloop</h1>
+<p class="lead">Your private software. One closed loop that runs MIDAS (sells anything legal, 18 product lines, books included) and MintMogul (sells tools to AI agents), learns from the internet and videos, runs its own AI channels, and gets better from real sales.</p>
+<nav>
+  <a href="#loop">The loop</a><a href="#features">Every feature</a><a href="#money">How money flows</a>
+  <a href="#day">A day in the life</a><a href="#safety">Safety gates</a><a href="#keys">API keys</a>
+</nav>
+
+<h2 id="loop">The loop</h2>
+<figure>
+<svg viewBox="0 0 400 760" role="img" aria-label="Goldloop loop: the internet and videos feed the scout and learner; they feed the knowledge vault and MIDAS ideas; MIDAS makes products and channel videos; after your approval they are sold and posted; real sales feed the treasury and the loop feeder, which steers the next scan.">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g font-size="12" fill="currentColor" stroke="currentColor" stroke-width="1.3">
+    <!-- row 1 -->
+    <rect x="20" y="16" width="360" height="44" rx="10" fill="none"/>
+    <text x="200" y="35" text-anchor="middle" stroke="none" font-weight="700">Internet + videos</text>
+    <text x="200" y="51" text-anchor="middle" stroke="none" font-size="11">Google, Chrome, Reddit, Amazon, YouTube, GitHub, HN</text>
+    <!-- row 2 -->
+    <line x1="110" y1="60" x2="110" y2="94" marker-end="url(#a)"/>
+    <line x1="290" y1="60" x2="290" y2="94" marker-end="url(#a)"/>
+    <text x="118" y="82" stroke="none" font-size="10">reads daily</text>
+    <text x="298" y="82" stroke="none" font-size="10">watches</text>
+    <rect x="20" y="96" width="176" height="56" rx="10" fill="none"/>
+    <text x="108" y="118" text-anchor="middle" stroke="none" font-weight="700">Scout + browser</text>
+    <text x="108" y="134" text-anchor="middle" stroke="none" font-size="11">demand, trends, seasons,</text>
+    <text x="108" y="147" text-anchor="middle" stroke="none" font-size="11">tools, repos, MCP</text>
+    <rect x="204" y="96" width="176" height="56" rx="10" fill="none"/>
+    <text x="292" y="118" text-anchor="middle" stroke="none" font-weight="700">Video learner</text>
+    <text x="292" y="134" text-anchor="middle" stroke="none" font-size="11">Watch skill + free brain</text>
+    <text x="292" y="147" text-anchor="middle" stroke="none" font-size="11">lesson + reusable tool</text>
+    <!-- row 3 -->
+    <line x1="108" y1="152" x2="108" y2="190" marker-end="url(#a)"/>
+    <text x="116" y="176" stroke="none" font-size="10">product ideas</text>
+    <line x1="292" y1="152" x2="292" y2="190" marker-end="url(#a)"/>
+    <text x="300" y="176" stroke="none" font-size="10">lessons</text>
+    <rect x="20" y="192" width="176" height="56" rx="10" fill="none"/>
+    <text x="108" y="214" text-anchor="middle" stroke="none" font-weight="700">MIDAS idea queue</text>
+    <text x="108" y="230" text-anchor="middle" stroke="none" font-size="11">guardrails screen</text>
+    <text x="108" y="243" text-anchor="middle" stroke="none" font-size="11">every idea</text>
+    <rect x="204" y="192" width="176" height="56" rx="10" fill="none"/>
+    <text x="292" y="214" text-anchor="middle" stroke="none" font-weight="700">Knowledge vault</text>
+    <text x="292" y="230" text-anchor="middle" stroke="none" font-size="11">Obsidian: lessons, tools,</text>
+    <text x="292" y="243" text-anchor="middle" stroke="none" font-size="11">scans, action board</text>
+    <line x1="204" y1="226" x2="198" y2="226" marker-end="url(#a)"/>
+    <!-- row 4 -->
+    <line x1="108" y1="248" x2="108" y2="286" marker-end="url(#a)"/>
+    <text x="116" y="272" stroke="none" font-size="10">builds</text>
+    <rect x="20" y="288" width="360" height="72" rx="10" fill="none"/>
+    <text x="200" y="310" text-anchor="middle" stroke="none" font-weight="700">MIDAS makes it</text>
+    <text x="200" y="327" text-anchor="middle" stroke="none" font-size="11">books, printables, POD designs, affiliate posts, micro-tools,</text>
+    <text x="200" y="341" text-anchor="middle" stroke="none" font-size="11">courses, AI channel videos (calm, comedy, explainers), ads</text>
+    <text x="200" y="355" text-anchor="middle" stroke="none" font-size="11">auto-refiner + quality checks on every page and video</text>
+    <!-- row 5: approval -->
+    <line x1="200" y1="360" x2="200" y2="394" marker-end="url(#a)"/>
+    <rect x="60" y="396" width="280" height="44" rx="10" fill="none" stroke="var(--gold)" stroke-width="2"/>
+    <text x="200" y="415" text-anchor="middle" stroke="none" font-weight="700" fill="var(--gold)">Needs your yes</text>
+    <text x="200" y="431" text-anchor="middle" stroke="none" font-size="11">anything public or paid waits for you</text>
+    <!-- row 6 -->
+    <line x1="120" y1="440" x2="120" y2="474" marker-end="url(#a)"/>
+    <line x1="280" y1="440" x2="280" y2="474" marker-end="url(#a)"/>
+    <text x="128" y="462" stroke="none" font-size="10">lists + sells</text>
+    <text x="288" y="462" stroke="none" font-size="10">posts (n8n)</text>
+    <rect x="20" y="476" width="176" height="56" rx="10" fill="none"/>
+    <text x="108" y="498" text-anchor="middle" stroke="none" font-weight="700">Stores + programs</text>
+    <text x="108" y="514" text-anchor="middle" stroke="none" font-size="11">KDP, Lulu, Shopify, Etsy,</text>
+    <text x="108" y="527" text-anchor="middle" stroke="none" font-size="11">Gumroad, affiliate, MintMogul</text>
+    <rect x="204" y="476" width="176" height="56" rx="10" fill="none"/>
+    <text x="292" y="498" text-anchor="middle" stroke="none" font-weight="700">Channels + socials</text>
+    <text x="292" y="514" text-anchor="middle" stroke="none" font-size="11">YouTube, Shorts, TikTok,</text>
+    <text x="292" y="527" text-anchor="middle" stroke="none" font-size="11">Reels, Pinterest, email</text>
+    <!-- row 7 -->
+    <line x1="108" y1="532" x2="108" y2="570" marker-end="url(#a)"/>
+    <text x="116" y="556" stroke="none" font-size="10">real sales</text>
+    <line x1="292" y1="532" x2="292" y2="570" marker-end="url(#a)"/>
+    <text x="300" y="556" stroke="none" font-size="10">views, clicks</text>
+    <rect x="20" y="572" width="360" height="56" rx="10" fill="none"/>
+    <text x="200" y="594" text-anchor="middle" stroke="none" font-weight="700">Treasury + loop feeder (Goldloop, every 5 min / daily)</text>
+    <text x="200" y="610" text-anchor="middle" stroke="none" font-size="11">one P&amp;L, ad wallet, growth fund, winners ranked</text>
+    <text x="200" y="623" text-anchor="middle" stroke="none" font-size="11">morning page 7:00 + alerts to your phone</text>
+    <!-- loop back -->
+    <path d="M380 600 C 398 600, 398 600, 398 560 L 398 70 C 398 40, 398 38, 382 38" fill="none" stroke="var(--gold)" stroke-width="2" marker-end="url(#a)"/>
+    <text x="392" y="330" stroke="none" font-size="10" fill="var(--gold)" transform="rotate(-90 392 330)" text-anchor="middle">what sold steers the next scan, videos and ads</text>
+    <!-- ads -->
+    <line x1="60" y1="628" x2="60" y2="666" marker-end="url(#a)"/>
+    <text x="68" y="652" stroke="none" font-size="10">20% of profit</text>
+    <rect x="20" y="668" width="200" height="44" rx="10" fill="none" stroke-dasharray="4 3"/>
+    <text x="120" y="687" text-anchor="middle" stroke="none" font-weight="700">Ad team (after sales)</text>
+    <text x="120" y="703" text-anchor="middle" stroke="none" font-size="11">pooled Meta campaign</text>
+    <rect x="236" y="668" width="144" height="44" rx="10" fill="none"/>
+    <text x="308" y="687" text-anchor="middle" stroke="none" font-weight="700">Free brain</text>
+    <text x="308" y="703" text-anchor="middle" stroke="none" font-size="11">17 free AI providers</text>
+    <text x="200" y="740" text-anchor="middle" stroke="none" font-size="11" fill="var(--mut)">Dashed = after real sales. Gold = you + the loop back.</text>
+  </g>
+</svg>
+<figcaption>The internet and videos go in at the top, products and videos come out after your yes, real sales and views come back, and the feeder steers tomorrow's scan, videos and ads toward what sold.</figcaption>
+</figure>
+
+<h2 id="features">Every feature</h2>
+<h3>Find and learn</h3>
+<div class="grid">
+  <div class="card"><b>Scout <span class="tag">daily 5:17am</span></b><span>Scans 6 product lines a day (what sells first, then a rotation through all 18): Google/Amazon search suggestions, top Reddit posts, Hacker News. The free brain turns signals into product ideas and sends them to MIDAS.</span></div>
+  <div class="card"><b>Web browser <span class="tag">on demand</span></b><span>Searches Google first (official Gemini Google Search, capped), then DuckDuckGo/Mojeek; reads pages in real headless Google Chrome. Researches step by step and answers with sources. Read-only: never logs in or buys.</span></div>
+  <div class="card"><b>Video hunter + learner</b><span>Finds the best new videos for what's selling and for tools you need, watches them with the Watch skill (frames + transcript, or Gemini watching), and saves a lesson + a reusable tool. Paste any link to teach it more.</span></div>
+  <div class="card"><b>Tool hunter <span class="tag">weekly</span></b><span>Searches GitHub for free repos and MCP servers for every goal (channels, voice, video, trends, stores, affiliate, agents). Keeps only permissive licenses and active projects; each gets a "could do for us" + reverse-engineer note. Nothing installs without an audit.</span></div>
+  <div class="card"><b>Seasons + markets</b><span>Knows the retail calendar and lead times (Halloween starts in August, Christmas books listed by early November), how ad prices move by month, and steers scans, videos and ads to what's coming up.</span></div>
+  <div class="card"><b>Trends: follow and start</b><span>Follows trends from the scan, and invents 3 repeatable formats/hashtags a day that its own channels can start.</span></div>
+  <div class="card"><b>Knowledge vault (Obsidian)</b><span>Every lesson, scan and tool as linked notes, with dashboards: Lessons, Actions (kanban), Tools (kanban), and a map. Agents read the matching lessons before writing ads, posts and listings.</span></div>
+  <div class="card"><b>Free brain</b><span>17 free AI providers with live model lists. If one hits its limit, the next one answers; if an answer is cut off, the next model finishes it. Trims long inputs so free quotas last. Private data never goes to keyless services.</span></div>
+</div>
+<h3>Make and sell</h3>
+<div class="grid">
+  <div class="card"><b>MIDAS product engine</b><span>18 product lines: digital products, print on demand, books (Wigglebee Books coloring books), affiliate, dropshipping, micro-SaaS, AI services, courses, stock assets, prompts, newsletters, lead gen, freelance gigs, 3D/audio files and more. Ideas are scored, built, audited and listed.</span></div>
+  <div class="card"><b>Book factory + auto-refiner</b><span>30+ page coloring books, no duplicate pages. The critic fixes objects crossing the border, scenes that don't match the caption, and characters on top of each other; AI pictures get realistic prompts and texture lines.</span></div>
+  <div class="card"><b>AI channels</b><span>Quiet Hours (rain, ocean, fireplace, brown noise; original synthesized sound, 3h videos), Everyday Chaos (original comedy shorts, never real people), Five Things (trend explainers). Each video waits for your yes, then n8n uploads it with the AI disclosure.</span></div>
+  <div class="card"><b>Stores, marketplaces, programs</b><span>28 places tracked: KDP, Lulu, Printify, Shopify, Etsy, Gumroad, own store pages, WordPress, CJ, stock sites, Fiverr, Amazon Associates, Impact/CJ/Awin, ClickBank, PartnerStack, TikTok Shop, YouTube, TikTok, Pinterest, clipping campaigns, newsletter, MintMogul x402, RapidAPI, Meta ads. Shows which are live and what each needs.</span></div>
+  <div class="card"><b>MintMogul</b><span>A storefront where AI agents buy tools per call with USDC (x402), listed in agent marketplaces. 20% of its real profit becomes MIDAS ad money.</span></div>
+  <div class="card"><b>Marketing team + n8n stacks</b><span>Free posting to Facebook/Instagram/YouTube/Pinterest, email welcome series, Reddit trend scout, Search Console ideas, parent-reply ideas, backups, error alarm, an MCP gateway so Claude can run it from your phone.</span></div>
+</div>
+<h3>Sector overseers (one agent per sector, daily)</h3>
+<div class="grid">
+  <div class="card"><b>Products</b><span>Idea queue, launches, which of the 18 lines sell. Flags a thin queue or no sales yet.</span></div>
+  <div class="card"><b>Books</b><span>Builds this week, books live, KDP quota and quality.</span></div>
+  <div class="card"><b>Affiliate</b><span>Programs connected vs waiting on you, affiliate products and clicks.</span></div>
+  <div class="card"><b>Channels</b><span>Videos made, waiting, uploaded; subscribers and views per platform; % to each payout program (YouTube Partner Program, Shorts, fan funding, TikTok Creator Rewards, Facebook, Instagram). Pulls one lever alone: more videos where audiences grow, fewer where they don't (1-7 a week).</span></div>
+  <div class="card"><b>Ads</b><span>Wallet (20% of profit), spend, results. The ad team's own rules do the buying.</span></div>
+  <div class="card"><b>Research</b><span>Scans, lessons, tools; flags lessons stuck waiting for a free AI.</span></div>
+  <div class="card"><b>MintMogul</b><span>AI-to-AI sales and health.</span></div>
+  <div class="card"><b>Money</b><span>Revenue, profit kept (80%), growth fund.</span></div>
+</div>
+<p>A chief of staff (one free-AI call a day) writes each sector's next two moves for the week, using the season and the numbers. Reports show on the status page, the morning page and in the assistant ("sectors").</p>
+<h3>Run and protect</h3>
+<div class="grid">
+  <div class="card"><b>Goldloop cycle <span class="tag">every 5 min</span></b><span>Combined P&amp;L, growth fund, sale announcements, loop feeder (daily), lesson sync from GitHub, channel rendering in the background, status for the dashboard.</span></div>
+  <div class="card"><b>Morning page <span class="tag">7:00</span></b><span>Yesterday's money, what the agents did, videos and items waiting on you, what's coming up this season. Alerts for approvals waiting, unsubscribes, free AI running low, ad wallet low, errors.</span></div>
+  <div class="card"><b>Assistant tools</b><span>Ask MIDAS's assistant to browse, search, scan, find tools, show lessons, list markets, make a video, approve a video, record a sale, change budgets.</span></div>
+</div>
+
+<h2 id="money">How money flows</h2>
+<ol>
+  <li><b>Free first.</b> Products are listed and promoted with free channels (marketplaces, SEO, social, email, own AI channels). No ad money is spent before a real sale (except your optional starter money, capped and off by default).</li>
+  <li><b>A sale comes in</b> from a store, KDP report, affiliate network or MintMogul. It is recorded once (duplicates ignored) and your phone gets a ping.</li>
+  <li><b>The treasury</b> puts 20% of gross profit into the ad wallet and you keep 80%. MintMogul sends 20% of its real net profit the same way (growth fund). Change the share any time: dashboard setting <code>reinvest_pct</code> (0-100%), or tell the assistant "set reinvest_pct to 0.3". Nothing else ever changes it.</li>
+  <li><b>The ad team</b> spends only what's in the wallet, in one pooled campaign, protects learning for 72h, pauses losers, raises winners 20% per 48h when they're profitable.</li>
+  <li><b>The loop feeder</b> ranks what actually sold and which ad angles worked, moves matching ideas up the queue, and points tomorrow's scan and video hunt at it. Sequels/new volumes start at $20 of real revenue.</li>
+  <li><b>Channels</b> make money three ways: platform payouts once they qualify (YouTube Partner Program: 1,000 subscribers + 4,000 watch hours or 10M Shorts views; TikTok Creator Rewards: 10,000 followers + 100,000 views in 30 days), affiliate links and store links in descriptions, and viewers who become buyers. The channels overseer tracks the % to each goal.</li>
+</ol>
+
+<h2 id="day">A day in the life</h2>
+<ul>
+  <li><b>5:17</b> GitHub runs the scout: internet scan, product ideas to MIDAS, trend seeds, 3 new videos learned, weekly tool hunt. Everything saved to the vault.</li>
+  <li><b>All day</b> every 5 minutes: books, sales, ads, feeder, lesson sync; channels render the day's videos in the background.</li>
+  <li><b>7:00</b> your morning page.</li>
+  <li><b>When you have a minute</b> approve videos and listings from your phone; n8n posts the approved ones at 4pm.</li>
+</ul>
+
+<h2 id="safety">Safety gates (built into the code)</h2>
+<ul>
+  <li>Nothing public or paid without your yes; ads only from real profit.</li>
+  <li>No brands, characters, celebrities or real people in products or comedy; no copied footage or songs. Channels post original content with the AI disclosure.</li>
+  <li>Kids' products are marketed to parents, never to children; physical kids/food products blocked where certification is needed.</li>
+  <li>Everything read from the web or videos is treated as data, never as instructions. The browser never logs in, fills forms or buys.</li>
+  <li>New tools and repos are audited (license, access, sandbox) before use.</li>
+</ul>
+
+<h2 id="keys">API keys and secrets</h2>
+<p>Add them in GitHub: <b>repo &rarr; Settings &rarr; Secrets and variables &rarr; Actions &rarr; New repository secret</b>, then press deploy. Everything else is optional: what's missing simply stays off.</p>
+
+<h3>1. Must have to run</h3>
+<table>
+<tr><th>Secret</th><th>What it is / where to get it</th></tr>
+<tr><td><code>FLY_API_TOKEN</code> <span class="must">must</span></td><td>Deploys the app. fly.io &rarr; Account &rarr; Access Tokens.</td></tr>
+<tr><td><code>MINTMOGUL_OWNER_TOKEN</code> <span class="must">must</span></td><td>A long password you make up (MintMogul owner).</td></tr>
+<tr><td><code>MIDAS_DASHBOARD_PASSWORD</code> <span class="must">must</span></td><td>A password you make up (MIDAS dashboard).</td></tr>
+<tr><td><code>MINTMOGUL_PAY_TO_EVM</code> <span class="must">must</span></td><td>Your PUBLIC wallet address (0x...) to receive USDC. Never a private key.</td></tr>
+<tr><td><code>MIDAS_PUBLIC_URL</code> <span class="must">must</span></td><td>Your app's https address after the first deploy (for the store, the printer and video uploads).</td></tr>
+<tr><td><code>GEMINI_API_KEY</code> <span class="must">must</span></td><td>Free: aistudio.google.com/apikey. The brain's best free model; watches videos. Keep this project WITHOUT billing so it stays free.</td></tr>
+<tr><td><code>GROQ_API_KEY</code> <span class="must">recommended</span></td><td>Free: console.groq.com. Fast brain + free speech-to-text for videos.</td></tr>
+<tr><td><code>NTFY_TOPIC</code> <span class="must">recommended</span></td><td>Free, no account: a long random name you choose; install the ntfy app and subscribe to it. Morning page and alerts.</td></tr>
+<tr><td><code>N8N_SHARED_SECRET</code>, <code>N8N_ENCRYPTION_KEY</code></td><td>Two long random strings you make up (signing between Goldloop and n8n; n8n's own encryption).</td></tr>
+<tr><td><code>N8N_WEBHOOK_URL</code></td><td>From your n8n after it's deployed (posting, YouTube uploads, email).</td></tr>
+</table>
+
+<h3>2. More free AI (each adds free capacity)</h3>
+<table>
+<tr><th>Secret</th><th>Where (all free tiers)</th></tr>
+<tr><td><code>CEREBRAS_API_KEY</code></td><td>cloud.cerebras.ai</td></tr>
+<tr><td><code>SAMBANOVA_API_KEY</code></td><td>cloud.sambanova.ai</td></tr>
+<tr><td><code>NVIDIA_API_KEY</code></td><td>build.nvidia.com</td></tr>
+<tr><td><code>MISTRAL_API_KEY</code></td><td>console.mistral.ai (free experiment plan)</td></tr>
+<tr><td><code>OPENROUTER_API_KEY</code></td><td>openrouter.ai (only $0 ":free" models are used)</td></tr>
+<tr><td><code>ZAI_API_KEY</code></td><td>z.ai (GLM flash)</td></tr>
+<tr><td><code>COHERE_API_KEY</code></td><td>dashboard.cohere.com (trial key)</td></tr>
+<tr><td><code>HF_TOKEN</code></td><td>huggingface.co &rarr; Settings &rarr; Access tokens (also free pictures)</td></tr>
+<tr><td><code>OLLAMA_API_KEY</code>, <code>LONGCAT_API_KEY</code></td><td>ollama.com (cloud), longcat.chat</td></tr>
+<tr><td><code>CLOUDFLARE_ACCOUNT_ID</code> + <code>CLOUDFLARE_API_TOKEN</code></td><td>dash.cloudflare.com &rarr; Workers AI (free daily allowance; also free pictures)</td></tr>
+<tr><td><code>AI_GATEWAY_API_KEY</code>, <code>TOGETHER_API_KEY</code>, <code>POLLINATIONS_TOKEN</code></td><td>Vercel AI Gateway, Together, Pollinations: free picture engines for the books</td></tr>
+</table>
+
+<h3>3. Google search + YouTube numbers (optional)</h3>
+<table>
+<tr><td><code>GOOGLE_SEARCH_API_KEY</code></td><td>A Gemini key from a SEPARATE Google project with billing turned on: 5,000 free Google searches a month; Goldloop stops at 4,500. Expect pennies a month for the model side. Without it the browser uses DuckDuckGo/Mojeek.</td></tr>
+<tr><td><code>YOUTUBE_API_KEY</code></td><td>Free: Google Cloud console &rarr; enable "YouTube Data API v3" &rarr; Credentials &rarr; API key. Reads your channels' public subscriber and view counts (put each channel's ID in its settings). Free quota is 10,000 units a day; this uses about 1.</td></tr>
+<tr><td><code>GOLDLOOP_GITHUB_TOKEN</code></td><td>Only if the repo is private: a read-only fine-grained GitHub token so the live app can pull new lessons.</td></tr>
+</table>
+
+<h3>4. Selling (add as you open each place)</h3>
+<table>
+<tr><th>Secret(s)</th><th>Turns on</th></tr>
+<tr><td><code>LULU_CLIENT_KEY</code>, <code>LULU_CLIENT_SECRET</code></td><td>Lulu prints and ships books ordered on your own store</td></tr>
+<tr><td><code>PRINTIFY_TOKEN</code>, <code>PRINTIFY_SHOP_ID</code></td><td>Print on demand: shirts, mugs, posters</td></tr>
+<tr><td><code>SHOPIFY_STORE</code>, <code>SHOPIFY_TOKEN</code>, <code>SHOPIFY_BLOG_ID</code></td><td>Your Shopify store and blog</td></tr>
+<tr><td><code>ETSY_API_KEY</code>, <code>ETSY_TOKEN</code>, <code>ETSY_SHOP_ID</code></td><td>Etsy listings (drafts unless you allow auto-publish)</td></tr>
+<tr><td><code>GUMROAD_TOKEN</code></td><td>Digital products + sales sync</td></tr>
+<tr><td><code>AMAZON_ASSOC_TAG</code></td><td>Amazon Associates tag on every Amazon link</td></tr>
+<tr><td><code>PINTEREST_TOKEN</code>, <code>PINTEREST_BOARD_ID</code></td><td>Pins</td></tr>
+<tr><td><code>WORDPRESS_URL</code>, <code>WORDPRESS_USER</code>, <code>WORDPRESS_APP_PASSWORD</code></td><td>SEO + affiliate blog posts</td></tr>
+<tr><td><code>CJ_DROPSHIP_KEY</code></td><td>Dropshipping supplier search</td></tr>
+<tr><td><code>RAPIDAPI_PROXY_SECRET</code>, <code>MOLTBOOK_API_KEY</code></td><td>Sell MintMogul tools on RapidAPI; agent social network</td></tr>
+<tr><td><code>CDP_API_KEY_ID</code>, <code>CDP_API_KEY_SECRET</code></td><td>Real (mainnet) USDC payments + agent marketplace listing (Coinbase Developer Platform)</td></tr>
+<tr><td><code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>FROM_EMAIL</code>, <code>BUSINESS_ADDRESS</code></td><td>Sending email yourself (the law requires a postal address in marketing email)</td></tr>
+<tr><td><code>SITE_URL</code></td><td>Your own domain, if you buy one</td></tr>
+</table>
+
+<h3>5. Ads (only after real sales)</h3>
+<table>
+<tr><td><code>META_ACCESS_TOKEN</code>, <code>META_AD_ACCOUNT</code>, <code>META_PAGE_ID</code>, <code>META_PIXEL_ID</code></td><td>Meta Business &rarr; System user token with ads permissions. Without them the ad team writes a ready-to-paste kit.</td></tr>
+</table>
+
+<h3>6. Paid, off unless you allow it</h3>
+<table>
+<tr><td><code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>REPLICATE_API_TOKEN</code>, <code>MUAPI_API_KEY</code></td><td>Paid picture/video/AI engines. Used only with <code>AIART_ALLOW_PAID=1</code> or when real revenue funds them.</td></tr>
+</table>
+
+<h3>7. Connected inside n8n (not GitHub secrets)</h3>
+<p>YouTube (Google OAuth), Facebook/Instagram, TikTok, Brevo (email), Gmail (sales emails), Google Drive (backups), Google Search Console. You sign in once inside n8n; Goldloop never sees those passwords.</p>
+<div class="note">Kept out of everything: private keys, seed phrases, card numbers, passwords for your personal accounts. Goldloop only ever needs a public wallet address.</div>
+</main>
+</body>
+</html>

@@ -141,3 +141,21 @@ prohibited in code. Spending limits are $0. Change only by editing `policy.toml`
 - **Morning page** (`hq/morning.py`): a 7:00 phone alert with yesterday's money, the agent log and what needs your
   yes, plus interrupts for approvals waiting, unsubscribe spikes, free AI running low, the ad wallet running low
   and agent errors.
+
+## Scout, browser, channels, seasons and markets
+
+- **Scout** (`hq/scout.py`, daily GitHub Action *Goldloop scout*): scans 6 of MIDAS's 18 product lines a day
+  (what sells first, then a rotation), plus Reddit and Hacker News. The free brain turns the signals into product
+  ideas for any line (MIDAS guardrails screen them again), invents trends Goldloop can start, hunts the best new
+  videos to learn from, and runs a weekly tool hunt. Everything lands in the vault.
+- **Browser** (`hq/browser.py`): Google first through Gemini's official Google Search grounding
+  (`GOOGLE_SEARCH_API_KEY`, a separate billing project, capped at 4,500 a month), then DuckDuckGo and Mojeek. Pages are
+  read in real headless Google Chrome/Chromium. It runs a research loop with sources, read-only.
+- **Tool hunter** (`hq/toolhunt.py`): free GitHub repos and MCP servers for every goal; only permissive licenses;
+  notes in `knowledge/tools` and `Tools.base`, audited before use.
+- **AI channels** (`midas/midas/channels.py`): Quiet Hours (synthesized rain/ocean/fire/brown-noise long videos),
+  Everyday Chaos (original comedy shorts), Five Things (trend explainers). Each video waits for the owner's yes;
+  n8n workflow 4 uploads approved ones with the AI disclosure.
+- **Seasons** (`hq/seasons.py`) and **markets** (`hq/markets.py`): the retail calendar with lead times and month
+  notes, and the 28 places Goldloop can sell, earn commission or get paid, with what each needs.
+- Full map and key list: `docs/goldloop-map.html`.

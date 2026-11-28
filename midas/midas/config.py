@@ -12,7 +12,7 @@ DEFAULTS = {
     "mode": "simulation",            # simulation | live   (live requires connected accounts)
     # --- funding: start with $0 for ads; ads are paid only from money the business has earned ---
     "funding_mode": "bootstrap",     # bootstrap = ad wallet funded by sales | fixed = owner-funded daily cap
-    "reinvest_pct": 0.8,
+    "reinvest_pct": 0.2,             # ADS GET 20% of gross profit from real sales; you keep 80%. Your manual dial (0-100%).
     "ads_structure": "team",         # team = marketing agents run ONE pooled campaign for all books | per_product (old)
     "ads_objective": "traffic",      # traffic (Amazon/Etsy links) | sales (needs META_PIXEL_ID on your own shop)
     "starter_ad_usd": 0.0,           # optional owner-paid test money BEFORE the first sale (total, one time; e.g. 10)

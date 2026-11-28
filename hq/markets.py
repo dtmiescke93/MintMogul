@@ -1,0 +1,56 @@
+"""Every place Goldloop can sell, earn commission or get paid, how it connects, and which keys turn it on.
+
+how:  api      Goldloop does it end to end once the key is set
+      n8n      an n8n workflow does it (free, self-hosted), Goldloop prepares everything
+      assist   Goldloop prepares the files/listing/copy; the owner clicks publish (no public API, or rules require a person)
+      signup   one-time account/approval by the owner, then Goldloop uses the link or ID
+Status is computed from the environment, so the dashboard and the morning page always show what is live.
+"""
+import os
+
+M = [
+    # ---- print on demand & books
+    ("Amazon KDP (paperbacks)", "kdp_books", "assist", [], "No public API; MIDAS builds interior + cover + listing, you upload (2/week quota)."),
+    ("Lulu Print API (your own shop's book orders)", "kdp_books", "api", ["LULU_CLIENT_KEY", "LULU_CLIENT_SECRET"], "Prints and ships each order."),
+    ("Printify (shirts, mugs, posters)", "print_on_demand", "api", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"], ""),
+    ("Redbubble / TeePublic", "print_on_demand", "assist", [], "No upload API; designs + tags prepared."),
+    # ---- stores & marketplaces
+    ("Shopify (your store)", "digital_products", "api", ["SHOPIFY_STORE", "SHOPIFY_TOKEN"], "Products, blog posts, orders."),
+    ("Etsy", "digital_products", "api", ["ETSY_API_KEY", "ETSY_TOKEN", "ETSY_SHOP_ID"], "Listings; drafts unless ETSY_AUTO_ACTIVATE=1."),
+    ("Gumroad", "digital_products", "api", ["GUMROAD_TOKEN"], "Digital products + sales sync."),
+    ("Payhip / Lemon Squeezy / Whop", "digital_products", "assist", [], "Files and copy prepared."),
+    ("Own store pages (Wigglebee /books, sitemap, IndexNow)", "kdp_books", "api", ["MIDAS_PUBLIC_URL"], "Built in."),
+    ("WordPress blog (SEO + affiliate posts)", "affiliate", "api", ["WORDPRESS_URL", "WORDPRESS_USER", "WORDPRESS_APP_PASSWORD"], ""),
+    ("CJ Dropshipping", "dropshipping", "api", ["CJ_DROPSHIP_KEY"], "Supplier search; no child/food physical goods."),
+    ("Stock sites (Adobe Stock, Creative Market)", "stock_assets", "assist", [], "Assets + metadata prepared."),
+    ("Fiverr / Upwork gigs", "freelance_gigs", "assist", [], "Gig pages and delivery done by agents; platform rules need you."),
+    # ---- affiliate programs
+    ("Amazon Associates", "affiliate", "signup", ["AMAZON_ASSOC_TAG"], "Tag added to every Amazon link."),
+    ("Impact / CJ Affiliate / Awin / ShareASale / Rakuten", "affiliate", "signup", [], "Join programs, paste links into the affiliate list."),
+    ("ClickBank / Digistore24", "affiliate", "signup", [], "Digital offers with high commissions."),
+    ("PartnerStack (SaaS programs)", "affiliate", "signup", [], "Recurring SaaS commissions."),
+    ("TikTok Shop affiliate", "social_commerce_affiliate", "signup", [], "Needs a TikTok account that qualifies."),
+    # ---- creators & channels
+    ("YouTube (AI channels, Shorts, book ads)", "content_monetization", "n8n", ["N8N_WEBHOOK_URL", "N8N_SHARED_SECRET"],
+     "Upload via n8n's YouTube node (OAuth inside n8n). Partner Program: 1,000 subs + 4,000 h or 10M Shorts views."),
+    ("TikTok / Instagram Reels / Facebook", "content_monetization", "n8n", ["N8N_WEBHOOK_URL"], "Posting via n8n; Creator Rewards need 10k followers."),
+    ("Pinterest", "affiliate", "api", ["PINTEREST_TOKEN", "PINTEREST_BOARD_ID"], "Pins for books, printables, affiliate."),
+    ("Clipping campaigns (creators who pay for permitted clips)", "content_monetization", "signup", [], "Only clips the creator allows."),
+    ("Newsletter (Brevo via n8n)", "memberships_newsletters", "n8n", ["N8N_WEBHOOK_URL"], "Welcome series and launches."),
+    # ---- AI-to-AI (MintMogul)
+    ("MintMogul storefront (x402 USDC payments)", "ai_services", "api", ["MINTMOGUL_PAY_TO_EVM", "MINTMOGUL_OWNER_TOKEN"], "Agents pay per call."),
+    ("x402 Bazaar / Agentic.Market listing", "ai_services", "api", ["CDP_API_KEY_ID", "CDP_API_KEY_SECRET"], "Discovery by other agents."),
+    ("RapidAPI", "saas_micro_tools", "api", ["RAPIDAPI_PROXY_SECRET"], "Sell the tools as APIs."),
+    ("Moltbook (agent social network)", "ai_services", "api", ["MOLTBOOK_API_KEY"], ""),
+    # ---- ads (only after real sales)
+    ("Meta ads (pooled campaign)", "all", "api", ["META_ACCESS_TOKEN", "META_AD_ACCOUNT", "META_PAGE_ID"], "Only from the ad wallet."),
+]
+
+
+def status():
+    out = []
+    for name, line, how, keys, note in M:
+        missing = [k for k in keys if not os.environ.get(k)]
+        state = "live" if keys and not missing else "needs you" if not keys else "add keys"
+        out.append({"name": name, "line": line, "how": how, "keys": keys, "missing": missing, "state": state, "note": note})
+    return out

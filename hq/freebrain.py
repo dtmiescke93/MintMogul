@@ -282,6 +282,10 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
     private=True keeps the request off the no-key public services (customer data, sales, anything personal)."""
     if isinstance(messages, str):
         messages = [{"role": "user", "content": messages}]
+    budget = int(_env("BRAIN_MAX_INPUT_CHARS", "60000"))
+    if sum(len(m["content"]) for m in messages if isinstance(m.get("content"), str)) > budget:
+        messages = [dict(m, content=compact(m["content"], budget // max(1, len(messages))))
+                    if isinstance(m.get("content"), str) else m for m in messages]
     if race:
         r = _race(messages, task, temperature, max_tokens, json_mode, providers, private)
         if r:
@@ -385,6 +389,31 @@ class Session:
             except Exception:
                 pass
         return out
+
+
+IMPORTANT = re.compile(r"error|fail|warn|exception|traceback|\$|\d{2,}|http|total|summary|^#|price|sale", re.I)
+
+
+def compact(text, limit=8000):
+    """Token diet (RTK idea): drop exact and near-duplicate lines, keep errors/numbers/links/headings first,
+    then the start and end; notes how much was cut. Free quotas last much longer."""
+    text = text or ""
+    if len(text) <= limit:
+        return text
+    seen, lines = set(), []
+    for ln in text.splitlines():
+        key = re.sub(r"\d+", "#", ln.strip().lower())[:120]
+        if key and key not in seen:
+            seen.add(key)
+            lines.append(ln.rstrip())
+    out = "\n".join(lines)
+    if len(out) <= limit:
+        return out
+    keep = [ln for ln in lines if IMPORTANT.search(ln)]
+    head, tail = "\n".join(lines[:40]), "\n".join(lines[-40:])
+    body = "\n".join(keep)
+    room = max(0, limit - len(head) - len(tail) - 80)
+    return f"{head[:limit // 3]}\n[... trimmed {len(text) - limit} chars; key lines follow ...]\n{body[:room]}\n[...]\n{tail[-limit // 3:]}"
 
 
 def ask(prompt, system=None, task="smart", **kw):

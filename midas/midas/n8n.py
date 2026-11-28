@@ -70,6 +70,24 @@ def public_url(db, build_id, name):
 
 def handle(db, action, data, engine=None):
     from . import sales_sync
+    if action == "trend_seed":                          # trends Goldloop starts itself (from the daily scan)
+        seeds = [{k: str(x.get(k, ""))[:200] for k in ("name", "format", "hashtag", "channel")}
+                 for x in (data.get("seeds") or [])[:5] if isinstance(x, dict) and x.get("name")]
+        old = db.get_setting("trend_seeds") or []
+        db.set_setting("trend_seeds", (old + seeds)[-20:])
+        return {"ok": True, "saved": len(seeds)}
+    if action == "channel_stats":                       # subscribers/followers/views from n8n or other platforms
+        from . import channels
+        channels.record_stats(db, data.get("stats") or [])
+        return {"ok": True, "progress": channels.progress(db)}
+    if action in ("channel_videos", "channel_uploaded", "channel_decide"):
+        from . import channels
+        if action == "channel_videos":                      # n8n workflow 4: what to upload next
+            return {"ok": True, "videos": channels.next_uploads(db, int(data.get("n", 2) or 2))}
+        if action == "channel_uploaded":
+            channels.mark_uploaded(db, str(data.get("id", "")), str(data.get("url", ""))[:300])
+            return {"ok": True}
+        return {"ok": True, "item": channels.decide(db, str(data.get("id", "")), bool(data.get("approve")))}
     if action == "sale":
         if not data.get("sale_id"):
             return {"ok": False, "error": "sale_id required (so the same email is never counted twice)"}
@@ -80,8 +98,10 @@ def handle(db, action, data, engine=None):
         return _post_result(db, data)
     if action == "content":
         return {"posts": next_posts(db, int(data.get("n", 3)))}
-    if action == "video":
-        return {"videos": next_videos(db, int(data.get("n", 1)))}
+    if action == "video":                        # book ad shorts + approved channel videos (each handed out once)
+        from . import channels
+        n = int(data.get("n", 1) or 1)
+        return {"videos": next_videos(db, n) + channels.next_uploads(db, n, claim=True)}
     if action == "demand":
         return demand_signals(db, data.get("terms") or [], str(data.get("source") or "n8n")[:30])
     if action == "backup":
@@ -184,24 +204,34 @@ def next_videos(db, n=1):
 
 
 def demand_signals(db, terms, source):
-    """Trend words n8n found (Reddit parents/teachers threads...) -> new book ideas, through the same guardrails."""
-    from . import guardrails
+    """Demand the scout or n8n found -> new product ideas for ANY product line, through the same guardrails.
+    Items: {"term", "count"} (book line, as before) or {"title", "avenue", "count", "why"} for any other line."""
+    from . import avenues, guardrails
     made = []
     for t in terms[:20]:
-        term = " ".join(str(t.get("term", "")).split())[:40].strip().title() if isinstance(t, dict) else ""
-        count = int(t.get("count", 1) or 1) if isinstance(t, dict) else 1
+        if not isinstance(t, dict):
+            continue
+        term = " ".join(str(t.get("term") or t.get("title") or "").split())[:60].strip()
+        count = int(t.get("count", 1) or 1) if str(t.get("count", 1)).isdigit() else 1
+        avenue = t.get("avenue") if t.get("avenue") in avenues.AVENUES else "kdp_books"
         if len(term) < 3:
             continue
-        title = f"{term} Coloring Book for Kids"
+        if avenue == "kdp_books" and not t.get("title"):
+            title = f"{term[:40].title()} Coloring Book for Kids"
+        else:
+            title = " ".join(str(t.get("title") or term).split())[:90]
         if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (title,)) or \
            db.one("SELECT id FROM products WHERE lower(name)=lower(?)", (title,)):
             continue
-        ok, why = guardrails.check_product(title, "parents", avenue="kdp_books")
+        ok, why = guardrails.check_product(title, term, str(t.get("why", "")), avenue=avenue)
         if not ok:
             continue
-        db.insert("opportunities", title=title, avenue="kdp_books", niche=term.lower(), source=source,
-                  score=round(min(.85, .45 + .05 * count), 2), est_price=7.99, status="queued",
-                  reason=f"{count} mentions in {source}", data={"signal": source, "mentions": count})
+        price = avenues.AVENUES[avenue].get("price", 9.99)
+        price = price[0] if isinstance(price, (list, tuple)) else price
+        db.insert("opportunities", title=title, avenue=avenue, niche=term.lower()[:60], source=source,
+                  score=round(min(.85, .45 + .05 * count), 2), est_price=float(price or 9.99), status="queued",
+                  reason=(str(t.get("why")) or f"{count} signals in {source}")[:300],
+                  data={"signal": source, "mentions": count})
         made.append(title)
     if made:
         db.log("info", "n8n", f"{len(made)} new ideas from {source}: " + ", ".join(made)[:300])
@@ -242,4 +272,15 @@ def status_brief(db):
                                                       for k, v in (hq.get("businesses") or {}).items()},
             "ads": {"budget_per_day": a["budget"], "active_ads": len(a["active_ads"]), "spend": a["spend"], "sales": a["sales"]},
             "store_pages": len(site.urls(db)), "subscribers": db.one("SELECT COUNT(*) n FROM subscribers")["n"],
-            "queued_ideas": db.one("SELECT COUNT(*) n FROM opportunities WHERE status='queued'")["n"], "your_tasks": tasks}
+            "queued_ideas": db.one("SELECT COUNT(*) n FROM opportunities WHERE status='queued'")["n"], "your_tasks": tasks,
+            "next": _next(db)}
+
+
+def _next(db):
+    """The loop feeder's plan (what sells -> what to make, say and study next)."""
+    try:
+        n = db.get_setting("goldloop_next") or {}
+        n = json.loads(n) if isinstance(n, str) else n
+        return {k: n.get(k) for k in ("themes", "angles", "hunt", "avenues")} if n else {}
+    except Exception:
+        return {}

@@ -74,7 +74,7 @@ and licensed or regulated services (loans, insurance, credit repair, legal, tax,
 
 **Bootstrap funding (default): no ad money until it sells.**
 - Before the first sale, every product is sold through free channels only.
-- After that, ads are paid from an **ad wallet**: `reinvest_pct` (80%) of gross profit from sales, minus everything
+- After that, ads are paid from an **ad wallet**: `reinvest_pct` (20%, your dial) of gross profit from sales, minus everything
   already spent on ads and listing fees. Ad spend can never exceed what the business has earned. A test checks this
   every cycle in 3 different markets.
 - Switch to "fixed" on the Organic tab if you'd rather fund ads yourself.

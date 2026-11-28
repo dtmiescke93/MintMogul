@@ -25,7 +25,6 @@ TUNABLE = {
     "scale_step": (0.15, 0.6),
     "max_active_tests": (6, 20),
     "default_test_budget": (3.0, 9.0),
-    "reinvest_pct": (0.3, 1.0),
     "launch_per_cycle": (2, 10),
 }
 

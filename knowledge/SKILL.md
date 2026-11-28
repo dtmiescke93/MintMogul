@@ -44,3 +44,38 @@ File: `knowledge/videos/137-ai-agents-run-a-whole-company-one-job-and-one-writte
 4. Log one line per run to the agent log
 5. Show its count on the scoreboard
 
+## 4 Claude Code plugins that cut token use: Ponytail, Graphify, RTK, UI UX Pro Max (tools, agents, automation)
+
+File: `knowledge/videos/4-claude-code-plugins-that-cut-token-use-ponytail-graphify-r.md`. Shows four add-ons for Claude Code that make the same work cheaper. Ponytail keeps generated code lean (on screen: about half the code for the same 'add a date picker' task). Graphify builds a graph of the codebase so the agent reads only the files that matter (fewer tokens per task). RTK filters noisy command output such as test runs before the model sees it (on screen: up to 50%, captions say 90%, fewer tokens). UI UX Pro Max gives Claude 50+ ready design styles and commands. Names come from the screen; install details were not shown.
+
+**Tool `token-diet`**: Before sending logs, transcripts or pages to an LLM
+
+1. Drop repeated and near-duplicate lines
+2. Keep errors, numbers, headings and the last summary
+3. Cap each section; note what was cut
+4. Send only the parts the question needs
+
+## Everything Claude Code: the open harness of agents, skills, hooks and MCP configs (tools, agents, mcp, automation)
+
+File: `knowledge/videos/everything-claude-code-the-open-harness-of-agents-skills-hoo.md`. Introduces 'Everything Claude Code', a very popular open repository (a GitHub star count of 182,000 is shown) that grew out of a hackathon: production agents, skills, hooks, MCP configurations and rules for Claude Code and other coding agents, with folders for .claude, .codex, .cursor, .gemini and more. The video highlights its security review covering settings, MCP servers, access and permissions, which shows how much an unaudited setup exposes. Repo URL not shown in full; the frames show the owner 'affaan-m'.
+
+**Tool `tool-adoption-audit`**: Before adding any repo, skill or MCP server to Goldloop
+
+1. Confirm license (MIT/Apache/BSD = ok)
+2. Read what it can access: files, network, keys
+3. Run it in a sandbox first
+4. Keep secrets out of its reach
+5. Record it in the vault with the decision
+
+## AI-run GTA 6 clipping page: transcribe, cut, caption, post vertical clips (video, social, content, automation, marketing)
+
+File: `knowledge/videos/ai-run-gta-6-clipping-page-transcribe-cut-caption-post-verti.md`. Claims AI can run a GTA 6 'clipping' page making up to $10K a month. The flow on screen: paste a prompt into Claude/Grok; it transcribes source YouTube videos, finds exact cut points from word timings, and a script renders vertical 1080x1920 clips with a hook line on top and a credit line ('Clip: TheGamingRevolution on YouTube'). Example hooks: 'There's a Bigfoot in GTA 6', 'Free $1,000 early in GTA 6', 'Stop losing your cash in GTA 6'. A new page 'GTA 6 Field Guide' (@gta6fieldguide) is set up. The TikTok Creator Rewards screen shows the rules: 18+, at least 10,000 followers, 100,000 views in the last 30 days, original content, videos at least one minute long.
+
+**Tool `vertical-clip-maker`**: Turning long footage you may use into short vertical clips
+
+1. Get a timed transcript
+2. Pick 20-60s moments with a clear payoff
+3. Write a 4-8 word hook per clip
+4. Render 1080x1920 with hook on top and credit line
+5. Post only original or permitted footage; queue for approval
+

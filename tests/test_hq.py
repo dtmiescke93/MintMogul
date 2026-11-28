@@ -20,11 +20,11 @@ def test_company_loop_one_pnl_growth_fund_and_sale_stream(tmp_path, monkeypatch)
     monkeypatch.setattr(bus, "announce_sale", lambda biz, amt, what: sales.append((biz, amt)))
     s = loop.cycle(tmp_path, midas_port=1, mm_port=1)
     assert s["businesses"]["mintmogul"]["pnl"]["revenue"] == 40              # simulated money never counts
-    assert s["company"]["growth_fund_to_midas"] == 20                         # 50% of MintMogul's real profit
+    assert s["company"]["growth_fund_to_midas"] == 8                          # 20% of MintMogul's real profit
     assert sales == []                                                        # first run only bookmarks old sales
     mm.x("INSERT INTO ledger (ts,kind,amount,order_id,product_id,marketplace,simulated,memo) VALUES (2,'revenue',10,NULL,NULL,'x402',0,'Data feed')")
     s = loop.cycle(tmp_path, midas_port=1, mm_port=1)
-    assert sales == [("MintMogul", 10.0)] and s["company"]["growth_fund_to_midas"] == 25
+    assert sales == [("MintMogul", 10.0)] and s["company"]["growth_fund_to_midas"] == 10
     loop.cycle(tmp_path, midas_port=1, mm_port=1)
     assert len(sales) == 1                                                    # each sale announced once
     st = json.loads((tmp_path / "hq" / "status.json").read_text())
@@ -36,4 +36,4 @@ def test_company_loop_one_pnl_growth_fund_and_sale_stream(tmp_path, monkeypatch)
     mdb = DB(tmp_path / "midas" / "midas.db", quiet=True)
     mdb.set_setting("mode", "live")
     w = engine.Engine(mdb).wallet(config.all_settings(mdb))
-    assert w["company_fund"] == 25 and w["available"] >= 25 and not w["pre_sale"]
+    assert w["company_fund"] == 10 and w["available"] >= 10 and not w["pre_sale"]

@@ -1051,3 +1051,27 @@ def test_realistic_prompts_and_detail_lines_stay_colorable(tmp_path):
     sizes = ndimage.sum(np.ones_like(space), space, range(1, k + 1))
     px_in = trace.DPI
     assert sizes.min() >= trace.AGE["older"]["min_in2"] * px_in * px_in * .3   # no slivers too small to color
+
+
+def test_channel_studio_makes_original_videos_that_wait_for_a_yes(tmp_path, monkeypatch):
+    import numpy as np
+    from midas import channels as C, config, n8n
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    monkeypatch.setenv("PUBLIC_URL", "https://midas.example")
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    a = C.soundscape({"rain": 1, "thunder": .5}, 8, 1)
+    assert a.shape == (8 * C.SR, 2) and 0.3 < np.abs(a).max() <= .61
+    calm = C.make_calm(db, recipe="ocean", hours=0.003, seed=3)
+    assert calm["status"] == "needs_yes" and calm["synthetic"] and not calm["made_for_kids"]
+    brain = lambda p: {"title": "Monday Mood", "hook": "Monday be like", "lines": ["Alarm", "Snooze", "Alarm again", "Coffee"], "tags": ["monday"]}
+    short = C.make_short(db, "comedy", "mondays", brain, seed=2)
+    assert short and short["seconds"] <= 60
+    assert C.make_short(db, "comedy", "x", lambda p: {"title": "Elon Musk cooks", "hook": "x", "lines": ["a", "b"]}) is None
+    assert n8n.handle(db, "video", {"n": 2})["videos"] == []                 # nothing goes out without the owner's yes
+    C.decide(db, short["id"], True)
+    C.decide(db, calm["id"], False)
+    vids = n8n.handle(db, "video", {"n": 2})["videos"]
+    assert [v["id"] for v in vids] == [short["id"]] and "/ch/" in vids[0]["video_url"] and vids[0]["shorts"]
+    assert n8n.handle(db, "video", {"n": 2})["videos"] == []                 # handed out once
+    assert not __import__("pathlib").Path(calm["file"]).exists()             # rejected video deleted
