@@ -144,8 +144,8 @@ prohibited in code. Spending limits are $0. Change only by editing `policy.toml`
 
 ## Scout, browser, channels, seasons and markets
 
-- **Scout** (`hq/scout.py`, daily GitHub Action *Goldloop scout*): scans 6 of MIDAS's 18 product lines a day
-  (what sells first, then a rotation), plus Reddit and Hacker News. The free brain turns the signals into product
+- **Scout** (`hq/scout.py`, daily GitHub Action *Goldloop scout*): one scout per product line (18), all running
+  every day, each with its own search seeds, communities and video topic; reports in `knowledge/scans/<line>/`. The free brain turns the signals into product
   ideas for any line (MIDAS guardrails screen them again), invents trends Goldloop can start, hunts the best new
   videos to learn from, and runs a weekly tool hunt. Everything lands in the vault.
 - **Browser** (`hq/browser.py`): Google first through Gemini's official Google Search grounding

@@ -5,7 +5,8 @@ pull alone, and the chief of staff (one free-brain call for all sectors) writes 
 Reports go to the status page, the morning page and the assistant ("sectors" tool).
 
   sector      watches                                       may do alone (everything else is a recommendation)
-  products    ideas, launches, sales by product line        nothing (the engine + guardrails act)
+  products    ideas, launches, sales by line, each line     nothing (the engine + guardrails act)
+              scout's ideas this week (18 line scouts)
   books       builds, KDP quota, quality                    nothing
   affiliate   programs live, affiliate content, clicks      nothing
   channels    videos, approvals, subscribers, payout goals  more videos where audiences grow, fewer where not
@@ -42,6 +43,8 @@ def collect(mdb, status=None):
                      "new_ideas_7d": int(_one(mdb, "SELECT COUNT(*) n FROM opportunities WHERE created>?", week).get("n") or 0)
                      if _has(mdb, "opportunities", "created") else None,
                      "by_line": [dict(r) for r in lines],
+                     "scout_ideas_7d": {r["avenue"]: r["n"] for r in mdb.q(
+                         "SELECT avenue, COUNT(*) n FROM opportunities WHERE source LIKE 'scout:%' AND created>? GROUP BY avenue", (week,))},
                      "lines_selling": len([r for r in lines if r["revenue"] > 0])}
     s["books"] = {"builds_7d": int(_one(mdb, "SELECT COUNT(*) n FROM builds WHERE created>?", week).get("n") or 0)
                   if _has(mdb, "builds", "created") else None,
@@ -110,6 +113,13 @@ def check(s):
     p = s["products"]
     if p["queued_ideas"] < 5:
         f["products"].append("Idea queue is low: the scout should run (Actions > Goldloop scout).")
+    try:
+        from hq.scout import LINE_SCOUTS
+        quiet = [LINE_SCOUTS[a][0] for a in LINE_SCOUTS if not p.get("scout_ideas_7d", {}).get(a)]
+        if p.get("scout_ideas_7d") and quiet:
+            f["products"].append(f"{len(quiet)} line scout(s) found nothing this week: " + ", ".join(quiet[:4]))
+    except Exception:
+        pass
     if p["by_line"] and not p["lines_selling"]:
         f["products"].append("No product line has a real sale yet: keep everything on free channels.")
     if (s["books"].get("builds_7d") or 0) == 0:

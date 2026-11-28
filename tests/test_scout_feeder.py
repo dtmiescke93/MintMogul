@@ -35,8 +35,9 @@ def test_feeder_ranks_real_winners_and_moves_matching_ideas_up(tmp_path):
     assert n8n.status_brief(db)["next"]["themes"][0]["theme"] == "dinosaur"
 
 
-def test_scan_covers_every_product_line_and_sends_safe_ideas(tmp_path, monkeypatch):
+def test_every_product_line_has_its_own_scout(tmp_path, monkeypatch):
     monkeypatch.setattr(learn, "KB", tmp_path / "kb")
+    seen_subs = []
 
     def fake_get(url, timeout=20, as_json=True):
         if "amazon" in url:
@@ -44,6 +45,7 @@ def test_scan_covers_every_product_line_and_sends_safe_ideas(tmp_path, monkeypat
         if "google" in url:
             return ["q", ["printable meal planner for busy moms", "chrome extension to summarize pdf"]]
         if "reddit" in url:
+            seen_subs.append(url.split("/r/")[1].split("/")[0])
             return {"data": {"children": [{"data": {"title": "I need a simple invoice template", "score": 900,
                                                     "num_comments": 80, "permalink": "/r/x/1", "over_18": False}}]}}
         if "algolia" in url:
@@ -52,21 +54,30 @@ def test_scan_covers_every_product_line_and_sends_safe_ideas(tmp_path, monkeypat
 
     monkeypatch.setattr(scout, "_get", fake_get)
     monkeypatch.setattr(scout.time, "sleep", lambda s: None)
-    monkeypatch.setattr(scout, "_focus", lambda: {"avenues": ["digital_products"], "themes": []})
-    monkeypatch.setattr(scout.freebrain, "ask", lambda *a, **k: "Brief: planners and templates are hot.")
-    monkeypatch.setattr(scout.freebrain, "ask_json", lambda *a, **k: {"ideas": [
-        {"title": "Busy Mom Printable Meal Planner", "avenue": "digital_products", "why": "suggestions", "count": 3},
-        {"title": "PDF Summarizer Chrome Extension", "avenue": "saas_micro_tools", "why": "suggestions", "count": 2},
-        {"title": "Bluey Party Pack", "avenue": "digital_products", "why": "x", "count": 9},
-        {"title": "Mystery", "avenue": "not_a_line", "why": "x"}]})
-    sent = {}
-    monkeypatch.setattr(scout, "send_demand", lambda items: sent.setdefault("i", items) and {"ok": True, "ideas": ["x"]})
+    monkeypatch.setattr(scout, "_focus", lambda: {"avenues": ["saas_micro_tools"], "themes": []})
+    monkeypatch.setattr(scout.freebrain, "ask", lambda *a, **k: "Brief.")
+    asked = []
+
+    def fake_json(prompt, **k):
+        asked.append(prompt)
+        if "trends WE can start" in prompt:
+            return {"seeds": []}
+        return {"ideas": [{"title": "Busy Mom Printable Meal Planner", "avenue": "digital_products", "why": "searches", "count": 3},
+                          {"title": "Bluey Party Pack", "avenue": "digital_products", "why": "x"}]}
+
+    monkeypatch.setattr(scout.freebrain, "ask_json", fake_json)
+    sent = []
+    monkeypatch.setattr(scout, "send_demand", lambda items, source="": sent.append((source, items)) or {"ok": True, "ideas": []})
     r = scout.scan()
-    assert r["lines"][0] == "digital_products" and len(r["lines"]) == 6       # what sells first, then the rotation
-    assert {i["avenue"] for i in sent["i"]} == {"digital_products", "saas_micro_tools"}
-    assert not any("Bluey" in i["title"] for i in sent["i"])                     # characters never become products
-    note = next((tmp_path / "kb" / "scans").glob("*.md")).read_text()
-    assert "Busy Mom Printable Meal Planner" in note and "invoice template" in note and "New open MCP server" in note
+    assert len(r["lines"]) == 18 and r["lines"][0] == "saas_micro_tools"          # what sells goes first
+    assert {src for src, _ in sent} == {f"scout:{a}" for a in scout.LINE_SCOUTS}  # every line's own scout reported
+    for src, items in sent:                                                       # each scout only fills its own line
+        assert all(i["avenue"] == src.split(":")[1] for i in items) and not any("Bluey" in i["title"] for i in items)
+    assert "Micro-SaaS Scout" in asked[0] and {"SaaS", "KDP", "Etsy", "NewTubers"} <= set(seen_subs)
+    kb = tmp_path / "kb" / "scans"
+    assert (kb / "kdp_books").is_dir() and len(list(kb.glob("*/*.md"))) == 18
+    overview = next(kb.glob("*.md")).read_text()
+    assert "Every line's scout" in overview and "Dropshipping Scout" in overview and "New open MCP server" in overview
 
 
 def test_midas_takes_ideas_for_any_product_line(tmp_path):
