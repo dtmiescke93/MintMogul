@@ -1,4 +1,4 @@
-"""The parent company loop: one P&L across businesses, growth fund, one sale stream."""
+"""The Goldloop cycle: one P&L across businesses, growth fund, one sale stream."""
 import json
 import sys
 from pathlib import Path

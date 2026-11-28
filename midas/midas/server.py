@@ -206,13 +206,13 @@ JOBS = {}                    # background jobs (picture import) -> status
 
 
 def _hq_status():
-    """The parent company's view of every business (written by hq/loop.py every 5 minutes)."""
+    """Goldloop's view of every engine it runs (written by hq/loop.py every 5 minutes)."""
     import os
     f = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "hq" / "status.json"
     try:
         return json.loads(f.read_text())
     except Exception:
-        return {"brand": os.environ.get("BRAND_NAME") or "", "pending": "the company loop hasn't run yet"}
+        return {"brand": "Goldloop", "pending": "the Goldloop cycle hasn't run yet"}
 
 
 def _rate_ok(ip, per_min=20):

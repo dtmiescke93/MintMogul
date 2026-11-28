@@ -25,14 +25,16 @@ python -m mintmogul approve-product <slug>     # owner: release an LLM-built pro
 pytest -q tests                                # 77 core tests
 ```
 
-## One company, one loop (`hq/`)
-MintMogul and MIDAS are not two projects side by side: they run as **one company** under one brand (`BRAND_NAME`).
-`hq/` is the company layer, run by the supervisor every 5 minutes in its own process:
-- **One treasury**: both businesses' REAL books added into one profit-and-loss (simulated money never counts).
+## Goldloop: one system, one loop (`hq/`)
+**Goldloop** is the owner's own software. MintMogul and MIDAS are its engines, not separate projects: they run as one
+closed loop. Goldloop's name is private (dashboard and owner alerts only); every product carries its own name
+(Wigglebee Books coloring books, MintMogul's tools), never "Goldloop". `hq/` is the Goldloop layer, run by the
+supervisor every 5 minutes in its own process:
+- **One treasury**: both engines' REAL books added into one profit-and-loss (simulated money never counts).
 - **Growth fund**: `HQ_GROWTH_FUND_PCT` (default 50%) of MintMogul's real net profit becomes ad and AI money for MIDAS
   (MintMogul sells to AI agents and needs no ads). Every transfer is written to `/data/hq/journal.jsonl`.
-- **One event stream**: MintMogul's real sales are announced exactly like MIDAS's: phone push (ntfy) and n8n, tagged by business.
-- **One view**: the MIDAS dashboard opens with the company card (both businesses' revenue, profit, health, growth fund);
+- **One event stream**: MintMogul's real sales are announced exactly like MIDAS's: phone push (ntfy) and n8n, tagged by engine.
+- **One view**: the dashboard opens with the Goldloop card (both engines' revenue, profit, health, growth fund);
   `/api/hq` serves it. One supervisor, one Fly machine, one volume, one n8n, one watchdog, one backup.
 
 ## MIDAS lives here too (`midas/`)

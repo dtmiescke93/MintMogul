@@ -52,7 +52,7 @@ async function loadCompany() {
   let h; try { h = await api("/api/hq"); } catch (e) { return; }
   if (!h || !h.company) return;
   $("#hq-card").style.display = "";
-  $("#hq-brand").textContent = h.brand || "Company";
+  $("#hq-brand").textContent = h.brand || "Goldloop";
   $("#hq-rev").textContent = fmt$(h.company.real_revenue, 2); $("#hq-net").textContent = fmt$(h.company.real_net_profit, 2);
   $("#hq-fund").textContent = fmt$(h.company.growth_fund_to_midas, 2);
   $("#hq-fund-f").textContent = Math.round(h.company.growth_fund_pct * 100) + "% of MintMogul real profit";

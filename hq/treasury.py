@@ -1,6 +1,6 @@
-"""One treasury for the whole company.
+"""One treasury for everything Goldloop runs.
 
-Each business keeps its own books (they stay the source of truth). The treasury reads them, adds them into one REAL
+Each engine keeps its own books (they stay the source of truth). The treasury reads them, adds them into one REAL
 profit-and-loss, and runs the growth fund: a share of each business's REAL net profit is made available to grow the
 others. Today that means MintMogul profit can pay for MIDAS ads and paid AI art (MintMogul sells to AI agents and needs
 no ads). Same money rule as everywhere: only real, verified profit; never simulated money; never more than was earned.

@@ -1,4 +1,4 @@
-"""One company, one loop: MintMogul (AI-to-AI storefront) + MIDAS (kids' books, Wigglebee Books) + the company cycle (hq/).
+"""Goldloop, one loop: MintMogul (AI-to-AI storefront) + MIDAS (kids' books, Wigglebee Books) + the Goldloop cycle (hq/).
 
 Closed loop: both run forever; if either crashes it is restarted with backoff, and a hung MIDAS dashboard
 (no answer for 3 checks) is restarted too. MintMogul keeps the public port (Fly health check /health);
@@ -56,7 +56,7 @@ _hq_last = [0.0]
 
 
 def company_cycle():
-    """The parent company's loop (one P&L, growth fund, one event stream). Separate process: a crash can't hurt either business."""
+    """The Goldloop cycle (one P&L, growth fund, one event stream). Separate process: a crash can't hurt either engine."""
     if time.time() - _hq_last[0] < HQ_EVERY:
         return
     _hq_last[0] = time.time()
@@ -65,9 +65,9 @@ def company_cycle():
     try:
         r = subprocess.run([sys.executable, "-m", "hq.loop"], cwd=HERE, env=env, capture_output=True, text=True, timeout=120)
         if r.returncode:
-            log(f"company cycle failed: {r.stderr.strip()[-300:]}")
+            log(f"Goldloop cycle failed: {r.stderr.strip()[-300:]}")
     except Exception as e:
-        log(f"company cycle error: {e}")
+        log(f"Goldloop cycle error: {e}")
 
 
 def main():
@@ -75,7 +75,7 @@ def main():
     signal.signal(signal.SIGINT, shutdown)
     for n in PROCS:
         start(n)
-    _hq_last[0] = time.time() - HQ_EVERY + 60          # first company cycle a minute after start
+    _hq_last[0] = time.time() - HQ_EVERY + 60          # first Goldloop cycle a minute after start
     while not stop:
         time.sleep(15)
         company_cycle()

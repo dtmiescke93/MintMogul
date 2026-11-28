@@ -1,4 +1,4 @@
-"""The company cycle. Run by ops/run_all.py every 5 minutes (or `python -m hq.loop --once`)."""
+"""The Goldloop cycle. Run by ops/run_all.py every 5 minutes (or `python -m hq.loop --once`)."""
 import json
 import os
 import sys
