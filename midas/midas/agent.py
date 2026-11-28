@@ -447,6 +447,33 @@ def t_freelance_mark(id, status, paid=0):
     return freelance.mark(_mm_db(), str(id), str(status), float(paid or 0))
 
 
+def _bridges():
+    _scout()
+    from hq import bridges
+    return bridges
+
+
+def t_apps_tools(server):
+    """List the tools on a connected app hub (zapier, composio, or a custom MCP server)."""
+    return _bridges().list_tools(str(server))
+
+
+def t_apps_call(server, tool, args=None, why=""):
+    """Use a connected app (Zapier 9,000+ apps / Composio 500+). Read-only tools run now; posting, sending,
+    buying or changing anything is queued for the owner's yes. Never pass passwords or card data."""
+    return _bridges().call(str(server), str(tool), args if isinstance(args, dict) else {}, str(why))
+
+
+def t_apps_pending():
+    """App actions waiting for the owner's yes."""
+    return _bridges().pending()
+
+
+def t_apps_decide(request_id, yes, reason=""):
+    """Owner's yes/no on a queued app action (runs it on yes)."""
+    return _bridges().decide(str(request_id), bool(yes), str(reason))
+
+
 def t_free_media():
     """The free media services (voices, stock photos/videos, sounds, AI clips): which are ready and today's use."""
     from .studio import freemedia
@@ -508,6 +535,11 @@ TOOLS = {
                     "the freelance specialists' records: proposals, wins, pay, their job bar and rules learned", {}),
     "freelance_mark": (t_freelance_mark, "mark a freelance job won, delivered, paid (with amount) or lost",
                        {"id": "str", "status": "won|delivered|paid|lost", "paid": "optional float USD"}),
+    "apps_tools": (t_apps_tools, "list tools on a connected app hub", {"server": "zapier | composio | custom name"}),
+    "apps_call": (t_apps_call, "use a connected app via Zapier/Composio (writes wait for the owner's yes)",
+                  {"server": "zapier | composio", "tool": "tool name or slug", "args": "object", "why": "reason"}),
+    "apps_pending": (t_apps_pending, "app actions waiting for the owner's yes", {}),
+    "apps_decide": (t_apps_decide, "owner's yes/no on a queued app action", {"request_id": "id", "yes": "true/false", "reason": "text"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),
     "faith_books": (t_faith_books, "faith storybooks (Christian, Jewish, Islamic) waiting for your yes", {}),
     "faith_decide": (t_faith_decide, "approve or reject a faith storybook by id", {"id": "str", "approve": "bool"}),

@@ -16,6 +16,7 @@ forms, never buys. Private data never leaves through it (only the query and publ
 """
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -114,8 +115,24 @@ def google(q, n=8):
     return res[:n]
 
 
+def tavily(q, n=8):
+    """Tavily search API (1,000 free credits a month with TAVILY_API_KEY). Basic depth = 1 credit."""
+    key = os.environ.get("TAVILY_API_KEY")
+    if not key:
+        return []
+    try:
+        req = urllib.request.Request("https://api.tavily.com/search", json.dumps({"query": q, "max_results": n}).encode(),
+                                     {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310
+            d = json.loads(r.read())
+        return [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": (x.get("content") or "")[:300]}
+                for x in d.get("results", []) if x.get("url")]
+    except Exception:
+        return []
+
+
 def search(q, n=8):
-    out = google(q, n)
+    out = google(q, n) or tavily(q, n)
     if out:
         return out
     try:

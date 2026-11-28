@@ -155,6 +155,7 @@
   <div class="card"><b>MIDAS product engine</b><span>18 product lines: digital products, print on demand, books (Wigglebee Books coloring books), affiliate, dropshipping, micro-SaaS, AI services, courses, stock assets, prompts, newsletters, lead gen, freelance gigs, 3D/audio files and more. Ideas are scored, built, audited and listed.</span></div>
   <div class="card"><b>Book factory + auto-refiner</b><span>30+ page coloring books, no duplicate pages. The critic fixes objects crossing the border, scenes that don't match the caption, and characters on top of each other; AI pictures get realistic prompts and texture lines.</span></div>
   <div class="card"><b>Faith storybooks</b><span>Short illustrated children's books retelling real stories from the Bible (Little Lamp Books), the Hebrew Bible (Olive Branch Tales) and the Quran (Crescent Garden Books), 35 stories, 3 age levels, invented pen names. Their own auditor checks accuracy against the source, reading level, "sounds like AI" (humanized if needed) and art rules (God is never pictured; Islamic books show no people). Every book waits for your yes, then becomes a KDP upload task.</span></div>
+  <div class="card"><b>App bridges</b><span>Goldloop's agents can use Zapier (9,000+ apps) and Composio (500+ apps) from the server: read Gmail sales emails, Sheets, social stats, and post or send only after your yes.</span></div>
   <div class="card"><b>Free media engines</b><span>Free alternatives to Flashloop, each a chain that falls to the next: pictures (Cloudflare FLUX, Pollinations...), voice-overs (Cloudflare, Pollinations, Kokoro, espeak), stock video and photos (Pexels, Pixabay, Openverse, NASA), sounds (Freesound CC0). Credits saved for every item; NC licences, brands and real people refused. Flashloop is the premium engine once it has credits.</span></div>
   <div class="card"><b>Humanizer</b><span>Every story, freelance deliverable and video script is scored for "sounds like AI" and rewritten with the open-source humanizer skill when needed; a rewrite is kept only if it scores better and keeps every fact.</span></div>
   <div class="card"><b>Freelance specialists</b><span>9 specialist bots (writer, SEO, data, coder, designer, linguist, automation, researcher, media), each with an expert persona, playbooks, free tools, its own quality checks (code must run, data must parse, translations back-translated) and self-learning from your yes/no, wins and pay.</span></div>
@@ -228,6 +229,7 @@
 <tr><td><code>NTFY_TOPIC</code> <span class="must">recommended</span></td><td>Free, no account: a long random name you choose; install the ntfy app and subscribe to it. Morning page and alerts.</td></tr>
 <tr><td><code>N8N_SHARED_SECRET</code>, <code>N8N_ENCRYPTION_KEY</code></td><td>Two long random strings you make up (signing between Goldloop and n8n; n8n's own encryption).</td></tr>
 <tr><td><code>N8N_WEBHOOK_URL</code></td><td>From your n8n after it's deployed (posting, YouTube uploads, email).</td></tr>
+<tr><td><code>N8N_API_KEY</code></td><td>In your n8n: Settings &rarr; n8n API &rarr; Create an API key. Lets the workflows install themselves from the repo.</td></tr>
 </table>
 
 <h3>2. More free AI (each adds free capacity)</h3>
@@ -240,7 +242,7 @@
 <tr><td><code>OPENROUTER_API_KEY</code></td><td>openrouter.ai (only $0 ":free" models are used)</td></tr>
 <tr><td><code>ZAI_API_KEY</code></td><td>z.ai (GLM flash)</td></tr>
 <tr><td><code>COHERE_API_KEY</code></td><td>dashboard.cohere.com (trial key)</td></tr>
-<tr><td><code>HF_TOKEN</code></td><td>huggingface.co &rarr; Settings &rarr; Access tokens (also free pictures)</td></tr>
+<tr><td><code>HF_TOKEN</code></td><td>Skip for now: Hugging Face ended free inference credits for free accounts on Oct 15, 2026.</td></tr>
 <tr><td><code>OLLAMA_API_KEY</code>, <code>LONGCAT_API_KEY</code></td><td>ollama.com (cloud), longcat.chat</td></tr>
 <tr><td><code>CLOUDFLARE_ACCOUNT_ID</code> + <code>CLOUDFLARE_API_TOKEN</code></td><td>dash.cloudflare.com &rarr; Workers AI (free daily allowance; also free pictures)</td></tr>
 <tr><td><code>AI_GATEWAY_API_KEY</code>, <code>TOGETHER_API_KEY</code>, <code>POLLINATIONS_TOKEN</code></td><td>Vercel AI Gateway, Together, Pollinations: free picture engines for the books</td></tr>
@@ -252,6 +254,22 @@
 <tr><td><code>YOUTUBE_API_KEY</code></td><td>Free: Google Cloud console &rarr; enable "YouTube Data API v3" &rarr; Credentials &rarr; API key. Reads your channels' public subscriber and view counts (put each channel's ID in its settings). Free quota is 10,000 units a day; this uses about 1.</td></tr>
 <tr><td><code>GOLDLOOP_GITHUB_TOKEN</code></td><td>Only if the repo is private: a read-only fine-grained GitHub token so the live app can pull new lessons.</td></tr>
 </table>
+
+<h3>3b. Free media + search (Flashloop alternatives)</h3>
+<table>
+<tr><td><code>TAVILY_API_KEY</code></td><td>Free: app.tavily.com, 1,000 searches a month, no card. Second search engine after Google.</td></tr>
+<tr><td><code>PEXELS_API_KEY</code></td><td>Free: pexels.com/api. Stock videos and photos for the channels.</td></tr>
+<tr><td><code>PIXABAY_API_KEY</code></td><td>Free: pixabay.com/api/docs (sign in, the key is on the page).</td></tr>
+<tr><td><code>FREESOUND_API_KEY</code></td><td>Free: freesound.org/apiv2/apply. CC0 sound effects and loops.</td></tr>
+<tr><td>Repo variable <code>KOKORO</code> = <code>1</code></td><td>Optional: GitHub &rarr; Settings &rarr; Secrets and variables &rarr; Actions &rarr; <b>Variables</b>. Adds the natural Kokoro voice (bigger app).</td></tr>
+</table>
+
+<h3>3c. App hubs (Zapier + Composio, both already connected to your Claude)</h3>
+<table>
+<tr><td><code>ZAPIER_MCP_TOKEN</code></td><td>mcp.zapier.com &rarr; Add MCP server &rarr; choose <b>Python</b> &rarr; Connect tab &rarr; Generate API Key. Goldloop reaches 9,000+ apps (Instagram, TikTok, Gmail, Sheets...). Enable the actions you want on that server.</td></tr>
+<tr><td><code>COMPOSIO_API_KEY</code>, <code>COMPOSIO_USER_ID</code></td><td>composio.dev &rarr; Settings &rarr; Project Settings &rarr; API Keys. The user ID is the one your connected accounts are under in the Composio dashboard.</td></tr>
+</table>
+<div class="note">Read-only app actions run on their own. Anything that posts, sends, buys or changes something waits on your morning page for a yes.</div>
 
 <h3>4. Selling (add as you open each place)</h3>
 <table>
@@ -289,6 +307,8 @@
 
 <h3>7. Connected inside n8n (not GitHub secrets)</h3>
 <p>YouTube (Google OAuth), Facebook/Instagram, TikTok, Brevo (email), Gmail (sales emails), Google Drive (backups), Google Search Console. You sign in once inside n8n; Goldloop never sees those passwords.</p>
+<h3>8. Used from your Claude app (no keys: you're signed in there)</h3>
+<p>Supermetrics (ad and social numbers), G2 (which software people are shopping for: affiliate picks), Shopify (store previews, analytics), Flashloop (premium video once it has credits), Canva and Tavily (reconnect them), Floot (hosting apps). A weekly Claude scheduled task can read these and write a report into the repo, which Goldloop picks up within 30 minutes. The finance ones (Alpha Vantage, FMP, Twelve Data, Zacks, Bigdata, Crypto.com, Gemini) belong to your trading bots, not Goldloop.</p>
 <div class="note">Kept out of everything: private keys, seed phrases, card numbers, passwords for your personal accounts. Goldloop only ever needs a public wallet address.</div>
 </main>
 </body>
