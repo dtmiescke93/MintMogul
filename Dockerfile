@@ -1,12 +1,17 @@
-# MintMogul: always-on runtime (storefront + hourly business cycle + social sales team).
+# MintMogul + MIDAS: one always-on container. MintMogul (storefront + hourly cycle + social team) and
+# MIDAS (kids' coloring books: research -> build -> audit -> list -> learn), both supervised by ops/run_all.py.
 # Runs on any free container host (Render, Fly.io, Koyeb). Mount a persistent volume at /data.
 FROM python:3.12-slim
 WORKDIR /app
 COPY pyproject.toml policy.toml ./
 COPY mintmogul ./mintmogul
 COPY catalog ./catalog
-RUN pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 && useradd -m mm && mkdir -p /data && chown mm /data
+COPY midas ./midas
+COPY ops ./ops
+RUN pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 \
+    && pip install --no-cache-dir -r midas/requirements-optional.txt && useradd -m mm && mkdir -p /data && chown -R mm /data /app/midas
 USER mm
 ENV MINTMOGUL_DATA=/data PORT=8080 MINTMOGUL_CYCLE_MINUTES=60 MINTMOGUL_SOCIAL_MINUTES=10
-EXPOSE 8080
-CMD ["python", "-m", "mintmogul", "run"]
+ENV MIDAS_DATA=/data/midas MIDAS_PORT=8787
+EXPOSE 8080 8787
+CMD ["python", "ops/run_all.py"]

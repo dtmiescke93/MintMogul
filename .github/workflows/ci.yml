@@ -56,3 +56,19 @@ jobs:
               name: 'ci-failure-details', head_sha: context.sha, status: 'completed', conclusion: 'neutral',
               output: { title: 'CI failure details', summary: 'Tail of each step log', text: text.slice(-60000) },
             });
+
+  midas:
+    # MIDAS (kids' coloring books) has its own suite; run separately so one business can't block the other.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest -r midas/requirements-optional.txt
+      - name: MIDAS tests
+        working-directory: midas
+        env:
+          FORGE_JUDGE: "off"
+        run: python -m pytest -q -p no:cacheprovider tests -x

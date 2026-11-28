@@ -1,0 +1,116 @@
+"""Publishes organic content where an API is connected; everything else waits in the
+content queue (Organic tab) as a ready-to-post draft with one-tap copy.
+
+Wired:  Pinterest pins (PINTEREST_TOKEN + PINTEREST_BOARD_ID)
+        SEO articles to WordPress (WORDPRESS_URL/USER/APP_PASSWORD) or a Shopify blog (SHOPIFY_* + SHOPIFY_BLOG_ID)
+        Email to your opted-in subscribers over SMTP (SMTP_* + FROM_EMAIL + BUSINESS_ADDRESS)
+Never auto-posted: community posts (every community has its own rules; you post those yourself).
+"""
+import base64
+import json
+import smtplib
+import ssl
+import urllib.request
+from email.message import EmailMessage
+
+from . import config, guardrails
+
+_ctx = ssl.create_default_context()
+
+
+def _req(method, url, headers, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method=method,
+                                 headers={"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(req, timeout=30, context=_ctx) as r:
+        return json.loads(r.read().decode() or "{}")
+
+
+def _product_link(db, pid):
+    p = db.one("SELECT listing_url FROM products WHERE id=?", (pid,))
+    return (p or {}).get("listing_url") or ""
+
+
+def pinterest(db, c):
+    tok, board = config.secret("PINTEREST_TOKEN"), config.secret("PINTEREST_BOARD_ID")
+    if not (tok and board):
+        return None
+    cr = db.one("SELECT image_url FROM creatives WHERE product_id=? AND status IN ('winner','live') ORDER BY status='winner' DESC LIMIT 1",
+                (c["product_id"],))
+    body = {"board_id": board, "title": c["title"][:100], "description": c["body"][:500],
+            "media_source": {"source_type": "image_url", "url": (cr or {}).get("image_url", "")}}
+    prod = db.one("SELECT data FROM products WHERE id=?", (c["product_id"],))
+    try:                       # real pin images made by the product multiplier (rotate through them)
+        pins = (json.loads((prod or {}).get("data") or "{}").get("listing", {}).get("files") or {}).get("pins") or []
+        if pins:
+            import base64
+            n = db.one("SELECT COUNT(*) c FROM content WHERE product_id=? AND channel='pinterest'", (c["product_id"],))["c"]
+            data = base64.b64encode(open(pins[n % len(pins)], "rb").read()).decode()
+            body["media_source"] = {"source_type": "image_base64", "content_type": "image/png", "data": data}
+    except Exception:
+        pass
+    link = _product_link(db, c["product_id"])
+    if link.startswith("http"):
+        body["link"] = link
+    r = _req("POST", "https://api.pinterest.com/v5/pins", {"Authorization": f"Bearer {tok}"}, body)
+    return f"https://www.pinterest.com/pin/{r.get('id')}/" if r.get("id") else "posted"
+
+
+def seo_article(db, c):
+    url, user, pw = config.secret("WORDPRESS_URL"), config.secret("WORDPRESS_USER"), config.secret("WORDPRESS_APP_PASSWORD")
+    if url and user and pw:
+        auth = base64.b64encode(f"{user}:{pw}".encode()).decode()
+        r = _req("POST", url.rstrip("/") + "/wp-json/wp/v2/posts", {"Authorization": f"Basic {auth}"},
+                 {"title": c["title"], "content": c["body"].replace("\n", "<br>"), "status": "publish"})
+        return r.get("link", "posted")
+    store, tok, blog = config.secret("SHOPIFY_STORE"), config.secret("SHOPIFY_TOKEN"), config.secret("SHOPIFY_BLOG_ID")
+    if store and tok and blog:
+        q = """mutation($a: ArticleCreateInput!){ articleCreate(article:$a){ article{ id handle } userErrors{ message } } }"""
+        r = _req("POST", f"https://{store.replace('https://', '').rstrip('/')}/admin/api/2025-01/graphql.json",
+                 {"X-Shopify-Access-Token": tok},
+                 {"query": q, "variables": {"a": {"blogId": blog, "title": c["title"], "body": c["body"].replace("\n", "<br>"),
+                                                 "isPublished": True, "author": {"name": "Team"}}}})
+        art = ((r.get("data") or {}).get("articleCreate") or {}).get("article") or {}
+        return f"/blogs/{art.get('handle', '')}" if art else None
+    return None
+
+
+def email(db, c):
+    host, user, pw = config.secret("SMTP_HOST"), config.secret("SMTP_USER"), config.secret("SMTP_PASS")
+    sender, addr = config.secret("FROM_EMAIL"), config.secret("BUSINESS_ADDRESS")
+    if not (host and user and pw and sender):
+        return None
+    subs = db.q("SELECT email FROM subscribers WHERE opted_in=1 AND unsubscribed=0 LIMIT 2000")
+    if not subs:
+        return None
+    body = c["body"].replace("[business address]", addr or "").replace("[unsubscribe link]", f"reply STOP or email {sender}")
+    ok, why = guardrails.check_outreach("list", True, "STOP" in body or "unsubscribe" in body.lower(), bool(addr))
+    if not ok:
+        raise RuntimeError(why)
+    with smtplib.SMTP_SSL(host, 465, context=_ctx, timeout=30) as smtp:
+        smtp.login(user, pw)
+        for s in subs:
+            m = EmailMessage()
+            m["Subject"], m["From"], m["To"] = c["title"][:120], sender, s["email"]
+            m["List-Unsubscribe"] = f"<mailto:{sender}?subject=unsubscribe>"
+            m.set_content(body)
+            smtp.send_message(m)
+    return f"sent to {len(subs)} subscribers"
+
+
+HANDLERS = {"pinterest": pinterest, "seo": seo_article, "email": email}
+
+
+def publish(db, content_id):
+    c = db.one("SELECT * FROM content WHERE id=?", (content_id,))
+    if not c or c["channel"] not in HANDLERS:
+        return False
+    try:
+        url = HANDLERS[c["channel"]](db, c)
+        if url:
+            db.update("content", content_id, status="posted", url=str(url)[:300])
+            return True
+        return False   # not connected: stays 'ready' for the owner
+    except Exception as e:
+        db.update("content", content_id, status="failed", note=str(e)[:300])
+        db.log("warn", "publisher", f"{c['channel']} publish failed: {e}")
+        return False

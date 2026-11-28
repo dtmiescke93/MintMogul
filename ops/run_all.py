@@ -1,0 +1,84 @@
+"""One container, two businesses: MintMogul (AI-to-AI storefront) + MIDAS (kids' books, Wigglebee Books).
+
+Closed loop: both run forever; if either crashes it is restarted with backoff, and a hung MIDAS dashboard
+(no answer for 3 checks) is restarted too. MintMogul keeps the public port (Fly health check /health);
+MIDAS serves its dashboard on 8787 (reachable from the internet only when DASHBOARD_PASSWORD is set).
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MIDAS_PORT = os.environ.get("MIDAS_PORT", "8787")
+PROCS = {
+    "mintmogul": [sys.executable, "-m", "mintmogul", "run"],
+    "midas": [sys.executable, os.path.join(HERE, "midas", "run.py"), "--port", MIDAS_PORT],
+}
+running, restarts, last_start, misses = {}, {}, {}, {"midas": 0}
+stop = False
+
+
+def log(msg):
+    print(f"[run_all] {time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", flush=True)
+
+
+def start(name):
+    env = dict(os.environ)
+    env.setdefault("MIDAS_DATA", os.path.join(env.get("MINTMOGUL_DATA", "/data"), "midas"))
+    os.makedirs(env["MIDAS_DATA"], exist_ok=True)
+    running[name] = subprocess.Popen(PROCS[name], cwd=HERE, env=env)
+    last_start[name] = time.time()
+    log(f"started {name} (pid {running[name].pid})")
+
+
+def midas_alive():
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{MIDAS_PORT}/", timeout=10).read(64)
+        return True
+    except urllib.error.HTTPError:
+        return True                      # 401 (password) still means it is serving
+    except Exception:
+        return False
+
+
+def shutdown(*_):
+    global stop
+    stop = True
+    for p in running.values():
+        p.terminate()
+
+
+def main():
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    for n in PROCS:
+        start(n)
+    while not stop:
+        time.sleep(15)
+        for n, p in list(running.items()):
+            if stop:
+                break
+            if p.poll() is not None:
+                restarts[n] = restarts.get(n, 0) + 1 if time.time() - last_start[n] < 600 else 1
+                wait = min(300, 5 * 2 ** min(restarts[n], 6))
+                log(f"{n} exited with code {p.returncode}; restart #{restarts[n]} in {wait}s")
+                time.sleep(wait)
+                start(n)
+        if not stop and time.time() - last_start["midas"] > 90:
+            misses["midas"] = 0 if midas_alive() else misses["midas"] + 1
+            if misses["midas"] >= 3:
+                log("midas dashboard not answering; restarting it")
+                running["midas"].kill()
+                misses["midas"] = 0
+    for p in running.values():
+        try:
+            p.wait(20)
+        except Exception:
+            p.kill()
+
+
+if __name__ == "__main__":
+    main()

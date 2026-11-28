@@ -25,6 +25,21 @@ python -m mintmogul approve-product <slug>     # owner: release an LLM-built pro
 pytest -q tests                                # 77 core tests
 ```
 
+## MIDAS lives here too (`midas/`)
+This repo runs **two businesses in one container**: MintMogul (above) and **MIDAS**, which makes and sells kids'
+coloring books under **Wigglebee Books** (research -> build -> audit every page -> covers + listings -> sell -> learn).
+`ops/run_all.py` starts both, restarts either one if it crashes (with backoff) and restarts MIDAS if its dashboard
+stops answering. Each keeps its own data on the same volume (`/data` and `/data/midas`).
+
+- MIDAS dashboard: `https://<app>.fly.dev:8787`. It only opens to the internet when the repository secret
+  `MIDAS_DASHBOARD_PASSWORD` is set (otherwise it stays private inside the machine).
+- Free picture engines for MIDAS (all optional repository secrets, best first): `AI_GATEWAY_API_KEY` (Vercel: Nano
+  Banana on the free monthly credit), `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (free daily FLUX), `TOGETHER_API_KEY`,
+  `HF_TOKEN`, `POLLINATIONS_TOKEN`. Paid ones (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+  `REPLICATE_API_TOKEN`) are only used when allowed, and then only from real revenue.
+- Deploy both: Actions -> **deploy-fly** -> Run workflow (same button as before).
+- MIDAS details: [midas/README.md](midas/README.md). Tests: `cd midas && python -m pytest tests` (CI runs them as their own job).
+
 ## What it sells (catalog)
 | Product | For agents that need |
 |---|---|

@@ -1,0 +1,472 @@
+"""HTTP server: JSON API + dashboard. Stdlib only."""
+import base64
+import json
+import mimetypes
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import re as _re
+
+from . import agent, avenues, brain, config, connectors, evolve, lab, llm, organic, publisher, scanner, selfheal
+from .db import get_db
+from .engine import get_engine
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+
+
+def _sim_flag():
+    return 0 if config.get(get_db(), "mode") == "live" else 1
+
+
+def _money():
+    db = get_db()
+    sim = _sim_flag()
+    r = db.one("""SELECT
+        COALESCE(SUM(CASE WHEN kind='revenue' THEN amount END),0) revenue,
+        COALESCE(-SUM(CASE WHEN kind='ad_spend' THEN amount END),0) spend,
+        COALESCE(-SUM(CASE WHEN kind IN ('cogs','fee') THEN amount END),0) cogs,
+        COALESCE(SUM(amount),0) profit,
+        COALESCE(MAX(CASE WHEN simulated=0 THEN 1 ELSE 0 END),0) has_real
+        FROM ledger WHERE simulated=?""", (sim,))
+    r["has_real"] = int(bool(db.one("SELECT 1 x FROM ledger WHERE simulated=0 LIMIT 1")))
+    return {k: round(v, 2) if isinstance(v, float) else v for k, v in r.items()}
+
+
+def overview():
+    db, e = get_db(), get_engine()
+    m = _money()
+    series = db.q("""SELECT cycle,
+        ROUND(SUM(CASE WHEN kind='revenue' THEN amount ELSE 0 END),2) revenue,
+        ROUND(-SUM(CASE WHEN kind='ad_spend' THEN amount ELSE 0 END),2) spend,
+        ROUND(SUM(amount),2) profit FROM ledger WHERE simulated=? GROUP BY cycle ORDER BY cycle DESC LIMIT 60""",
+                  (_sim_flag(),))[::-1]
+    counts = {r["status"]: r["c"] for r in db.q("SELECT status, COUNT(*) c FROM products GROUP BY status")}
+    by_avenue = db.q("""SELECT p.avenue, ROUND(SUM(l.amount),2) profit, ROUND(SUM(CASE WHEN l.kind='revenue' THEN l.amount ELSE 0 END),2) revenue
+        FROM ledger l JOIN products p ON p.id=l.product_id WHERE l.simulated=? GROUP BY p.avenue ORDER BY profit DESC""",
+                     (_sim_flag(),))
+    top = db.q("SELECT id,name,avenue,status,revenue,spend,roas,orders,daily_budget FROM products "
+               "WHERE status IN ('winner','scaling','testing') ORDER BY revenue DESC LIMIT 6")
+    events = db.q("SELECT ts,level,module,message FROM events ORDER BY id DESC LIMIT 14")
+    next_up = db.q("SELECT id,title,avenue,score,est_price FROM opportunities WHERE status='validating' ORDER BY score DESC LIMIT 5")
+    alerts = db.q("SELECT * FROM alerts WHERE acked=0 ORDER BY id DESC LIMIT 10")
+    org = organic_summary(light=True)
+    return {"money": m, "series": series, "counts": counts, "by_avenue": by_avenue, "top": top, "events": events,
+            "next_up": next_up, "cycle": e.cycle, "paused": e.paused, "mode": config.get(db, "mode"),
+            "defensive": e.defensive, "alerts": alerts, "effective_cap": e.effective_cap(),
+            "wallet": e.wallet(), "funding_mode": config.get(db, "funding_mode"), "organic": org,
+            "budget_in_use": round(e.total_budget(), 2), "budget_cap": config.get(db, "total_daily_ad_cap"),
+            "health": selfheal.health(db)["overall"], "llm": llm.status()["active"], "ts": time.time()}
+
+
+def organic_summary(light=False):
+    db = get_db()
+    chans = {k: {"key": k, "label": v["label"], "actions": 0, "clicks": 0, "orders": 0, "revenue": 0.0, "assets": 0}
+             for k, v in organic.CHANNELS.items()}
+    mk, listings, subs = {}, 0, 0
+    for r in db.q("SELECT avenue, status, data FROM products WHERE status IN ('testing','winner','scaling','dormant')"):
+        try:
+            d = json.loads(r["data"] or "{}")
+        except Exception:
+            continue
+        subs += d.get("subs", 0)
+        for ch, st in d.get("org_stats", {}).items():
+            if ch in chans:
+                for f in ("actions", "clicks", "orders"):
+                    chans[ch][f] += st.get(f, 0)
+                chans[ch]["revenue"] += st.get("revenue", 0)
+        for ch, assets in d.get("org", {}).items():
+            if ch in chans:
+                chans[ch]["assets"] += len(assets)
+            if ch == "marketplace":
+                for a in assets:
+                    if len(a) > 2:
+                        mk[a[2]] = mk.get(a[2], 0) + 1
+                        listings += 1
+            if ch == "free_listings":
+                listings += len(assets)
+    for c in chans.values():
+        c["revenue"] = round(c["revenue"], 2)
+        c["rev_per_action"] = round(c["revenue"] / c["actions"], 2) if c["actions"] else 0
+        c["auto"] = c["key"] in organic.AUTO_POST
+    out = {"channels": sorted(chans.values(), key=lambda c: -c["revenue"]), "listings": listings,
+           "marketplaces": sorted(({"name": k, "listings": v} for k, v in mk.items()), key=lambda x: -x["listings"]),
+           "audience": subs + db.one("SELECT COUNT(*) c FROM subscribers WHERE opted_in=1 AND unsubscribed=0")["c"],
+           "organic_revenue": round(sum(c["revenue"] for c in chans.values()), 2),
+           "actions": sum(c["actions"] for c in chans.values())}
+    if not light:
+        out["queue"] = db.q("SELECT c.*, p.name product FROM content c LEFT JOIN products p ON p.id=c.product_id "
+                            "WHERE c.status IN ('ready','failed') ORDER BY c.id DESC LIMIT 80")
+        out["recent"] = db.q("SELECT c.*, p.name product FROM content c LEFT JOIN products p ON p.id=c.product_id "
+                             "ORDER BY c.id DESC LIMIT 40")
+        out["counts"] = {r["status"]: r["c"] for r in db.q("SELECT status, COUNT(*) c FROM content GROUP BY status")}
+        out["wallet"] = get_engine().wallet()
+        out["funding_mode"] = config.get(db, "funding_mode")
+    return out
+
+
+def growth_payload():
+    """Demand miner keywords, kids trend radar, multiplier output and launch packs."""
+    db = get_db()
+    kw = (db.get_setting("_keywords") or {})
+    tr = (db.get_setting("_kid_trends") or {})
+    src = db.q("SELECT source, COUNT(*) n, SUM(status='launched') launched FROM opportunities GROUP BY source ORDER BY n DESC")
+    packs = [{"title": b["title"], "build_id": b["build_id"], "dir": b["dir"]} for b in
+             db.q("SELECT title, build_id, dir FROM builds ORDER BY id DESC LIMIT 20")]
+    from .board import Board
+    b = Board(db)
+    board = {"sprint": b.sprint_active(), "owner": b.human_stats(),
+             "decisions": db.q("SELECT ts, message FROM events WHERE module='board' AND message NOT LIKE 'PUBLISH%' ORDER BY id DESC LIMIT 15"),
+             "kdp_slots": (db.get_setting("_kdp_slots") or [])[-10:]}
+    return {"keywords": kw.get("ranked", [])[:60], "keywords_ts": kw.get("ts"), "trends": tr.get("ranked", [])[:15],
+            "trends_ts": tr.get("ts"), "sources": src, "builds": packs, "board": board}
+
+
+def studio_payload():
+    from .studio import factory, fulfillment, higgsfield, manager, video
+    db = get_db()
+    builds = []
+    for r in db.q("SELECT * FROM builds ORDER BY id DESC LIMIT 60"):
+        lst = json.loads(r["listing"] or "{}")
+        builds.append({"build_id": r["build_id"], "title": r["title"], "kind": r["kind"], "pages": r["pages"], "ts": r["ts"],
+                       "product_id": r["product_id"], "files": manager.files(db, r["build_id"]),
+                       "videos": json.loads(r["videos"] or "[]"), "ai": lst.get("ai_content_disclosure", {}).get("images", ""),
+                       "price": (lst.get("amazon_kdp") or {}).get("list_price_usd"),
+                       "platforms": [k for k in ("amazon_kdp", "lulu", "barnes_noble_press", "etsy_printable",
+                                                 "teachers_pay_teachers", "gumroad_payhip_shopify_digital", "shopify_print") if k in lst]})
+    return {"builds": builds, "kinds": {k: v["label"] for k, v in factory.KINDS.items()},
+            "themes": list(factory.artgen.THEMES) + ["dinosaurs", "unicorns", "farm animals", "ocean animals"],
+            "ffmpeg": bool(video.ffmpeg_path()), "higgsfield": higgsfield.available(), "lulu": fulfillment.configured(),
+            "lulu_sandbox": "sandbox" in fulfillment.base(),
+            "fulfillments": db.q("SELECT * FROM fulfillments ORDER BY id DESC LIMIT 30")}
+
+
+def products(status=None):
+    db = get_db()
+    if status and status != "all":
+        rows = db.q("SELECT * FROM products WHERE status=? ORDER BY revenue DESC", (status,))
+    else:
+        rows = db.q("SELECT * FROM products ORDER BY CASE status WHEN 'scaling' THEN 0 WHEN 'winner' THEN 1 "
+                    "WHEN 'testing' THEN 2 WHEN 'paused' THEN 3 ELSE 4 END, revenue DESC")
+    for r in rows:
+        d = json.loads(r.pop("data") or "{}")
+        r["max_budget"] = d.get("max_budget")
+        r["cogs"] = d.get("cogs_total", 0)
+        r["profit"] = round(r["revenue"] - r["spend"] - r["cogs"], 2)
+        r["listing"] = d.get("listing")
+        r["flags"] = {k: d[k] for k in ("price_test", "needs_creatives") if d.get(k)}
+        post = get_engine()._posts.get(r["id"])
+        r["p_profit"] = post["p_profitable"] if post else None
+        r["roas_band"] = [post["lo"], post["hi"]] if post else None
+        r["price_tests_done"] = d.get("price_tests_done", 0)
+        o = d.get("org", {})
+        r["listings"] = [a[2] for a in o.get("marketplace", []) if len(a) > 2]
+        r["organic_assets"] = sum(len(v) for v in o.values())
+        r["organic_orders"] = r["orders"] - d.get("paid_orders", 0)
+        r["avenue_label"] = avenues.AVENUES.get(r["avenue"], {}).get("label", r["avenue"])
+    return rows
+
+
+def pipeline():
+    db = get_db()
+    cooking = db.q("SELECT * FROM opportunities WHERE status='validating' ORDER BY score DESC")
+    queued = db.q("SELECT * FROM opportunities WHERE status='queued' ORDER BY score DESC LIMIT 60")
+    rejected = db.q("SELECT * FROM opportunities WHERE status='rejected' ORDER BY id DESC LIMIT 30")
+    stats = db.one("SELECT COUNT(*) total, SUM(status='rejected') rejected, SUM(status='launched') launched FROM opportunities")
+    return {"cooking": cooking, "queued": queued, "rejected": rejected, "stats": stats}
+
+
+def system():
+    db = get_db()
+    return {"health": selfheal.health(db),
+            "skills": db.q("SELECT id,name,purpose,version,status,origin,test_result,code,updated FROM skills ORDER BY updated DESC"),
+            "events": db.q("SELECT ts,level,module,message FROM events ORDER BY id DESC LIMIT 120"),
+            "gaps": evolve.find_gaps(db)}
+
+
+def settings_payload():
+    db = get_db()
+    sec = config.load_secrets()
+    groups = {g: [{"key": k, "set": bool(sec.get(k) or config.secret(k)),
+                   "hint": ("•••• " + str(sec.get(k))[-4:]) if sec.get(k) else ""} for k in ks]
+              for g, ks in config.SECRET_KEYS.items()}
+    return {"settings": config.all_settings(db), "secrets": groups,
+            "connectors": [c.info() for c in connectors.ALL],
+            "avenues": {k: {"label": v["label"], "desc": v["desc"], "supply": v["supply"], "stores": v["stores"],
+                            "organic": v["organic"]} for k, v in avenues.AVENUES.items()},
+            "llm": llm.status()}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "MIDAS/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def _auth(self):
+        pw = config.secret("DASHBOARD_PASSWORD")
+        if not pw:
+            return True
+        return self.headers.get("X-Midas-Key") == pw or parse_qs(urlparse(self.path).query).get("key", [""])[0] == pw
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path.startswith("/api/"):
+            if not self._auth():
+                return self._send(401, {"error": "auth"})
+            route = {
+                "/api/overview": lambda: overview(),
+                "/api/products": lambda: products(q.get("status")),
+                "/api/pipeline": lambda: pipeline(),
+                "/api/creatives": lambda: get_db().q(
+                    "SELECT c.*, p.name product FROM creatives c JOIN products p ON p.id=c.product_id "
+                    + ("WHERE c.product_id=? " if q.get("product_id") else "WHERE c.status!='retired' ")
+                    + "ORDER BY c.status='winner' DESC, c.id DESC LIMIT 120",
+                    (int(q["product_id"]),) if q.get("product_id") else ()),
+                "/api/system": lambda: system(),
+                "/api/settings": lambda: settings_payload(),
+                "/api/chat": lambda: get_db().q("SELECT role,content,ts FROM chat WHERE session=? ORDER BY id LIMIT 200",
+                                                (q.get("session", "default"),)),
+                "/api/learnings": lambda: brain.summary(get_db()),
+                "/api/organic": lambda: organic_summary(),
+                "/api/studio": lambda: studio_payload(),
+                "/api/growth": lambda: growth_payload(),
+                "/api/alerts": lambda: get_db().q("SELECT * FROM alerts ORDER BY id DESC LIMIT 100"),
+                "/api/lab": lambda: {**lab.STATUS, "last": get_db().get_setting("_lab_last")},
+                "/api/ledger": lambda: get_db().q("SELECT l.*, p.name FROM ledger l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id DESC LIMIT 300"),
+            }.get(u.path)
+            if not route:
+                return self._send(404, {"error": "not found"})
+            try:
+                return self._send(200, route())
+            except Exception as e:
+                return self._send(500, {"error": str(e)})
+        if u.path.startswith("/files/") or u.path.startswith("/pub/"):
+            return self._serve_build_file(u.path)
+        path = WEB / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))
+        if not path.resolve().is_relative_to(WEB.resolve()) or not path.exists():
+            path = WEB / "index.html"
+        self._send(200, path.read_bytes(), mimetypes.guess_type(str(path))[0] or "text/html")
+
+    def _serve_build_file(self, path):
+        """/files/<build_id>/<file> (dashboard, needs auth) and /pub/<token>/<file> (public, for the printer)."""
+        parts = path.strip("/").split("/")
+        if len(parts) != 3 or not _re.match(r"^[\w.-]+$", parts[2]) or parts[2] == "art_ops.json":
+            return self._send(404, {"error": "not found"})
+        db = get_db()
+        if parts[0] == "files":
+            if not self._auth():
+                return self._send(401, {"error": "auth"})
+            row = db.one("SELECT dir FROM builds WHERE build_id=?", (parts[1],))
+        else:
+            row = db.one("SELECT dir FROM builds WHERE token=?", (parts[1],))
+            if parts[2] not in ("interior.pdf", "cover_lulu.pdf", "cover_kdp.pdf", "cover_front.png"):
+                row = None
+        if not row:
+            return self._send(404, {"error": "not found"})
+        f = Path(row["dir"]) / parts[2]
+        if not f.is_file() or f.resolve().parent != Path(row["dir"]).resolve():
+            return self._send(404, {"error": "not found"})
+        ctype = {".pdf": "application/pdf", ".png": "image/png", ".mp4": "video/mp4", ".json": "application/json",
+                 ".wav": "audio/wav"}.get(f.suffix, "application/octet-stream")
+        return self._send(200, f.read_bytes(), ctype)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
+            try:
+                b = self._body()
+                email = str(b.get("email", "")).strip().lower()[:200]
+                if not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent"):
+                    return self._send(400, {"error": "valid email and consent required"})
+                get_db().x("INSERT OR IGNORE INTO subscribers(ts,email,source,opted_in) VALUES(?,?,?,1)",
+                           (time.time(), email, str(b.get("source", ""))[:80]))
+                return self._send(200, {"ok": True})
+            except Exception:
+                return self._send(400, {"error": "bad request"})
+        if not self._auth():
+            return self._send(401, {"error": "auth"})
+        try:
+            b = self._body()
+            return self._send(200, self.route_post(u.path, b))
+        except Exception as e:
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def route_post(self, path, b):
+        db, e = get_db(), get_engine()
+        if path == "/api/engine":
+            a = b.get("action")
+            if a == "pause":
+                e.set_paused(True)
+            elif a == "resume":
+                e.set_paused(False)
+            elif a == "tick":
+                return {"ok": bool(e.tick()), "busy": False}
+            elif a == "reset_sim":
+                with e.lock:
+                    db.x("DELETE FROM ledger WHERE simulated=1")
+                    db.x("DELETE FROM creatives WHERE product_id IN (SELECT id FROM products WHERE channel='simulated')")
+                    db.x("DELETE FROM products WHERE channel='simulated'")
+                    db.x("DELETE FROM opportunities")
+                    db.x("DELETE FROM learnings")
+                    db.x("DELETE FROM alerts")
+                    db.x("DELETE FROM metrics_daily")
+                    e.defensive = False
+                    db.set_setting("_defensive", False)
+                    db.log("warn", "owner", "simulation reset: fresh start")
+                return {"ok": True}
+            elif a == "hunt":
+                with e.lock:
+                    return {"queued": scanner.hunt(db)}
+            elif a == "evolve":
+                evolve.evolve_cycle(db)
+            return {"ok": True, "paused": e.paused}
+        if path == "/api/budget":
+            pid = int(b["product_id"])
+            if "max_budget" in b:
+                p = db.one("SELECT data FROM products WHERE id=?", (pid,))
+                d = json.loads(p["data"] or "{}")
+                d["max_budget"] = float(b["max_budget"]) if b["max_budget"] not in (None, "") else None
+                db.update("products", pid, data=d)
+            if b.get("mode") == "auto":
+                db.update("products", pid, budget_mode="auto")
+            if "usd" in b and b["usd"] not in (None, ""):
+                nb = e.set_budget(pid, float(b["usd"]), by="owner", manual=b.get("mode") != "auto")
+                return {"ok": True, "daily_budget": nb}
+            return {"ok": True}
+        if path == "/api/product/status":
+            st = b["status"]
+            if st not in ("testing", "winner", "scaling", "paused", "killed"):
+                return {"error": "invalid status"}
+            fields = {"status": st}
+            if st == "killed":
+                fields["daily_budget"] = 0
+            db.update("products", int(b["product_id"]), **fields)
+            db.log("info", "owner", f"product #{b['product_id']} set to {st}")
+            return {"ok": True}
+        if path == "/api/opportunity":
+            oid, a = int(b["id"]), b["action"]
+            opp = db.one("SELECT * FROM opportunities WHERE id=?", (oid,))
+            if not opp:
+                return {"error": "opportunity not found"}
+            if a == "launch":
+                with e.lock:
+                    return {"product_id": e.launch(opp)}
+            if a == "reject":
+                db.update("opportunities", oid, status="rejected", reason="rejected by owner")
+            if a == "boost":
+                db.x("UPDATE opportunities SET score=MIN(1.0,score+0.15) WHERE id=?", (oid,))
+            return {"ok": True}
+        if path == "/api/settings":
+            saved = {}
+            for k, v in b.items():
+                if k in config.DEFAULTS:
+                    saved[k] = config.set(db, k, v)
+            db.log("info", "owner", f"settings updated: {', '.join(b)}")
+            e.kick()
+            return {"ok": True, "saved": saved}
+        if path == "/api/secrets":
+            config.save_secrets({k: v for k, v in b.items() if isinstance(v, str)})
+            db.log("info", "owner", f"credentials updated: {', '.join(k for k, v in b.items() if v)}")
+            return {"ok": True}
+        if path == "/api/skill":
+            a, name = b["action"], b.get("name")
+            if a == "approve":
+                return evolve.approve_skill(db, name)
+            if a == "rollback":
+                evolve.rollback(db, name, reason="owner")
+                return {"ok": True}
+            if a == "invent":
+                return evolve.invent_skill(db, idea=b.get("idea"))
+        if path == "/api/lab":
+            kind = b.get("action", "compare")
+            started = lab.run_async("tune" if kind == "tune" else "compare", db, apply=bool(b.get("apply")),
+                                    seeds=int(b.get("seeds", 8)), cycles=int(b.get("cycles", 60)), trials=int(b.get("trials", 10)))
+            return {"ok": started, "busy": not started}
+        if path == "/api/lab/apply":
+            last = db.get_setting("_lab_last") or {}
+            best = (last.get("data") or {}).get("best") if last.get("kind") == "tune" else None
+            if not best:
+                return {"error": "no tuning result to apply"}
+            for k, v in best["params"].items():
+                if k in lab.TUNABLE or k in ("allocator", "funding_mode"):
+                    config.set(db, k, v)
+            db.log("evolve", "lab", "owner applied Lab-tuned parameters")
+            return {"ok": True}
+        if path == "/api/studio":
+            from .studio import manager
+            a = b.get("action")
+            if a == "build":
+                with e.lock:
+                    r = manager.build(db, b.get("kind", "toddler_coloring"), b.get("theme", "first words"), b.get("title") or None,
+                                      int(b.get("pages", 30)), b.get("product_id"), wallet=e.wallet()["available"]
+                                      if config.get(db, "funding_mode") == "bootstrap" else None)
+                return {"ok": True, "build_id": r["build_id"]}
+            if a == "video":
+                r = manager.make_video(db, b["build_id"], b.get("hooks"), tuple(b.get("ratios") or ("9:16", "1:1")),
+                                       wallet=e.wallet()["available"] if config.get(db, "funding_mode") == "bootstrap" else None)
+                return {"ok": any(v["status"] == "ready" for v in r), "videos": r}
+            if a == "fulfill":
+                return manager.fulfill(db, b["build_id"], b["order_ref"], b["address"], b.get("email", ""), b.get("shipping", "MAIL"))
+            if a == "delete":
+                manager.delete(db, b["build_id"])
+                return {"ok": True}
+            return {"error": "unknown action"}
+        if path == "/api/forge":
+            from .studio import forge, manager
+            a = b.get("action")
+            if a == "status":
+                return forge.engine_status(db)
+            if a == "import":          # phone upload: images as base64 (data URLs ok)
+                imgs = [base64.b64decode(str(x).split(",", 1)[-1]) for x in (b.get("images") or [])][:60]
+                if not imgs:
+                    return {"error": "no images"}
+                with e.lock:
+                    return manager.build_from_pictures(db, imgs, b.get("theme") or "my pictures", b.get("title") or None,
+                                                       int(b.get("age", 6)), b.get("captions"))
+            return {"error": "unknown action"}
+        if path == "/api/content":
+            cid, a = int(b["id"]), b.get("action")
+            if a == "posted":
+                db.update("content", cid, status="posted", url=str(b.get("url", ""))[:300])
+            elif a == "skip":
+                db.update("content", cid, status="skipped")
+            elif a == "publish":
+                return {"ok": publisher.publish(db, cid)}
+            return {"ok": True}
+        if path == "/api/alerts/ack":
+            db.x("UPDATE alerts SET acked=1" + (" WHERE id=?" if b.get("id") else ""), (b["id"],) if b.get("id") else ())
+            return {"ok": True}
+        if path == "/api/chat":
+            return agent.chat(b.get("message", ""), session=b.get("session", "default"))
+        if path == "/api/chat/clear":
+            db.x("DELETE FROM chat WHERE session=?", (b.get("session", "default"),))
+            return {"ok": True}
+        return {"error": "unknown route"}
+
+
+def serve(host=None, port=8787):
+    if host is None:
+        # safe default: only this machine can reach the dashboard unless a password protects it
+        host = "0.0.0.0" if config.secret("DASHBOARD_PASSWORD") else "127.0.0.1"
+    if host not in ("127.0.0.1", "localhost") and not config.secret("DASHBOARD_PASSWORD"):
+        print("  WARNING: dashboard is reachable from the network WITHOUT a password. "
+              "Set DASHBOARD_PASSWORD in Settings or data/secrets.json.", flush=True)
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    print(f"\n  MIDAS dashboard ->  http://localhost:{port}\n", flush=True)
+    httpd.serve_forever()
