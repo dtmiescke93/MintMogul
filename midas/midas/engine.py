@@ -369,9 +369,11 @@ class Engine:
                            FROM ledger WHERE simulated=?""", (sim,))
         earned = max(0.0, r["gross"]) * s["reinvest_pct"]
         starter = float(s.get("starter_ad_usd") or 0)          # owner's optional pre-sale test money (one time, capped)
+        # company growth fund: real profit from the parent company's other businesses (hq/treasury.py), live only
+        hq = float(self.db.get_setting("hq_credit_usd") or 0) if sim == 0 else 0.0
         return {"gross_profit": round(r["gross"], 2), "earned": round(earned, 2), "spent": round(r["spent"], 2),
-                "starter": round(starter, 2), "pre_sale": r["gross"] <= 0,
-                "available": round(max(0.0, earned + starter - r["spent"]), 2), "reinvest_pct": s["reinvest_pct"]}
+                "starter": round(starter, 2), "company_fund": round(hq, 2), "pre_sale": r["gross"] <= 0 and hq <= 0,
+                "available": round(max(0.0, earned + starter + hq - r["spent"]), 2), "reinvest_pct": s["reinvest_pct"]}
 
     def effective_cap(self, s=None):
         s = s or config.all_settings(self.db)

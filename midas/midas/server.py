@@ -205,6 +205,16 @@ MAX_BODY = 120_000_000       # enough for ~60 phone pictures as base64
 JOBS = {}                    # background jobs (picture import) -> status
 
 
+def _hq_status():
+    """The parent company's view of every business (written by hq/loop.py every 5 minutes)."""
+    import os
+    f = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "hq" / "status.json"
+    try:
+        return json.loads(f.read_text())
+    except Exception:
+        return {"brand": os.environ.get("BRAND_NAME") or "", "pending": "the company loop hasn't run yet"}
+
+
 def _rate_ok(ip, per_min=20):
     now = time.time()
     h = [t for t in _HITS.get(ip, []) if now - t < 60]
@@ -295,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/lab": lambda: {**lab.STATUS, "last": get_db().get_setting("_lab_last")},
                 "/api/jobs": lambda: {k: {kk: vv for kk, vv in v.items() if kk != "result"} | ({"result": v["result"]} if k == q.get("id") else {})
                                       for k, v in list(JOBS.items())[-20:]},
+                "/api/hq": lambda: _hq_status(),
                 "/api/adteam": lambda: __import__("midas.adteam", fromlist=["status"]).status(db),
                 "/api/ledger": lambda: get_db().q("SELECT l.*, p.name FROM ledger l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id DESC LIMIT 300"),
             }.get(u.path)

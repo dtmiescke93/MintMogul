@@ -1,4 +1,4 @@
-"""One container, two businesses: MintMogul (AI-to-AI storefront) + MIDAS (kids' books, Wigglebee Books).
+"""One company, one loop: MintMogul (AI-to-AI storefront) + MIDAS (kids' books, Wigglebee Books) + the company cycle (hq/).
 
 Closed loop: both run forever; if either crashes it is restarted with backoff, and a hung MIDAS dashboard
 (no answer for 3 checks) is restarted too. MintMogul keeps the public port (Fly health check /health);
@@ -29,7 +29,7 @@ def start(name):
     env = dict(os.environ)
     env.setdefault("MIDAS_DATA", os.path.join(env.get("MINTMOGUL_DATA", "/data"), "midas"))
     os.makedirs(env["MIDAS_DATA"], exist_ok=True)
-    running[name] = subprocess.Popen(PROCS[name], cwd=HERE, env=env)
+    running[name] = subprocess.Popen(PROCS[name], cwd=HERE, env=env)  # noqa: S603 fixed commands defined above
     last_start[name] = time.time()
     log(f"started {name} (pid {running[name].pid})")
 
@@ -51,13 +51,34 @@ def shutdown(*_):
         p.terminate()
 
 
+HQ_EVERY = int(os.environ.get("HQ_EVERY_SECONDS", "300"))
+_hq_last = [0.0]
+
+
+def company_cycle():
+    """The parent company's loop (one P&L, growth fund, one event stream). Separate process: a crash can't hurt either business."""
+    if time.time() - _hq_last[0] < HQ_EVERY:
+        return
+    _hq_last[0] = time.time()
+    env = dict(os.environ)
+    env.setdefault("MIDAS_DATA", os.path.join(env.get("MINTMOGUL_DATA", "/data"), "midas"))
+    try:
+        r = subprocess.run([sys.executable, "-m", "hq.loop"], cwd=HERE, env=env, capture_output=True, text=True, timeout=120)
+        if r.returncode:
+            log(f"company cycle failed: {r.stderr.strip()[-300:]}")
+    except Exception as e:
+        log(f"company cycle error: {e}")
+
+
 def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
     for n in PROCS:
         start(n)
+    _hq_last[0] = time.time() - HQ_EVERY + 60          # first company cycle a minute after start
     while not stop:
         time.sleep(15)
+        company_cycle()
         for n, p in list(running.items()):
             if stop:
                 break

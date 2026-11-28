@@ -8,6 +8,7 @@ COPY mintmogul ./mintmogul
 COPY catalog ./catalog
 COPY midas ./midas
 COPY ops ./ops
+COPY hq ./hq
 RUN pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 \
     && pip install --no-cache-dir -r midas/requirements-optional.txt && useradd -m mm && mkdir -p /data && chown -R mm /data /app/midas
 USER mm

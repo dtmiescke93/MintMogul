@@ -1,0 +1,67 @@
+"""The company cycle. Run by ops/run_all.py every 5 minutes (or `python -m hq.loop --once`)."""
+import json
+import os
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+for p in (ROOT, ROOT / "midas"):                    # `midas` must resolve to midas/midas (the package)
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+from hq import brand, bus, treasury                # noqa: E402
+
+
+def _health(url):
+    try:
+        return json.loads(urllib.request.urlopen(url, timeout=8).read() or b"{}") or {"ok": True}  # noqa: S310 fixed http://127.0.0.1 URL
+    except Exception as e:
+        return {"error": type(e).__name__}
+
+
+def cycle(data_dir=None, midas_port=None, mm_port=None):
+    from midas.db import DB
+    data = Path(data_dir or os.environ.get("MINTMOGUL_DATA", "/data"))
+    mm_db = data / "mintmogul.db"
+    mdb = DB(Path(os.environ.get("MIDAS_DATA") or data / "midas") / "midas.db", quiet=True)
+    pct = float(os.environ.get("HQ_GROWTH_FUND_PCT", "0.5"))
+    mm = None
+    try:
+        mm = treasury.mintmogul_pnl(mm_db)
+    except Exception as e:
+        mdb.log("warn", "hq", f"could not read MintMogul books: {e}")
+    md = treasury.midas_pnl(mdb)
+    credit = treasury.growth_fund(mdb, mm, pct, data / "hq" / "journal.jsonl")
+    # one event stream: MintMogul's real sales announced like MIDAS's
+    last = int(mdb.get_setting("hq_mm_last_sale") or 0)
+    if mm_db.exists():
+        try:
+            for s in bus.new_mintmogul_sales(mm_db, last):
+                if last:                              # first run only sets the bookmark (no flood of old sales)
+                    bus.announce_sale("MintMogul", float(s["amount"]), s["memo"] or "sale")
+                last = max(last, s["id"])
+            mdb.set_setting("hq_mm_last_sale", last or 1)
+        except Exception as e:
+            mdb.log("warn", "hq", f"MintMogul sale feed: {e}")
+    total_rev = round((mm or {}).get("revenue", 0) + md["revenue"], 2)
+    total_net = round((mm or {}).get("net_profit", 0) + md["net_profit"], 2)
+    status = {"brand": brand.name(), "ts": time.time(),
+              "company": {"real_revenue": total_rev, "real_net_profit": total_net,
+                          "growth_fund_to_midas": credit, "growth_fund_pct": pct},
+              "businesses": {
+                  "mintmogul": {**brand.BUSINESSES["mintmogul"], "pnl": mm,
+                                "health": _health(f"http://127.0.0.1:{mm_port or os.environ.get('PORT', '8080')}/health")},
+                  "midas": {**brand.BUSINESSES["midas"], "pnl": md,
+                            "health": _health(f"http://127.0.0.1:{midas_port or os.environ.get('MIDAS_PORT', '8787')}/health")}}}
+    out = data / "hq" / "status.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps(status, indent=1))
+    tmp.replace(out)
+    return status
+
+
+if __name__ == "__main__":
+    print(json.dumps(cycle(), indent=1))
