@@ -932,3 +932,31 @@ def test_ad_analyst_credits_amazon_sales_and_judges_by_probability():
     tired = {"frequency": 4.2, "hist": [[i, i * 1000, i * 40] for i in range(4)] + [[4 + i, 4000 + i * 1000, 160 + i * 10] for i in range(1, 5)]}
     assert adteam.Analyst.fatigued(tired)
     assert not adteam.Analyst.fatigued({"frequency": 1.5, "hist": tired["hist"]})
+
+
+def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
+    """YouTube Shorts are offered once each with public links; Reddit trend words become guarded book ideas;
+    the nightly backup is a real, restorable copy of the database."""
+    import base64
+    import gzip
+    import json as _j
+    import sqlite3
+    from midas import n8n
+    db, eng = fresh()
+    monkeypatch.setattr(n8n.config, "secret", lambda k, d=None: {"N8N_SHARED_SECRET": "s", "PUBLIC_URL": "https://m.example"}.get(k, d))
+    db.insert("builds", build_id="bX", product_id=0, token="tok123", kind="story_coloring", title="Space Pals", pages=30, dir=str(tmp_path),
+              status="ready", listing=_j.dumps({"description": "Big easy pages", "keywords": ["space", "kids"]}),
+              videos=_j.dumps([{"file": "ad_916.mp4", "ratio": "9:16", "seconds": 15, "hook": "Blast off!"},
+                               {"file": "ad_45.mp4", "ratio": "4:5", "seconds": 15}]))
+    v = n8n.handle(db, "video", {"n": 2})["videos"]
+    assert len(v) == 1 and v[0]["video_url"] == "https://m.example/pub/tok123/ad_916.mp4" and v[0]["title"].endswith("#shorts")
+    assert n8n.handle(db, "video", {})["videos"] == []                               # each video uploaded once
+    r = n8n.handle(db, "demand", {"terms": [{"term": "dinosaur", "count": 9}, {"term": "spiderman", "count": 50}, {"term": "x", "count": 3}],
+                                  "source": "reddit"})
+    assert r["ideas"] == ["Dinosaur Coloring Book for Kids"]                         # brand blocked, junk skipped
+    assert n8n.handle(db, "demand", {"terms": [{"term": "dinosaur", "count": 9}]})["ideas"] == []   # no duplicates
+    b = n8n.handle(db, "backup", {})
+    assert b["ok"] and b["filename"].startswith("midas-backup-")
+    restored = tmp_path / "r.db"
+    restored.write_bytes(gzip.decompress(base64.b64decode(b["b64"])))
+    assert sqlite3.connect(str(restored)).execute("SELECT COUNT(*) FROM builds").fetchone()[0] == 1

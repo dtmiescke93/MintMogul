@@ -38,8 +38,8 @@ def verify(body: bytes, header: str) -> bool:
 
 
 def emit(event, data):
-    url = config.secret("N8N_WEBHOOK_URL")
-    if not url or not _secret():
+    urls = [u.strip() for u in (config.secret("N8N_WEBHOOK_URL") or "").split(",") if u.strip()]   # one or more workflows
+    if not urls or not _secret():
         return False
     now = time.time()
     _sent[:] = [t for t in _sent if now - t < 3600]
@@ -49,11 +49,12 @@ def emit(event, data):
     body = json.dumps({"event": event, "ts": int(now), "data": data}, default=str).encode()
 
     def go():
-        try:
-            urllib.request.urlopen(urllib.request.Request(url, data=body, method="POST", headers={
-                "Content-Type": "application/json", "X-Midas-Signature": sign(body)}), timeout=15).read()
-        except Exception:
-            pass
+        for url in urls:
+            try:
+                urllib.request.urlopen(urllib.request.Request(url, data=body, method="POST", headers={
+                    "Content-Type": "application/json", "X-Midas-Signature": sign(body)}), timeout=15).read()
+            except Exception:
+                pass
     threading.Thread(target=go, daemon=True, name="midas-n8n").start()
     return True
 
@@ -79,6 +80,12 @@ def handle(db, action, data, engine=None):
         return _post_result(db, data)
     if action == "content":
         return {"posts": next_posts(db, int(data.get("n", 3)))}
+    if action == "video":
+        return {"videos": next_videos(db, int(data.get("n", 1)))}
+    if action == "demand":
+        return demand_signals(db, data.get("terms") or [], str(data.get("source") or "n8n")[:30])
+    if action == "backup":
+        return backup(db)
     return {"ok": False, "error": "unknown action"}
 
 
@@ -130,3 +137,86 @@ def next_posts(db, n=3):
             break
     db.set_setting("_n8n_posted", sorted(posted)[-2000:])
     return out
+
+
+def subscriber_context(db, email, source):
+    """What the welcome emails need: the book they signed up from (by source = build id or product id)."""
+    ctx = {"email": email, "source": source}
+    b = db.one("SELECT build_id, product_id, title FROM builds WHERE build_id=? OR CAST(product_id AS TEXT)=? ORDER BY id DESC LIMIT 1",
+               (source, source)) if source else None
+    if not b:
+        b = db.one("SELECT build_id, product_id, title FROM builds ORDER BY id DESC LIMIT 1")
+    if b:
+        p = db.one("SELECT listing_url FROM products WHERE id=?", (b["product_id"],)) if b["product_id"] else None
+        ctx.update(title=b["title"], listing_url=(p or {}).get("listing_url") or "",
+                   cover_url=public_url(db, b["build_id"], "mockup_book.jpg") or "")
+    return ctx
+
+
+def next_videos(db, n=1):
+    """Next ad videos to upload as YouTube Shorts (9:16, under 60 s), each once, with title and description."""
+    done = set(db.get_setting("_n8n_videos") or [])
+    out = []
+    for b in db.q("SELECT b.build_id, b.title, b.videos, b.listing, p.listing_url FROM builds b "
+                  "LEFT JOIN products p ON p.id=b.product_id ORDER BY b.id DESC LIMIT 50"):
+        for v in json.loads(b["videos"] or "[]"):
+            key = f"{b['build_id']}:{v.get('file')}"
+            if key in done or v.get("ratio") != "9:16" or float(v.get("seconds", 0) or 0) > 59:
+                continue
+            url = public_url(db, b["build_id"], v["file"])
+            if not url:
+                continue
+            lst = json.loads(b["listing"] or "{}")
+            out.append({"key": key, "video_url": url, "title": (v.get("hook") or b["title"])[:90] + " #shorts",
+                        "description": f"{b['title']}\n{(lst.get('description') or '')[:400]}\n\nGet it: {b['listing_url'] or ''}",
+                        "tags": (lst.get("keywords") or [])[:10]})
+            done.add(key)
+            if len(out) >= n:
+                db.set_setting("_n8n_videos", sorted(done)[-2000:])
+                return out
+    db.set_setting("_n8n_videos", sorted(done)[-2000:])
+    return out
+
+
+def demand_signals(db, terms, source):
+    """Trend words n8n found (Reddit parents/teachers threads...) -> new book ideas, through the same guardrails."""
+    from . import guardrails
+    made = []
+    for t in terms[:20]:
+        term = " ".join(str(t.get("term", "")).split())[:40].strip().title() if isinstance(t, dict) else ""
+        count = int(t.get("count", 1) or 1) if isinstance(t, dict) else 1
+        if len(term) < 3:
+            continue
+        title = f"{term} Coloring Book for Kids"
+        if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (title,)) or \
+           db.one("SELECT id FROM products WHERE lower(name)=lower(?)", (title,)):
+            continue
+        ok, why = guardrails.check_product(title, "parents", avenue="kdp_books")
+        if not ok:
+            continue
+        db.insert("opportunities", title=title, avenue="kdp_books", niche=term.lower(), source=source,
+                  score=round(min(.85, .45 + .05 * count), 2), est_price=7.99, status="queued",
+                  reason=f"{count} mentions in {source}", data={"signal": source, "mentions": count})
+        made.append(title)
+    if made:
+        db.log("info", "n8n", f"{len(made)} new ideas from {source}: " + ", ".join(made)[:300])
+    return {"ok": True, "ideas": made}
+
+
+def backup(db):
+    """Consistent snapshot of the whole MIDAS database (gzip + base64) for n8n to store in your Google Drive."""
+    import base64
+    import gzip
+    import sqlite3
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as d:
+        dst = sqlite3.connect(str(Path(d) / "b.db"))
+        with db.lock:
+            db.conn.backup(dst)
+        dst.close()
+        raw = gzip.compress((Path(d) / "b.db").read_bytes())
+    if len(raw) > 40_000_000:
+        return {"ok": False, "error": "database too large to send in one piece"}
+    return {"ok": True, "filename": time.strftime("midas-backup-%Y-%m-%d.db.gz"), "bytes": len(raw),
+            "b64": base64.b64encode(raw).decode()}

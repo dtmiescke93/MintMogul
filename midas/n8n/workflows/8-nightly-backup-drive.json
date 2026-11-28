@@ -1,0 +1,232 @@
+{
+  "name": "MIDAS - Nightly backup to Google Drive",
+  "nodes": [
+    {
+      "id": "69fa012c-fbb3-575f-9de0-c238d454d851",
+      "name": "Every night 3am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "2cbdea05-77fd-5caf-9ae7-7db71230dfbf",
+      "name": "Backup body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { body: JSON.stringify({}) } }];"
+      }
+    },
+    {
+      "id": "9322a01a-54c5-5f1a-a719-9546caf6c795",
+      "name": "Backup sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.body }}",
+        "dataPropertyName": "sig",
+        "secret": "={{ $('Settings').item.json.secret }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "1af42c11-1c3b-5959-9504-779b809b3428",
+      "name": "Backup to MIDAS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.midas_url }}/hook/backup",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Midas-Signature",
+              "value": "=sha256={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0ca966ad-3978-5c05-8d1a-ec5ea7191d5a",
+      "name": "To file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "operation": "toBinary",
+        "sourceProperty": "b64",
+        "options": {
+          "fileName": "={{ $json.filename }}",
+          "mimeType": "application/gzip"
+        }
+      }
+    },
+    {
+      "id": "1a3c5c14-1f72-5c53-a8bd-9299d232dd20",
+      "name": "Save to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "name": "={{ $('Backup to MIDAS').item.json.filename }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root"
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every night 3am": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Backup body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backup body": {
+      "main": [
+        [
+          {
+            "node": "Backup sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backup sign": {
+      "main": [
+        [
+          {
+            "node": "Backup to MIDAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backup to MIDAS": {
+      "main": [
+        [
+          {
+            "node": "To file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To file": {
+      "main": [
+        [
+          {
+            "node": "Save to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

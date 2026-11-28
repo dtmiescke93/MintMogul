@@ -1,0 +1,241 @@
+{
+  "name": "MIDAS - Email list welcome series (Brevo free)",
+  "nodes": [
+    {
+      "id": "5bf3cf40-9464-5cd2-aa10-d74f60a2c3ce",
+      "name": "From MIDAS",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "midas-subscribers-CHANGE-THIS",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "da59eb76-99bb-4d5c-a165-d89a48ca9cce"
+    },
+    {
+      "id": "f6921faf-5558-5748-889b-c41b910d2e61",
+      "name": "Only sign-ups",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "subscriber",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6163e0ad-d3d9-5c72-a7f2-b71cf1b711d9",
+      "name": "Save contact",
+      "type": "n8n-nodes-base.brevo",
+      "typeVersion": 1,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "resource": "contact",
+        "operation": "upsert",
+        "email": "={{ $('From MIDAS').item.json.body.data.email }}",
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "114bd219-5988-5ba3-8ed1-f3c48c7a8785",
+      "name": "Welcome + free pages",
+      "type": "n8n-nodes-base.brevo",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "sendHTML": true,
+        "subject": "Your free coloring pages are inside!",
+        "htmlContent": "=<p>Hi! Thanks for joining Wigglebee Books.</p><p>Print your free pages and let the coloring begin. When your little one wants more, the full book <b>{{ $('From MIDAS').item.json.body.data.title }}</b> is here: <a href=\"{{ $('From MIDAS').item.json.body.data.listing_url }}\">{{ $('From MIDAS').item.json.body.data.listing_url }}</a></p><p><img src=\"{{ $('From MIDAS').item.json.body.data.cover_url }}\" width=\"320\"></p>",
+        "sender": "YOUR VERIFIED BREVO SENDER EMAIL",
+        "receipients": "={{ $('From MIDAS').item.json.body.data.email }}",
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "a226b8a7-c5d5-5757-80e3-91fd33429085",
+      "name": "Wait 2 days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "amount": 2,
+        "unit": "days"
+      },
+      "webhookId": "89def58c-366d-4e87-bd91-bba86bc545b6"
+    },
+    {
+      "id": "2158b7c9-3943-5a5a-8245-d639f9aa0889",
+      "name": "The full book",
+      "type": "n8n-nodes-base.brevo",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "sendHTML": true,
+        "subject": "Did they love the free pages?",
+        "htmlContent": "=<p>Kids who finish the free pages usually ask for more. <b>{{ $('From MIDAS').item.json.body.data.title }}</b> has 30+ big, easy pages, printed single-sided so markers never bleed through.</p><p><a href=\"{{ $('From MIDAS').item.json.body.data.listing_url }}\">See the book</a></p>",
+        "sender": "YOUR VERIFIED BREVO SENDER EMAIL",
+        "receipients": "={{ $('From MIDAS').item.json.body.data.email }}",
+        "additionalFields": {}
+      }
+    },
+    {
+      "id": "5357a422-cb3b-58eb-9a76-c59a8f46e1b1",
+      "name": "Wait 5 days",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "amount": 5,
+        "unit": "days"
+      },
+      "webhookId": "fe5626ed-26b8-4bd0-8864-21bcbb59bf3d"
+    },
+    {
+      "id": "c411fd82-286b-567d-883b-eb9954ae580b",
+      "name": "More from the series",
+      "type": "n8n-nodes-base.brevo",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "sendHTML": true,
+        "subject": "New Wigglebee books are out",
+        "htmlContent": "=<p>We add new books every week: animals, dinosaurs, princesses, space and more. Reply to this email and tell us what your child wants next. We read every reply!</p>",
+        "sender": "YOUR VERIFIED BREVO SENDER EMAIL",
+        "receipients": "={{ $('From MIDAS').item.json.body.data.email }}",
+        "additionalFields": {}
+      }
+    }
+  ],
+  "connections": {
+    "From MIDAS": {
+      "main": [
+        [
+          {
+            "node": "Only sign-ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only sign-ups": {
+      "main": [
+        [
+          {
+            "node": "Save contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save contact": {
+      "main": [
+        [
+          {
+            "node": "Welcome + free pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Welcome + free pages": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 days": {
+      "main": [
+        [
+          {
+            "node": "The full book",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The full book": {
+      "main": [
+        [
+          {
+            "node": "Wait 5 days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 5 days": {
+      "main": [
+        [
+          {
+            "node": "More from the series",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

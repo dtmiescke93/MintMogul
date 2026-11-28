@@ -1,0 +1,207 @@
+{
+  "name": "MIDAS - Outside watchdog",
+  "nodes": [
+    {
+      "id": "966a3731-f183-5da5-89b5-db5c14b82de2",
+      "name": "Every 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            },
+            {
+              "id": "6",
+              "name": "mintmogul_url",
+              "value": "https://YOUR-APP.fly.dev",
+              "type": "string"
+            },
+            {
+              "id": "7",
+              "name": "ntfy_topic",
+              "value": "YOUR NTFY TOPIC",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "981907f6-7cc9-51ef-bad6-9c3ff73ac47d",
+      "name": "MIDAS health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "url": "={{ $json.midas_url }}/health",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a21c3b8f-50db-52c8-a17b-9bc22483bea5",
+      "name": "MintMogul health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "url": "={{ $('Settings').item.json.mintmogul_url }}/health",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "66953a85-4b9b-5075-b868-aedfcaab392d",
+      "name": "Anything down?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const m = $('MIDAS health').first().json, g = $('MintMogul health').first().json;\nconst down = [];\nif (m.error || !m.engine_alive) down.push('MIDAS' + (m.error ? '' : ' (engine stopped)'));\nif (g.error) down.push('MintMogul');\nreturn down.length ? [{ json: { msg: down.join(' + ') + ' not answering. Check Fly logs.' } }] : [];"
+      }
+    },
+    {
+      "id": "4d7e008b-c334-59de-8f12-d90534c93dde",
+      "name": "Ping my phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://ntfy.sh/{{ $('Settings').item.json.ntfy_topic }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Title",
+              "value": "Server down"
+            },
+            {
+              "name": "Priority",
+              "value": "5"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.msg }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 min": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "MIDAS health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MIDAS health": {
+      "main": [
+        [
+          {
+            "node": "MintMogul health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MintMogul health": {
+      "main": [
+        [
+          {
+            "node": "Anything down?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything down?": {
+      "main": [
+        [
+          {
+            "node": "Ping my phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

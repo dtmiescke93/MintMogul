@@ -373,6 +373,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "valid email and consent required"})
                 get_db().x("INSERT OR IGNORE INTO subscribers(ts,email,source,opted_in) VALUES(?,?,?,1)",
                            (time.time(), email, str(b.get("source", ""))[:80]))
+                from . import n8n                     # consented sign-up -> n8n welcome emails (Brevo, free)
+                n8n.emit("subscriber", n8n.subscriber_context(get_db(), email, str(b.get("source", ""))[:80]))
                 return self._send(200, {"ok": True})
             except Exception:
                 return self._send(400, {"error": "bad request"})
