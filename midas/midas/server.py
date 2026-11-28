@@ -295,6 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/lab": lambda: {**lab.STATUS, "last": get_db().get_setting("_lab_last")},
                 "/api/jobs": lambda: {k: {kk: vv for kk, vv in v.items() if kk != "result"} | ({"result": v["result"]} if k == q.get("id") else {})
                                       for k, v in list(JOBS.items())[-20:]},
+                "/api/adteam": lambda: __import__("midas.adteam", fromlist=["status"]).status(db),
                 "/api/ledger": lambda: get_db().q("SELECT l.*, p.name FROM ledger l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id DESC LIMIT 300"),
             }.get(u.path)
             if not route:
@@ -475,6 +476,12 @@ class Handler(BaseHTTPRequestHandler):
             if a == "delete":
                 manager.delete(db, b["build_id"])
                 return {"ok": True}
+            return {"error": "unknown action"}
+        if path == "/api/adteam":
+            from . import adteam
+            if b.get("action") == "run":
+                with e.lock:
+                    return adteam.run(db, e, force=True)
             return {"error": "unknown action"}
         if path == "/api/sale":            # owner-reported real sale, or a KDP/store report upload
             from . import sales_sync

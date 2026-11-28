@@ -160,7 +160,7 @@ class Printify(Connector):
 # ------------------------------------------------------------------- ads ----
 class MetaAds(Connector):
     name, kind, keys = "meta_ads", "ads", ["META_ACCESS_TOKEN", "META_AD_ACCOUNT", "META_PAGE_ID"]
-    G = "https://graph.facebook.com/v21.0"
+    G = "https://graph.facebook.com/" + (config.secret("META_API_VERSION") or "v23.0")
 
     def _p(self, path, params):
         params["access_token"] = config.secret("META_ACCESS_TOKEN")
@@ -190,6 +190,67 @@ class MetaAds(Connector):
 
     def set_budget(self, adset_id, daily_budget):
         return self._p(adset_id, {"daily_budget": int(daily_budget * 100)})
+
+    # ---- pooled structure used by the marketing team (adteam.py)
+    def _acct(self):
+        return "act_" + config.secret("META_AD_ACCOUNT").replace("act_", "")
+
+    def upload_image(self, path):
+        import base64
+        with open(path, "rb") as f:
+            r = self._p(f"{self._acct()}/adimages", {"bytes": base64.b64encode(f.read()).decode()})
+        return next(iter(r["images"].values()))["hash"]
+
+    def pooled_launch(self, ads, daily_budget, resolve, activate=False, objective="traffic"):
+        """1 campaign (Advantage campaign budget) -> 1 broad ad set -> many ads, one shared budget."""
+        status = "ACTIVE" if activate else "PAUSED"
+        sales = objective == "sales" and config.secret("META_PIXEL_ID")
+        camp = self._p(f"{self._acct()}/campaigns", {
+            "name": "MIDAS | Wigglebee Books", "objective": "OUTCOME_SALES" if sales else "OUTCOME_TRAFFIC", "status": status,
+            "special_ad_categories": [], "daily_budget": int(daily_budget * 100), "bid_strategy": "LOWEST_COST_WITHOUT_CAP"})
+        adset = {"name": "MIDAS broad US 25-54", "campaign_id": camp["id"], "billing_event": "IMPRESSIONS", "status": status,
+                 "optimization_goal": "OFFSITE_CONVERSIONS" if sales else "LANDING_PAGE_VIEWS",
+                 "targeting": {"geo_locations": {"countries": ["US"]}, "age_min": 25, "age_max": 54,
+                               "targeting_automation": {"advantage_audience": 1}}}
+        if sales:
+            adset["promoted_object"] = {"pixel_id": config.secret("META_PIXEL_ID"), "custom_event_type": "PURCHASE"}
+        aset = self._p(f"{self._acct()}/adsets", adset)
+        return {"campaign_id": camp["id"], "adset_id": aset["id"], "ad_ids": self.add_ads(aset["id"], ads, resolve, activate)}
+
+    def add_ads(self, adset_id, ads, resolve, activate=False):
+        ids = []
+        for a in ads:
+            path = resolve(a["image"])
+            if not path:
+                ids.append(None)
+                continue
+            crt = self._p(f"{self._acct()}/adcreatives", {"name": a["headline"], "object_story_spec": {
+                "page_id": config.secret("META_PAGE_ID"),
+                "link_data": {"link": a["link"], "message": a["body"], "name": a["headline"], "image_hash": self.upload_image(path),
+                              "call_to_action": {"type": a.get("cta", "SHOP_NOW"), "value": {"link": a["link"]}}}}})
+            ad = self._p(f"{self._acct()}/ads", {"name": f"{a['angle']} | {a['title'][:30]}", "adset_id": adset_id,
+                                                 "creative": {"creative_id": crt["id"]}, "status": "ACTIVE" if activate else "PAUSED"})
+            ids.append(ad["id"])
+        return ids
+
+    def set_status(self, obj_id, status):
+        return self._p(obj_id, {"status": status})
+
+    def set_campaign_budget(self, campaign_id, daily_budget):
+        return self._p(campaign_id, {"daily_budget": int(daily_budget * 100)})
+
+    def ad_insights(self, campaign_id):
+        """Lifetime results per ad -> {ad_id: {spend, impressions, clicks, purchases}}."""
+        t = config.secret("META_ACCESS_TOKEN")
+        url = (f"{self.G}/{campaign_id}/insights?level=ad&date_preset=maximum&fields=ad_id,spend,impressions,"
+               f"inline_link_clicks,actions&access_token={t}")
+        out = {}
+        for r in _req("GET", url).get("data", []):
+            out[r["ad_id"]] = {"spend": float(r.get("spend", 0) or 0), "impressions": int(r.get("impressions", 0) or 0),
+                               "clicks": int(r.get("inline_link_clicks", 0) or 0),
+                               "purchases": sum(int(float(a["value"])) for a in r.get("actions", [])
+                                                if a.get("action_type") in ("purchase", "offsite_conversion.fb_pixel_purchase"))}
+        return out
 
     def insights(self, campaign_id):
         t = config.secret("META_ACCESS_TOKEN")

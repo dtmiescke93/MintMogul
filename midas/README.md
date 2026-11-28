@@ -392,3 +392,16 @@ AI judge -> AI edit -> pick best -> catalog duplicate check**.
 - Real sales flow back automatically (Shopify, Gumroad) or from the dashboard ("Record sale", "Upload KDP report").
 - Books with real revenue queue their sequel (Vol. 2, 3...); every book ships with 3 listing mockups.
 - Free phone notifications with ntfy (`NTFY_TOPIC`); a hardened dashboard (lockout, size limits, background jobs, `/health`).
+
+## v15 - The ad team (`midas/adteam.py`)
+Five agents run paid ads the way strong small-budget media buyers do, once a day:
+- **Strategist** backs the books with real sales first, then organic clicks (only built + listed books) and picks
+  angles by season and by what has sold before (gift, screen-free time, travel, rainy day, bedtime, character...).
+- **Creative Director** builds each ad from the book's real assets (colored-example mockup, 3D book, video).
+- **Compliance** checks Meta/kids rules: speaks to parents, no results claims, no fake urgency, real product only.
+- **Media Buyer** runs ONE campaign with Advantage campaign budget → one broad US 25-54 ad set → 3-6 ads, with the budget
+  from the ad wallet (starter money or sales profit). New ads join the same campaign.
+- **Analyst** reads per-ad results, books real spend, does nothing for 72 h (learning), then pauses ads that spent 2x
+  the book's break-even with no sale or have CTR < 0.6 %, and scales +20 % per 48 h only while cost per sale < 70 % of profit.
+Without a Meta key the team hands you a ready-to-paste kit (Marketing → Ad team) and a to-do task. Settings:
+`ads_structure` (team | per_product), `ads_objective` (traffic | sales with `META_PIXEL_ID`), `META_API_VERSION`.

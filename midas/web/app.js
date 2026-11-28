@@ -149,7 +149,26 @@ async function loadPipeline() {
 async function opp(id, action) { await api("/api/opportunity", { id, action }); toast(action === "launch" ? "Launched" : action === "boost" ? "Priority raised" : "Skipped"); refresh(); }
 
 /* ---------- marketing ---------- */
+async function loadAdteam() {
+  let a; try { a = await api("/api/adteam"); } catch (e) { return; }
+  if (!a || a.error) return;
+  $("#at-budget").textContent = a.budget ? fmt$(a.budget, 2) + "/day" : "—";
+  $("#at-where").textContent = a.placed_on === "meta" ? "live on Meta" : a.placed_on === "kit" ? "kit ready for you to place" : "waiting for a listed book + wallet";
+  $("#at-ads").textContent = a.active_ads.length; $("#at-paused").textContent = a.paused ? a.paused + " paused by the Analyst" : "";
+  $("#at-spend").textContent = fmt$(a.spend, 2); $("#at-cps").textContent = a.cost_per_sale ? fmt$(a.cost_per_sale, 2) : "—";
+  $("#at-sales").textContent = a.sales + " sales from ads";
+  const b = a.briefs[a.briefs.length - 1];
+  $("#at-brief").innerHTML = b ? `<b>Latest team brief (${ago(b.ts)} ago)</b><ul style="margin:6px 0 0 18px">${b.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const k = a.kit;
+  $("#at-kit").innerHTML = k && a.placed_on !== "meta" ? `<b>Place it yourself (5 minutes in Meta Ads Manager)</b><ol style="margin:6px 0 10px 18px">${k.how.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` +
+    k.ads.map(x => `<div class="card" style="display:flex;gap:12px;align-items:flex-start;margin-bottom:8px"><img src="${esc(x.image)}?key=${encodeURIComponent(KEY)}" style="width:96px;border-radius:8px">
+      <div style="font-size:13px"><b>${esc(x.headline)}</b> <span class="pill">${esc(x.angle)}</span><div>${esc(x.body)}</div><div class="muted">${esc(x.link)}</div>
+      ${x.video ? `<a href="${esc(x.video)}?key=${encodeURIComponent(KEY)}">video</a> · ` : ""}<a href="${esc(x.image)}?key=${encodeURIComponent(KEY)}" download>image</a></div></div>`).join("") : "";
+}
+async function adteamRun() { toast("Ad team working..."); await api("/api/adteam", { action: "run" }); loadAdteam(); }
+
 async function loadMarketing() {
+  loadAdteam();
   const [o, rows, s] = await Promise.all([api("/api/overview"), api("/api/products"), api("/api/settings")]);
   $("#m-use").textContent = fmt$(o.budget_in_use, 2) + "/day";
   if (document.activeElement.id !== "m-cap") $("#m-cap").value = s.settings.total_daily_ad_cap;

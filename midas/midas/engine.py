@@ -202,6 +202,9 @@ class Engine:
             g("sales", sales_sync.sync, db)                  # real sales from every channel -> ledger + learning
             from . import flywheel
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
+            if s.get("ads_structure", "team") == "team":
+                from . import adteam
+                g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily
         g("market", self.run_market_day)
         g("decide", self.decide)
         g("allocate", self.allocate)
@@ -339,7 +342,7 @@ class Engine:
                     break
             except Exception as e:
                 self.db.log("warn", "launcher", f"{c.name} listing failed: {e}")
-        if url and budget > 0:
+        if url and budget > 0 and s.get("ads_structure", "team") != "team":   # team mode: the ad team places ads
             for a in connectors.any_live("ads"):
                 if hasattr(a, "launch") and ads:
                     try:
@@ -645,6 +648,8 @@ class Engine:
     # ----------------------------------------------------------- allocate
     def allocate(self):
         s = config.all_settings(self.db)
+        if s["mode"] == "live" and not self.lab and s.get("ads_structure", "team") == "team":
+            return                       # live paid ads are run by the ad team (one pooled campaign), not per product
         cap = self.effective_cap(s)
         prods = self.db.q("SELECT * FROM products WHERE status IN ('testing','winner','scaling')")
         if not prods:

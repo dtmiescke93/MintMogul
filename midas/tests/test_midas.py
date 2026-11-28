@@ -822,3 +822,68 @@ def test_starter_ad_money_is_capped_focused_and_one_time():
     db.book(funded[0], "revenue", 30, sim)                    # a sale: now ads are funded by profit, starter rule off
     w = eng.wallet()
     assert not w["pre_sale"] and w["available"] == round(30 * w["reinvest_pct"] - 10, 2)
+
+
+def test_ad_team_runs_one_pooled_campaign_by_the_playbook(tmp_path, monkeypatch):
+    """Marketing agents: pick listed books, make compliant ads from real assets, ONE pooled campaign within the wallet,
+    hands-off during learning, pause money-losers after it, scale only when cost per sale is well under profit."""
+    import json as _j
+    from midas import adteam, connectors
+    db, eng = fresh(funding_mode="bootstrap", starter_ad_usd=10, starter_daily_max=3)
+    db.x("DELETE FROM ledger")
+    pids = []
+    for t in ("Under the Sea Coloring Book", "Dinosaur Friends Coloring Book"):
+        pid = eng.launch(_opp(db, t, avenue="kdp_books", price=7.99))
+        db.update("products", pid, listing_url=f"https://amazon.com/dp/{pid}", status="testing")
+        d = tmp_path / str(pid)
+        d.mkdir()
+        (d / "mockup_colored.png").write_bytes(b"x")
+        db.insert("builds", build_id=f"b{pid}", product_id=pid, kind="story_coloring", title=t, pages=30, dir=str(d),
+                  status="ready", listing=_j.dumps({"ages": [3, 7], "theme": t.split()[0], "mockups": ["mockup_colored.png"]}),
+                  videos="[]")
+        pids.append(pid)
+
+    # no Meta connected -> a ready-to-paste kit + an owner task, budget from starter money
+    monkeypatch.setattr(connectors, "get", lambda n: None)
+    b = adteam.run(db, eng, force=True)
+    st = adteam.status(db)
+    assert st["placed_on"] == "kit" and 0 < st["budget"] <= 3
+    assert 3 <= len(st["active_ads"]) <= adteam.MAX_ADS
+    assert {a["product_id"] for a in st["active_ads"]} == set(pids)
+    assert all("/files/" in a["image"] and a["link"] for a in st["active_ads"])
+    assert any("kit" in s for s in b["steps"])
+    assert adteam.Compliance().review({"headline": "Hey kids!", "body": "ask your mom", "image": "/files/x/y.png", "link": "l"})[0] is False
+    assert adteam.run(db, eng)["skipped"]                                    # at most once a day
+
+    # Meta connected: one campaign, losers paused only after learning, scaling needs cheap sales
+    class FakeMeta:
+        def __init__(self):
+            self.calls, self.results = [], {}
+        def configured(self): return True
+        def pooled_launch(self, ads, budget, resolve, activate=False, objective="traffic"):
+            self.calls.append(("launch", budget))
+            return {"campaign_id": "C1", "adset_id": "S1", "ad_ids": [f"A{i}" for i in range(len(ads))]}
+        def add_ads(self, adset, ads, resolve, activate=False):
+            self.calls.append(("add", len(ads)))
+            return [f"N{i}" for i in range(len(ads))]
+        def ad_insights(self, cid): return self.results
+        def set_status(self, i, s): self.calls.append(("status", i, s))
+        def set_campaign_budget(self, c, b): self.calls.append(("budget", b))
+    fm = FakeMeta()
+    monkeypatch.setattr(connectors, "get", lambda n: fm if n == "meta_ads" else None)
+    db.set_setting(adteam.STATE_KEY, {**db.get_setting(adteam.STATE_KEY), "ads": [], "kit": None, "campaign": None})
+    adteam.run(db, eng, force=True)
+    assert [c[0] for c in fm.calls].count("launch") == 1
+    st = db.get_setting(adteam.STATE_KEY)
+    loser = st["ads"][0]
+    fm.results = {loser["ad_id"]: {"spend": 9.0, "impressions": 3000, "clicks": 40, "purchases": 0}}
+    adteam.run(db, eng, force=True)                                         # still learning: no pause
+    assert not any(c[0] == "status" for c in fm.calls)
+    st = db.get_setting(adteam.STATE_KEY)
+    for a in st["ads"]:
+        a["created"] -= 4 * 86400
+    db.set_setting(adteam.STATE_KEY, st)
+    adteam.run(db, eng, force=True)
+    assert ("status", loser["ad_id"], "PAUSED") in fm.calls                  # 2x break-even, no sale -> paused
+    assert [c[0] for c in fm.calls].count("launch") == 1                     # replacements join the same campaign
+    assert not any(c[0] == "budget" for c in fm.calls)                       # no cheap sales -> no scaling

@@ -13,6 +13,8 @@ DEFAULTS = {
     # --- funding: start with $0 for ads; ads are paid only from money the business has earned ---
     "funding_mode": "bootstrap",     # bootstrap = ad wallet funded by sales | fixed = owner-funded daily cap
     "reinvest_pct": 0.8,
+    "ads_structure": "team",         # team = marketing agents run ONE pooled campaign for all books | per_product (old)
+    "ads_objective": "traffic",      # traffic (Amazon/Etsy links) | sales (needs META_PIXEL_ID on your own shop)
     "starter_ad_usd": 0.0,           # optional owner-paid test money BEFORE the first sale (total, one time; e.g. 10)
     "starter_daily_max": 3.0,        # starter money is spent at most this fast, on the ONE most promising book             # share of gross profit from sales that goes into the ad wallet (tuned in the Lab)
     "organic_enabled": True,
@@ -151,6 +153,10 @@ def coerce(key, val):
             return val if val in ("bandit", "rules") else d
         if key == "funding_mode":
             return val if val in ("bootstrap", "fixed") else d
+        if key == "ads_structure":
+            return val if val in ("team", "per_product") else d
+        if key == "ads_objective":
+            return val if val in ("traffic", "sales") else d
         return str(val)
     except (TypeError, ValueError):
         return d

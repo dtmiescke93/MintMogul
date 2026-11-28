@@ -102,6 +102,18 @@
 
     <!-- MARKETING -->
     <section class="page" id="p-marketing">
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head"><div><h3>Ad team</h3><div class="sub">Five agents run ONE shared campaign for your best books: Strategist picks books and angles, Creative Director builds ads from the real pages, Compliance checks them, Media Buyer sets the budget from the ad wallet, Analyst pauses losers and scales winners.</div></div>
+          <button class="btn sm primary" onclick="adteamRun()">Run the team now</button></div>
+        <div class="grid g-4" style="margin-top:10px">
+          <div class="kpi"><div class="label">Campaign budget</div><div class="value" id="at-budget">—</div><div class="foot" id="at-where"></div></div>
+          <div class="kpi"><div class="label">Ads running</div><div class="value" id="at-ads">—</div><div class="foot" id="at-paused"></div></div>
+          <div class="kpi"><div class="label">Ad spend</div><div class="value" id="at-spend">—</div><div class="foot">real, from Meta</div></div>
+          <div class="kpi"><div class="label">Cost per sale</div><div class="value" id="at-cps">—</div><div class="foot" id="at-sales"></div></div>
+        </div>
+        <div id="at-brief" class="mt" style="font-size:13px"></div>
+        <div id="at-kit" class="mt"></div>
+      </div>
       <div class="grid g-3">
         <div class="card kpi"><div class="label">Daily budget in use</div><div class="value" id="m-use">—</div><div class="foot">across all active products</div></div>
         <div class="card kpi"><div class="label">Total daily cap</div><div class="value"><input class="in" id="m-cap" type="number" min="0" step="1" style="font-size:22px;font-weight:650;max-width:160px"></div><div class="foot">hard ceiling, never exceeded</div></div>
