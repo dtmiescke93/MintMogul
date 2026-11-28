@@ -169,3 +169,16 @@ prohibited in code. Spending limits are $0. Change only by editing `policy.toml`
   Himalayas, Jobicy, Arbeitnow and GitHub bounty feeds. It writes honest AI-assisted proposals, auto-bids only on
   Freelancer.com when `FREELANCE_AUTOBID=1`, drafts and QA-checks deliverables, and books pay as MintMogul revenue.
   Upwork works only through its official MCP server; Fiverr gigs are prepared for you.
+
+## Specialists, playbooks, humanizer, faith books, kids channel, Flashloop
+
+- `hq/specialists.py`: 9 freelance specialist bots with personas, playbooks, tools, checks and self-learning.
+- `hq/playbooks.py`: open-source expert playbooks (vendor/playbooks: marketingskills, agency-agents, impeccable,
+  last30days, humanizer) added to agents' prompts as guidance.
+- `hq/humanizer.py`: "sounds like AI" score + humanizer rewrite (kept only if better and facts unchanged).
+- `midas/midas/faith.py`: Christian, Jewish and Islamic children's storybooks with their own auditor; owner approval.
+- Wigglebee Kids channel (made-for-kids read-alongs); n8n uploads honor each video's made-for-kids flag.
+- `hq/browser.recent()`: last-30-days research; `vendor/catalogs/tools.json`: 1,744 vetted-candidate tools.
+- `ops/n8n_sync.py`: n8n workflows install themselves from the repo (`N8N_API_KEY`).
+- Flashloop premium engine: `docs/flashloop.md`.
+- Free media engines (voice, stock video/photo, sounds, AI clips): `midas/midas/studio/freemedia.py`, `docs/free-media.md`. New optional free keys: PEXELS_API_KEY, PIXABAY_API_KEY, FREESOUND_API_KEY; repo variable KOKORO=1. n8n self-install: N8N_URL, N8N_API_KEY.

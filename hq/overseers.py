@@ -192,6 +192,12 @@ def chief_of_staff(s, flags):
            "owner's yes, no copyrighted or real-person content. JSON {\"sector\": [\"move\", \"move\"], ...} for sectors "
            + ", ".join(s) + f".\n\nSEASON: {json.dumps(season)}\nNUMBERS: {json.dumps(s, default=str)[:9000]}\n"
            f"FLAGS: {json.dumps(flags)}")
+    try:
+        from hq import playbooks
+        pb = playbooks.advice("marketing loops growth plan", "marketingskills", chars=1200)
+        ask = (pb + "\n\n" + ask) if pb else ask
+    except Exception:
+        pass
     out = freebrain.ask_json(ask, task="smart", default={}, private=True) or {}
     return {k: [str(x)[:200] for x in v][:2] for k, v in out.items() if k in s and isinstance(v, list)}
 

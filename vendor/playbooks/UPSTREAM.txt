@@ -1,0 +1,6 @@
+coreyhaines31/marketingskills 2bf95ed
+msitarzewski/agency-agents 8ae6164
+pbakaus/impeccable 2fc5e14
+mvanhorn/last30days-skill 2107c76
+mattpocock/skills bbadaa6
+blader/humanizer a32f244

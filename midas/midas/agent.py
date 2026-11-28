@@ -411,8 +411,8 @@ def t_freelance(status=""):
     return {"summary": freelance.summary(_mm_db()), "jobs": rows}
 
 
-def t_freelance_decide(id, approve=True):
-    """Owner's yes/no on a freelance proposal or delivery (by job id)."""
+def t_freelance_decide(id, approve=True, reason=""):
+    """Owner's yes/no on a freelance proposal or delivery (by job id). A 'no' with a reason teaches the specialist."""
     _scout()
     import datetime as dt
     from hq import freelance
@@ -421,11 +421,23 @@ def t_freelance_decide(id, approve=True):
     if not r:
         return {"error": "unknown job"}
     aid = r["delivery_approval"] if r["status"] == "delivery_needs_yes" else r["approval_id"]
-    con.execute("UPDATE approvals SET status=?, decided_at=?, decided_by='owner' WHERE id=? AND status='pending'",
-                ("approved" if approve else "rejected", dt.datetime.now(dt.timezone.utc).isoformat(), aid))
+    import json as _j
+    row = con.execute("SELECT payload FROM approvals WHERE id=?", (aid,)).fetchone()
+    pay = _j.loads(row["payload"]) if row else {}
+    if reason:
+        pay["owner_reason"] = str(reason)[:400]
+    con.execute("UPDATE approvals SET status=?, decided_at=?, decided_by='owner', payload=? WHERE id=? AND status='pending'",
+                ("approved" if approve else "rejected", dt.datetime.now(dt.timezone.utc).isoformat(), _j.dumps(pay), aid))
     con.commit()
     con.close()
     return freelance.run(_mm_db(), queries=[]) if approve else {"ok": True, "rejected": id}
+
+
+def t_specialists():
+    """Freelance specialists' records: proposals, wins, pay, the job bar each learned, rules learned."""
+    _scout()
+    from hq import specialists
+    return {"specialists": list(specialists.SPECS), "records": specialists.memory()}
 
 
 def t_freelance_mark(id, status, paid=0):
@@ -433,6 +445,33 @@ def t_freelance_mark(id, status, paid=0):
     _scout()
     from hq import freelance
     return freelance.mark(_mm_db(), str(id), str(status), float(paid or 0))
+
+
+def t_free_media():
+    """The free media services (voices, stock photos/videos, sounds, AI clips): which are ready and today's use."""
+    from .studio import freemedia
+    return freemedia.status()
+
+
+def t_faith_books():
+    """Faith storybooks (Christian, Jewish, Islamic) waiting for your yes, with reviewer notes."""
+    from . import faith
+    return [{k: i.get(k) for k in ("id", "tradition", "title", "author", "age", "review_ok", "review_notes", "status", "dir")}
+            for i in faith.queue(get_db())[-15:]]
+
+
+def t_faith_decide(id, approve=True):
+    """Approve (becomes a product + KDP upload task) or reject a faith storybook."""
+    from . import faith
+    return faith.decide(get_db(), str(id), bool(approve))
+
+
+def t_faith_make(tradition, story="", age="young"):
+    """Make a faith storybook now: tradition christianity|judaism|islam, a story key, age little|young|older."""
+    from . import faith
+    if tradition not in faith.STORIES:
+        return {"error": "tradition must be christianity, judaism or islam"}
+    return faith.build(get_db(), tradition, story or None, age if age in faith.AGES else "young") or {"error": "writing failed (free AI busy?)"}
 
 
 def t_lessons(topic=""):
@@ -463,9 +502,17 @@ TOOLS = {
                   {"line": "a product line, e.g. dropshipping, digital_products, kdp_books"}),
     "freelance": (t_freelance, "MintMogul's freelance desk: jobs, proposals waiting for your yes, bids, wins, earnings",
                   {"status": "optional needs_yes|bid|send_yourself|won|delivery_needs_yes|deliver_now|paid"}),
-    "freelance_decide": (t_freelance_decide, "approve or reject a freelance proposal or delivery by job id", {"id": "str", "approve": "bool"}),
+    "freelance_decide": (t_freelance_decide, "approve or reject a freelance proposal or delivery by job id; a reason teaches that specialist",
+                         {"id": "str", "approve": "bool", "reason": "optional str"}),
+    "specialists": (t_specialists,
+                    "the freelance specialists' records: proposals, wins, pay, their job bar and rules learned", {}),
     "freelance_mark": (t_freelance_mark, "mark a freelance job won, delivered, paid (with amount) or lost",
                        {"id": "str", "status": "won|delivered|paid|lost", "paid": "optional float USD"}),
+    "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),
+    "faith_books": (t_faith_books, "faith storybooks (Christian, Jewish, Islamic) waiting for your yes", {}),
+    "faith_decide": (t_faith_decide, "approve or reject a faith storybook by id", {"id": "str", "approve": "bool"}),
+    "faith_make": (t_faith_make, "make a faith storybook now (it waits for your yes)",
+                   {"tradition": "christianity|judaism|islam", "story": "optional key e.g. noah, yunus, esther", "age": "little|young|older"}),
     "lessons": (t_lessons, "the lessons and tools Goldloop learned from videos", {"topic": "optional str"}),
     "record_sale": (t_record_sale, "book a REAL sale the owner reports (KDP royalties, Etsy, a craft fair...): title or product_id, amount in USD, qty, channel",
                     {"title": "str", "amount": "float", "qty": "int", "channel": "str", "product_id": "optional int"}),

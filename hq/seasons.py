@@ -35,6 +35,26 @@ def _easter(y):
     return dt.date(y, month, ((h + l_ - 7 * m + 114) % 31) + 1)
 
 
+# moving holidays: approximate dates (they follow the Hebrew / Islamic calendars; a day or two may differ)
+MOVING = {"Ramadan": {2026: (2, 18), 2027: (2, 8), 2028: (1, 28), 2029: (1, 16), 2030: (1, 6)},
+          "Eid al-Fitr": {2026: (3, 20), 2027: (3, 10), 2028: (2, 27), 2029: (2, 15), 2030: (2, 5)},
+          "Passover": {2026: (4, 2), 2027: (4, 22), 2028: (4, 11), 2029: (3, 31), 2030: (4, 18)},
+          "Hanukkah": {2026: (12, 5), 2027: (12, 25), 2028: (12, 13), 2029: (12, 2), 2030: (12, 21)}}
+
+
+def _moving(y):
+    out = []
+    themes = {"Ramadan": ["ramadan", "islamic stories for kids", "ramadan activity"],
+              "Eid al-Fitr": ["eid gifts for kids", "eid"], "Passover": ["passover", "seder for kids", "jewish books for kids"],
+              "Hanukkah": ["hanukkah", "hanukkah gifts for kids", "jewish books for kids"]}
+    for name, by_year in MOVING.items():
+        if y in by_year:
+            m, d = by_year[y]
+            out.append((name, dt.date(y, m, d), 45, themes[name], ["kdp_books", "digital_products", "print_on_demand"],
+                        "Date approximate (lunar calendar). Faith storybooks and activity books."))
+    return out
+
+
 def events(y):
     """(name, date, lead_days, themes, product lines that fit, note)"""
     thanks = _nth_weekday(y, 11, 3, 4)
@@ -66,7 +86,7 @@ def events(y):
         ("Christmas", dt.date(y, 12, 25), 90, ["christmas", "stocking stuffers", "gift for", "advent", "elf", "winter"],
          ["kdp_books", "print_on_demand", "digital_products", "affiliate", "dropshipping", "content_monetization"],
          "KDP print + shipping: list by early November; last ship dates mid-December."),
-    ]
+    ] + _moving(y)
 
 
 def phase(today=None, horizon=120):

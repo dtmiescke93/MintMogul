@@ -143,6 +143,13 @@ def hunt_one(line, kind, season=None, year=None, focus=None, mem=None):
            '"price_usd": 0, "demand": 0.0, "competition": 0.0, "margin": 0.0, "fit": 0.0}]}\n\n'
            f"SEARCH RESULTS:\n{json.dumps(results[:16])[:6000]}\n\nWHAT PEOPLE TYPE:\n{typed}\n\n"
            f"WHAT PEOPLE SAY:\n{voices}\n\nTOOL NEWS:\n{news}\n\nPAGES:\n" + "\n\n".join(pages)[:7000])
+    try:
+        from hq import playbooks
+        pb = playbooks.advice("competitor profiling reverse engineer marketing" if kind == "w" else "customer research",
+                              "marketingskills", chars=1200)
+        ask = (pb + "\n\n" + ask) if pb else ask
+    except Exception:
+        pass
     got = freebrain.ask_json(ask, task="smart", default={}) or {}
     cands = [p for p in (got.get("products") or [])[:8] if isinstance(p, dict) and p.get("title")
              and not scout.BAD.search(str(p["title"]))]

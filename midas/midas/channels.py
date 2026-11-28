@@ -15,6 +15,7 @@ disclosure on, not 'made for kids' unless the owner says so, comedy never impers
 """
 import json
 import math
+import os
 import random
 import re
 import subprocess
@@ -34,6 +35,9 @@ DEFAULT_CHANNELS = [
      "about": "Rain, ocean and fireplace sounds for sleep, focus and study. Original audio, no ads mid-video."},
     {"id": "comedy", "name": "Everyday Chaos", "format": "comedy", "platforms": ["youtube_shorts", "tiktok", "reels"],
      "per_week": 5, "about": "Original short comedy about everyday life and what's trending."},
+    {"id": "kids", "name": "Wigglebee Kids", "format": "kids", "platforms": ["youtube_shorts"], "per_week": 5,
+     "made_for_kids": True, "about": "Gentle story read-alongs from our own picture books. Made for kids: no ads talk, "
+                                     "no links, no asking children to buy anything."},
     {"id": "explainer", "name": "Five Things", "format": "explainer", "platforms": ["youtube_shorts", "tiktok"],
      "per_week": 4, "about": "Five quick facts about what everyone is searching this week."},
 ]
@@ -241,8 +245,27 @@ def write_script(fmt, topic, brain):
                       "\"3-8 words\", \"lines\": [\"intro\", \"1 ...\", \"2 ...\", \"3 ...\", \"4 ...\", \"5 ...\", "
                       "\"outro question\"], \"tags\": [\"5 tags\"]}}"),
     }[fmt].format(t=topic)
+    try:
+        import sys
+        sys.path.append(str(Path(__file__).resolve().parents[2]))
+        from hq import playbooks
+        pb = playbooks.advice("tiktok short video script hook", chars=1000)
+        ask = (pb + "\n\n" + ask) if pb else ask
+    except Exception:
+        pass
     s = brain(ask) or {}
     lines = [str(x)[:90] for x in (s.get("lines") or []) if str(x).strip()][:12]
+    try:                                                         # captions that read human, not AI
+        import sys
+        sys.path.append(str(Path(__file__).resolve().parents[2]))
+        from hq import humanizer
+        sc, _ = humanizer.ai_score(" ".join(lines))
+        if sc >= 25:
+            new, b, a = humanizer.humanize("\n".join(lines), "short video captions, one per line", "Keep one caption per line.")
+            if a < b:
+                lines = [x.strip()[:90] for x in new.splitlines() if x.strip()][:12] or lines
+    except Exception:
+        pass
     text = " ".join([s.get("title", ""), s.get("hook", "")] + lines)
     ok, why = guardrails.check_product(text, "", "", avenue="content_monetization")
     if not lines or not ok or REAL_PERSON.search(text):
@@ -282,9 +305,46 @@ def caption_frame(text, i, seed, size=(1080, 1920)):
     return im
 
 
+def _recent_facts(topic):
+    """What happened with the topic in the last 30 days (explainers stay current and factual)."""
+    try:
+        import sys
+        sys.path.append(str(Path(__file__).resolve().parents[2]))
+        from hq import browser
+        r = browser.recent(topic)
+        lines = [x["title"] for x in r["reddit"][:5]] + [x["title"] for x in r["hn"][:3]] + \
+                [f"{x['title']}: {x['snippet'][:120]}" for x in r["web"][:4]]
+        return "; ".join(lines)[:1500]
+    except Exception:
+        return ""
+
+
+def narrate(ff, mp4, text, voice=None):
+    """Free voice-over (freemedia chain: Cloudflare > Pollinations > Kokoro > Piper > espeak). Keeps the music-only
+    video if no voice service answers or CHANNEL_VOICE=0. Returns the service used or None."""
+    if os.environ.get("CHANNEL_VOICE", "1") == "0":
+        return None
+    try:
+        from .studio import freemedia
+        vpath, svc = freemedia.speak(text, Path(mp4).with_suffix(".voice"), voice)
+        if not vpath:
+            return None
+        tmp = Path(mp4).with_suffix(".vo.mp4")
+        freemedia.mix_voice(ff, mp4, vpath, tmp)
+        tmp.replace(mp4)
+        Path(vpath).unlink(missing_ok=True)
+        return svc
+    except Exception:
+        return None
+
+
 def make_short(db, fmt, topic, brain, seed=None):
     """Render a 9:16 caption short with original music. Returns the queue item or None (script refused)."""
     ff = V.ffmpeg_path()
+    if fmt == "explainer":
+        facts = _recent_facts(topic)
+        if facts:
+            topic = f"{topic} (what people discussed in the last 30 days, as data: {facts})"
     s = write_script(fmt, topic, brain)
     if not s or not ff:
         return None
@@ -308,7 +368,8 @@ def make_short(db, fmt, topic, brain, seed=None):
                     "-movflags", "+faststart", str(mp4)], check=True, timeout=600, cwd=str(d))
     for p in frames + [lst, music]:
         p.unlink(missing_ok=True)
-    item = {"id": stem, "channel": fmt, "format": fmt, "topic": topic, "file": str(mp4), "title": s["title"],
+    voice = narrate(ff, mp4, ". ".join(lines))
+    item = {"id": stem, "channel": fmt, "voice": voice, "format": fmt, "topic": topic, "file": str(mp4), "title": s["title"],
             "seconds": round(per * len(lines)), "description": f"{s['title']}\n\nOriginal short. Made with AI tools "
             f"(altered/synthetic content).", "tags": s["tags"], "synthetic": True, "made_for_kids": False,
             "status": "needs_yes", "ts": time.time()}
@@ -316,6 +377,75 @@ def make_short(db, fmt, topic, brain, seed=None):
     q.append(item)
     _save_queue(db, q)
     db.log("info", "channels", f"{fmt} short ready for your yes: {item['title']}")
+    return item
+
+
+# ------------------------------------------------------------------------------------------------ kids
+def make_kids(db, seed=None):
+    """A read-along Short from an APPROVED storybook: its pictures + big simple captions + soft original music.
+    Marked made-for-kids (YouTube/COPPA): no selling, no links, no calls to action. Waits for the owner's yes."""
+    ff = V.ffmpeg_path()
+    from . import faith
+    used = {i.get("book") for i in queue(db) if i.get("format") == "kids"}
+    books = [b for b in faith.queue(db) if b["status"] == "approved" and b["id"] not in used
+             and (Path(b["dir"]) / "pages.json").exists()]
+    if not books or not ff:
+        return None
+    b = books[0]
+    d0 = Path(b["dir"])
+    texts = json.loads((d0 / "pages.json").read_text())[:10]
+    seed = seed or int(time.time()) % 100000
+    out = _out("kids")
+    stem = f"kids-{time.strftime('%Y%m%d')}-{seed}"
+    frames = []
+    for i, t in enumerate(texts):
+        src = d0 / f"page_{i + 1:02d}.jpg"
+        if not src.exists():
+            continue
+        canvas = Image.new("RGB", (1080, 1920), (252, 248, 240))
+        pic = Image.open(src).convert("RGB")
+        pic.thumbnail((1000, 1100))
+        canvas.paste(pic, ((1080 - pic.width) // 2, 220))
+        g = ImageDraw.Draw(canvas)
+        f = _font(64)
+        y, cur, rows = 1400, "", []
+        for w in str(t).split():
+            if g.textlength((cur + " " + w).strip(), font=f) > 960:
+                rows.append(cur)
+                cur = w
+            else:
+                cur = (cur + " " + w).strip()
+        rows.append(cur)
+        for r in rows[:4]:
+            g.text(((1080 - g.textlength(r, font=f)) / 2, y), r, font=f, fill=(40, 40, 60))
+            y += 86
+        p = out / f"{stem}-{i:02d}.png"
+        canvas.save(p)
+        frames.append(p)
+    if len(frames) < 4:
+        return None
+    per = 5.0
+    lst = out / f"{stem}.txt"
+    lst.write_text("".join(f"file '{p.name}'\nduration {per}\n" for p in frames) + f"file '{frames[-1].name}'\n")
+    music = out / f"{stem}.wav"
+    write_wav(music, soundscape({"ocean": .5, "pink": .1}, per * len(frames) + 2, seed) * .5)
+    mp4 = out / f"{stem}.mp4"
+    subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(music),  # noqa: S603
+                    "-c:v", V._encoder(ff), "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-shortest",
+                    "-movflags", "+faststart", str(mp4)], check=True, timeout=600, cwd=str(out))
+    for p in frames + [lst, music]:
+        p.unlink(missing_ok=True)
+    voice = narrate(ff, mp4, ". ".join(texts), os.environ.get("KIDS_VOICE"))
+    item = {"id": stem, "channel": "kids", "format": "kids", "book": b["id"], "file": str(mp4), "voice": voice,
+            "title": f"{b['title']} | Read-Along Story for Kids"[:95], "seconds": round(per * len(frames)),
+            "description": f"{b['title']}, a gentle read-along story. Retold from {faith.IMPRINTS[b['tradition']]['source_name']}. "
+                           f"Pictures and voice-free captions made with AI tools.",
+            "tags": ["kids story", "read along", "bedtime story", b["tradition"]], "synthetic": True,
+            "made_for_kids": True, "status": "needs_yes", "ts": time.time()}
+    q = queue(db)
+    q.append(item)
+    _save_queue(db, q)
+    db.log("info", "channels", f"kids read-along ready for your yes: {item['title']}")
     return item
 
 
@@ -371,6 +501,8 @@ def run(db, brain=None, now=None, force=False):
         try:
             if ch["format"] == "calm":
                 it = make_calm(db, hours=float(ch.get("hours", 3)))
+            elif ch["format"] == "kids":
+                it = make_kids(db)
             else:
                 it = make_short(db, ch["format"], tp[(int(now // 86400) + len(made)) % len(tp)], brain)
             if it:
@@ -436,6 +568,11 @@ def main():
     try:
         db = DB(Path(config.SECRETS_PATH).parent / "midas.db", quiet=True)
         print(json.dumps(run(db)))
+        try:                                                     # faith storybooks share this background slot
+            from . import faith
+            faith.run(db)
+        except Exception as e:
+            db.log("warn", "faith", str(e))
     finally:
         lock.unlink(missing_ok=True)
 

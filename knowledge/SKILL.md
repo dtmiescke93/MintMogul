@@ -83,3 +83,60 @@ File: `knowledge/videos/ai-run-gta-6-clipping-page-transcribe-cut-caption-post-v
 
 File: `knowledge/videos/zpnadd5sy.md`. Not distilled yet: every free brain was busy. The raw report is saved; run the learner again later.
 
+## 5 free open-source tools for Claude Code: Impeccable, Claudex Loop, Playwright MCP, HyperFrames, Last 30 Days (tools, video, agents, design)
+
+File: `knowledge/videos/5-free-open-source-tools-for-claude-code-impeccable-claudex-.md`. Five free tools shown one by one with their GitHub pages: Impeccable (a design vocabulary for coding agents, Apache-2.0), Claudex Loop (plan review: skills that work across Claude Code and Codex, MIT), Playwright MCP (browser control so Claude can click through a site, Apache-2.0), HyperFrames (write HTML, render video, built for agents, Apache-2.0) and Last 30 Days (an agent skill that researches any topic, MIT).
+
+**Tool `recent-research`**: Before writing about any topic that changes
+
+1. Search Reddit top posts for the last month
+2. Search Hacker News for the last 30 days
+3. Search the web with the month and year
+4. Keep every source link
+5. Write only what the sources support
+
+## agency-agents: ~200 ready-made AI agent roles for a one-person agency (agents, tools, automation)
+
+File: `knowledge/videos/agency-agents-200-ready-made-ai-agent-roles-for-a-one-person.md`. Shows the GitHub repo msitarzewski/agency-agents (MIT): about 200 agent definitions organized like an agency, in folders such as academic, design, engineering, finance, game-development, gis, healthcare, integrations, marketing, sales and more. Roles include Minimal Change Engineer, Prompt Engineer, Multi-Agent Systems Architect, WooCommerce and Drupal shopping-cart engineers, Payments & Billing Engineer and Internationalization Engineer. Pitch: one person runs an agency by customizing these agents.
+
+**Tool `role-brief`**: Giving any agent a job
+
+1. Pick the closest role file
+2. Add the project's rules and playbook
+3. Add rules learned from past feedback
+4. Run, then check with the role's quality bar
+
+## 5 free Claude skills: Matt Pocock engineering, film styles, Corey Haines marketing skills (marketing, tools, agents, seo)
+
+File: `knowledge/videos/5-free-claude-skills-matt-pocock-engineering-film-styles-cor.md`. Five free Claude skills, with commands like /grill-me, /seo-audit, /humanizer and /apple-design on screen. #1 Matt Pocock's engineering skills (63K GitHub stars). A clean, minimal design skill. #4 a free skill pack with 12 film styles (13K stars). #5 Corey Haines' 32 marketing and growth skills, 'lethal at marketing'. Skill names come from the screen; some repo names were only partly visible.
+
+**Tool `playbook-first`**: Any marketing or selling task
+
+1. Find the matching playbook (copywriting, seo-audit, launch, pricing...)
+2. Follow its structure
+3. Fill it with the product's real facts
+4. Check against the playbook's checklist
+
+## Claude Code Repo Resource Bible: 54 tools, repos and MCP servers (tools, mcp, agents, automation)
+
+File: `knowledge/videos/claude-code-repo-resource-bible-54-tools-repos-and-mcp-serve.md`. A one-page list of Claude Code resources: official docs and MCP servers; directories (Everything Claude Code, awesome-mcp-servers, awesome Claude skills, Skill Codex); MCP servers (Playwright, Firecrawl, Supabase, Postgres, GitHub, Sentry, Dokploy, Slack, Notion, Figma, Linear); skills (Superpowers, Taste, Chrome CDP, delivery lifecycle, Codex settings, CLUI, Loop, Clawd Cursor); terminal multiplexers (cmux, gmux, claude-squad, dmux, mux); agent frameworks (ClawTeam, CLI-Anything, Collaborator AI, Autoresearch, ACE, Hermes Agent, CopilotKit); automation (n8n-as-code, Office Agents, Cloak Browser, OpenLogs, Vercel Chat SDK).
+
+**Tool `catalog-vetting`**: Adding tools from any list
+
+1. Check license is permissive
+2. Check stars and last push
+3. Note what it could do for us
+4. Audit before enabling
+
+## Kids + YouTube Shorts via a video MCP and Claude scheduled tasks (video, social, content, automation)
+
+File: `knowledge/videos/kids-youtube-shorts-via-a-video-mcp-and-claude-scheduled-tas.md`. Claims a kids YouTube Shorts channel can earn $20k a month. Shown: connecting the Flashloop MCP (an AI video and image generator) to Claude through Customize > connectors, using Claude's scheduled tasks to make kids Shorts, and a YouTube analytics screen with 7.8M views and 697.9K watch hours. Income and results are the creator's claims; Flashloop's pricing was not shown.
+
+**Tool `kids-readalong`**: Turning an approved picture book into a Short
+
+1. Use only approved books
+2. One picture + one big simple caption per page
+3. Soft original audio, no talking about buying
+4. Mark made-for-kids
+5. Owner approves, n8n uploads
+

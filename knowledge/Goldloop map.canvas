@@ -159,6 +159,106 @@
    "width": 380,
    "height": 220,
    "color": "6"
+  },
+  {
+   "id": "l-7",
+   "type": "file",
+   "file": "videos/5-free-open-source-tools-for-claude-code-impeccable-claudex-.md",
+   "x": 2940,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-7",
+   "type": "text",
+   "text": "**Tool `recent-research`**\n\nBefore writing about any topic that changes",
+   "x": 2940,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-8",
+   "type": "file",
+   "file": "videos/agency-agents-200-ready-made-ai-agent-roles-for-a-one-person.md",
+   "x": 3360,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-8",
+   "type": "text",
+   "text": "**Tool `role-brief`**\n\nGiving any agent a job",
+   "x": 3360,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-9",
+   "type": "file",
+   "file": "videos/5-free-claude-skills-matt-pocock-engineering-film-styles-cor.md",
+   "x": 3780,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-9",
+   "type": "text",
+   "text": "**Tool `playbook-first`**\n\nAny marketing or selling task",
+   "x": 3780,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-10",
+   "type": "file",
+   "file": "videos/claude-code-repo-resource-bible-54-tools-repos-and-mcp-serve.md",
+   "x": 4200,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-10",
+   "type": "text",
+   "text": "**Tool `catalog-vetting`**\n\nAdding tools from any list",
+   "x": 4200,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-11",
+   "type": "file",
+   "file": "videos/kids-youtube-shorts-via-a-video-mcp-and-claude-scheduled-tas.md",
+   "x": 4620,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-11",
+   "type": "text",
+   "text": "**Tool `kids-readalong`**\n\nTurning an approved picture book into a Short",
+   "x": 4620,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
   }
  ],
  "edges": [
@@ -327,6 +427,118 @@
    "fromNode": "l-5",
    "fromSide": "bottom",
    "toNode": "t-5",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-7-goldloop",
+   "fromNode": "l-7",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-7-midas",
+   "fromNode": "l-7",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-7",
+   "fromNode": "l-7",
+   "fromSide": "bottom",
+   "toNode": "t-7",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-8-mintmogul",
+   "fromNode": "l-8",
+   "fromSide": "top",
+   "toNode": "p-mintmogul",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-8-goldloop",
+   "fromNode": "l-8",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-8",
+   "fromNode": "l-8",
+   "fromSide": "bottom",
+   "toNode": "t-8",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-9-midas",
+   "fromNode": "l-9",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-9-goldloop",
+   "fromNode": "l-9",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-9",
+   "fromNode": "l-9",
+   "fromSide": "bottom",
+   "toNode": "t-9",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-10-goldloop",
+   "fromNode": "l-10",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-10",
+   "fromNode": "l-10",
+   "fromSide": "bottom",
+   "toNode": "t-10",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-11-midas",
+   "fromNode": "l-11",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-11-goldloop",
+   "fromNode": "l-11",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-11",
+   "fromNode": "l-11",
+   "fromSide": "bottom",
+   "toNode": "t-11",
    "toSide": "top",
    "label": "tool"
   }

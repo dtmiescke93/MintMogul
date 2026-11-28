@@ -148,9 +148,19 @@ def chat(messages, temperature=0.7, max_tokens=1500):
 
 def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", topic=None, **kw):
     """topic (ads, marketing, social, art, store, agents...) adds the owner's video lessons for it to the prompt."""
-    lessons = _lessons(topic or _guess_topic(prompt))
+    t = topic or _guess_topic(prompt)
+    lessons = _lessons(t)
     if lessons:
         system = f"{system}\n\n{lessons}"
+    if t:                                               # expert playbook for the task (open-source skill packs)
+        try:
+            _freebrain()
+            from hq import playbooks
+            pb = playbooks.advice(prompt[:400], chars=1800)
+            if pb:
+                system = f"{system}\n\n{pb}"
+        except Exception:
+            pass
     return chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}], **kw)[0]
 
 

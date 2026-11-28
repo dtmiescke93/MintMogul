@@ -26,3 +26,10 @@ jobs:
       - name: Deploy
         working-directory: midas/n8n
         run: flyctl deploy --remote-only --ha=false -a mintmogul-n8n
+      - name: Install Goldloop workflows into n8n (from the repo)
+        env:
+          N8N_URL: https://mintmogul-n8n.fly.dev
+          N8N_API_KEY: ${{ secrets.N8N_API_KEY }}
+        run: |
+          sleep 45   # let n8n start
+          python3 ops/n8n_sync.py || echo "n8n not ready or no N8N_API_KEY yet: add it, then run this action again"

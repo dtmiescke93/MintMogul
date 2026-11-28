@@ -1,258 +1,258 @@
 {
-  "name": "MIDAS - YouTube Shorts (free)",
-  "nodes": [
-    {
-      "id": "25e66d66-98d1-5078-b177-ecf42d659d03",
-      "name": "Daily 4pm",
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2,
-      "position": [
-        220,
-        300
-      ],
-      "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "field": "cronExpression",
-              "expression": "0 16 * * *"
-            }
-          ]
-        }
+ "name": "MIDAS - YouTube Shorts (free)",
+ "nodes": [
+  {
+   "id": "25e66d66-98d1-5078-b177-ecf42d659d03",
+   "name": "Daily 4pm",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    220,
+    300
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 16 * * *"
       }
-    },
-    {
-      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
-      "name": "Settings",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        440,
-        300
-      ],
-      "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "1",
-              "name": "midas_url",
-              "value": "https://YOUR-APP.fly.dev:8787",
-              "type": "string"
-            },
-            {
-              "id": "2",
-              "name": "secret",
-              "value": "PASTE N8N_SHARED_SECRET",
-              "type": "string"
-            }
-          ]
-        },
-        "includeOtherFields": true,
-        "options": {}
-      }
-    },
-    {
-      "id": "7b416a6d-d2cc-5039-80c3-27a0f7eef8b4",
-      "name": "Ask body",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        660,
-        300
-      ],
-      "parameters": {
-        "jsCode": "return [{ json: { body: JSON.stringify({ n: 1 }) } }];"
-      }
-    },
-    {
-      "id": "2826cb2b-5bec-545e-af7e-229580e1b84c",
-      "name": "Ask sign",
-      "type": "n8n-nodes-base.crypto",
-      "typeVersion": 1,
-      "position": [
-        880,
-        300
-      ],
-      "parameters": {
-        "action": "hmac",
-        "type": "SHA256",
-        "value": "={{ $json.body }}",
-        "dataPropertyName": "sig",
-        "secret": "={{ $('Settings').item.json.secret }}",
-        "encoding": "hex"
-      }
-    },
-    {
-      "id": "0c4e4ea5-351a-5a02-a937-3fe7bd1a8c45",
-      "name": "Ask to MIDAS",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1100,
-        300
-      ],
-      "parameters": {
-        "method": "POST",
-        "url": "={{ $('Settings').item.json.midas_url }}/hook/video",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Midas-Signature",
-              "value": "=sha256={{ $json.sig }}"
-            },
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
-        "sendBody": true,
-        "contentType": "raw",
-        "rawContentType": "application/json",
-        "body": "={{ $json.body }}",
-        "options": {}
-      }
-    },
-    {
-      "id": "efbd154b-cc5b-545b-9852-56e5e0df72d4",
-      "name": "One video each",
-      "type": "n8n-nodes-base.splitOut",
-      "typeVersion": 1,
-      "position": [
-        1320,
-        300
-      ],
-      "parameters": {
-        "fieldToSplitOut": "videos",
-        "options": {}
-      }
-    },
-    {
-      "id": "34b13906-4671-5d3d-aa08-753c5e2632de",
-      "name": "Download video",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1540,
-        300
-      ],
-      "parameters": {
-        "url": "={{ $json.video_url }}",
-        "options": {
-          "response": {
-            "response": {
-              "responseFormat": "file"
-            }
-          }
-        }
-      }
-    },
-    {
-      "id": "5dd4b469-e3b5-5ea1-b604-22ca728541f6",
-      "name": "Upload Short",
-      "type": "n8n-nodes-base.youTube",
-      "typeVersion": 1,
-      "position": [
-        1760,
-        300
-      ],
-      "parameters": {
-        "resource": "video",
-        "operation": "upload",
-        "title": "={{ $('One video each').item.json.title }}",
-        "regionCode": "US",
-        "categoryId": "26",
-        "options": {
-          "description": "={{ $('One video each').item.json.description }}",
-          "tags": "={{ ($('One video each').item.json.tags || []).join(',') }}",
-          "privacyStatus": "public",
-          "selfDeclaredMadeForKids": false
-        }
-      }
+     ]
     }
-  ],
-  "connections": {
-    "Daily 4pm": {
-      "main": [
-        [
-          {
-            "node": "Settings",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+   }
+  },
+  {
+   "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+   "name": "Settings",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    440,
+    300
+   ],
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "1",
+       "name": "midas_url",
+       "value": "https://YOUR-APP.fly.dev:8787",
+       "type": "string"
+      },
+      {
+       "id": "2",
+       "name": "secret",
+       "value": "PASTE N8N_SHARED_SECRET",
+       "type": "string"
+      }
+     ]
     },
-    "Settings": {
-      "main": [
-        [
-          {
-            "node": "Ask body",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+    "includeOtherFields": true,
+    "options": {}
+   }
+  },
+  {
+   "id": "7b416a6d-d2cc-5039-80c3-27a0f7eef8b4",
+   "name": "Ask body",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    300
+   ],
+   "parameters": {
+    "jsCode": "return [{ json: { body: JSON.stringify({ n: 1 }) } }];"
+   }
+  },
+  {
+   "id": "2826cb2b-5bec-545e-af7e-229580e1b84c",
+   "name": "Ask sign",
+   "type": "n8n-nodes-base.crypto",
+   "typeVersion": 1,
+   "position": [
+    880,
+    300
+   ],
+   "parameters": {
+    "action": "hmac",
+    "type": "SHA256",
+    "value": "={{ $json.body }}",
+    "dataPropertyName": "sig",
+    "secret": "={{ $('Settings').item.json.secret }}",
+    "encoding": "hex"
+   }
+  },
+  {
+   "id": "0c4e4ea5-351a-5a02-a937-3fe7bd1a8c45",
+   "name": "Ask to MIDAS",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    300
+   ],
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $('Settings').item.json.midas_url }}/hook/video",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Midas-Signature",
+       "value": "=sha256={{ $json.sig }}"
+      },
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      }
+     ]
     },
-    "Ask body": {
-      "main": [
-        [
-          {
-            "node": "Ask sign",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Ask sign": {
-      "main": [
-        [
-          {
-            "node": "Ask to MIDAS",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Ask to MIDAS": {
-      "main": [
-        [
-          {
-            "node": "One video each",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "One video each": {
-      "main": [
-        [
-          {
-            "node": "Download video",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Download video": {
-      "main": [
-        [
-          {
-            "node": "Upload Short",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
+    "sendBody": true,
+    "contentType": "raw",
+    "rawContentType": "application/json",
+    "body": "={{ $json.body }}",
+    "options": {}
+   }
+  },
+  {
+   "id": "efbd154b-cc5b-545b-9852-56e5e0df72d4",
+   "name": "One video each",
+   "type": "n8n-nodes-base.splitOut",
+   "typeVersion": 1,
+   "position": [
+    1320,
+    300
+   ],
+   "parameters": {
+    "fieldToSplitOut": "videos",
+    "options": {}
+   }
+  },
+  {
+   "id": "34b13906-4671-5d3d-aa08-753c5e2632de",
+   "name": "Download video",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1540,
+    300
+   ],
+   "parameters": {
+    "url": "={{ $json.video_url }}",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "file"
+      }
+     }
     }
+   }
   },
-  "settings": {
-    "executionOrder": "v1"
+  {
+   "id": "5dd4b469-e3b5-5ea1-b604-22ca728541f6",
+   "name": "Upload Short",
+   "type": "n8n-nodes-base.youTube",
+   "typeVersion": 1,
+   "position": [
+    1760,
+    300
+   ],
+   "parameters": {
+    "resource": "video",
+    "operation": "upload",
+    "title": "={{ $('One video each').item.json.title }}",
+    "regionCode": "US",
+    "categoryId": "26",
+    "options": {
+     "description": "={{ $('One video each').item.json.description }}",
+     "tags": "={{ ($('One video each').item.json.tags || []).join(',') }}",
+     "privacyStatus": "public",
+     "selfDeclaredMadeForKids": "={{ $('One video each').item.json.made_for_kids === true }}"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Daily 4pm": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
   },
-  "pinData": {}
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Ask body",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask body": {
+   "main": [
+    [
+     {
+      "node": "Ask sign",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask sign": {
+   "main": [
+    [
+     {
+      "node": "Ask to MIDAS",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask to MIDAS": {
+   "main": [
+    [
+     {
+      "node": "One video each",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "One video each": {
+   "main": [
+    [
+     {
+      "node": "Download video",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Download video": {
+   "main": [
+    [
+     {
+      "node": "Upload Short",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ },
+ "pinData": {}
 }

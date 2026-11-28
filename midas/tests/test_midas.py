@@ -1075,3 +1075,69 @@ def test_channel_studio_makes_original_videos_that_wait_for_a_yes(tmp_path, monk
     assert [v["id"] for v in vids] == [short["id"]] and "/ch/" in vids[0]["video_url"] and vids[0]["shorts"]
     assert n8n.handle(db, "video", {"n": 2})["videos"] == []                 # handed out once
     assert not __import__("pathlib").Path(calm["file"]).exists()             # rejected video deleted
+
+
+def test_faith_storybooks_are_faithful_respectful_and_wait_for_a_yes(tmp_path, monkeypatch):
+    from pathlib import Path
+    from midas import config, faith
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert {t: len(v) for t, v in faith.STORIES.items()} == {"christianity": 12, "judaism": 12, "islam": 11}
+    pens = [n for v in faith.IMPRINTS.values() for n in v["pen_names"]]
+    assert len(set(pens)) == 9
+
+    def brain(p):
+        if "careful reviewer" in p:
+            return {"ok": True}
+        return {"title": "Noah and the Big Boat", "subtitle": "A Bible Story for Kids",
+                "pages": [{"text": f"Line {i}.", "picture": "the ark on the waves with a rainbow"} for i in range(12)],
+                "lesson": "God keeps promises.", "questions": ["What did Noah build?"], "description": "A gentle retelling."}
+    it = faith.build(db, "christianity", "noah", "young", brain, seed=3)
+    d = Path(it["dir"])
+    assert it["status"] == "needs_yes" and it["imprint"] == "Little Lamp Books" and it["author"] in pens
+    assert (d / "interior.pdf").stat().st_size > 10_000 and (d / "listing.json").exists()
+    import shutil as _sh, subprocess as _sp
+    if _sh.which("pdftotext"):                                             # source page names the passage
+        assert "Genesis 6-9" in _sp.run(["pdftotext", str(d / "interior.pdf"), "-"], capture_output=True, text=True).stdout
+    ok, probs = faith.review("islam", faith.STORIES["islam"][1],
+                             {"pages": [{"text": "t", "picture": "Prophet Yunus smiling on the ship"}]}, lambda p: {"ok": True})
+    assert not ok and "no people" in probs[0]                                    # Islamic books never picture people
+    ok, _ = faith.review("islam", faith.STORIES["islam"][1],
+                         {"pages": [{"text": "t", "picture": "a ship on the sea, no people"}]}, lambda p: {"ok": True})
+    assert ok
+    faith.decide(db, it["id"], True)
+    assert db.one("SELECT avenue, niche FROM products")["niche"] == "faith:christianity"
+    assert "KDP" in db.get_setting("_human_tasks")[-1]["title"]
+
+
+def test_faith_books_have_an_auditor_and_feed_the_kids_channel(tmp_path, monkeypatch):
+    import json as _j
+    from pathlib import Path
+    from midas import channels, config, faith
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert {t: len(v) for t, v in faith.STORIES.items()} == {"christianity": 12, "judaism": 12, "islam": 11}
+
+    def brain(p):
+        if "careful reviewer" in p:
+            return {"ok": True}
+        return {"title": "Noah and the Big Boat", "subtitle": "A Bible Story for Kids",
+                "pages": [{"text": t, "picture": "the ark on waves"} for t in ["Noah built a boat."] * 10],
+                "lesson": "God keeps promises.", "questions": ["Who built the boat?"], "description": "A retelling."}
+    it = faith.build(db, "christianity", "noah", "little", brain, seed=3)
+    d = Path(it["dir"])
+    assert it["status"] == "needs_yes" and set(it["audit"]) == {"accuracy_and_art", "sounds_human", "reading_level"}
+    assert _j.loads((d / "audit.json").read_text())["pass"] and (d / "interior.pdf").stat().st_size > 5000
+    import shutil
+    import subprocess
+    if shutil.which("pdftotext"):                                                # the source page names the passage
+        assert "Genesis 6-9" in subprocess.run(["pdftotext", str(d / "interior.pdf"), "-"], capture_output=True, text=True).stdout
+    ok, probs = faith.review("islam", faith.STORIES["islam"][1],
+                             {"pages": [{"text": "t", "picture": "Prophet Yunus smiling on the ship"}]}, lambda p: {"ok": True})
+    assert not ok and "no people" in probs[0]
+    assert channels.make_kids(db) is None                                        # nothing approved yet
+    faith.decide(db, it["id"], True)
+    k = channels.make_kids(db, seed=1)
+    assert k["made_for_kids"] and k["status"] == "needs_yes" and Path(k["file"]).exists()

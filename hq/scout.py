@@ -40,7 +40,8 @@ from hq import freebrain, learn  # noqa: E402
 UA = {"User-Agent": "Goldloop-scout/1.0 (read-only research; contact: owner)"}
 # every MIDAS product line gets scanned (books are one line of 18): what people type when they want to buy
 AVENUE_SEEDS = {
-    "kdp_books": ["coloring book for", "activity book for kids", "journal for"],
+    "kdp_books": ["coloring book for", "activity book for kids", "journal for", "bible stories for", "islamic books for kids",
+                  "jewish books for kids"],
     "digital_products": ["printable", "template for", "planner for"],
     "printables_3d_audio": ["3d print files", "sound effects for", "stl for"],
     "stock_assets": ["clipart", "svg bundle", "canva templates for"],
@@ -411,7 +412,7 @@ def main():
         out["hunt"] = [v["title"] for v in hunt(n)]
     if cmd in ("tools", "all") and (cmd == "tools" or time.gmtime().tm_wday == 0):   # tool hunt weekly (Mondays)
         from hq import toolhunt
-        out["tools"] = [r["repo"] for r in toolhunt.hunt()]
+        out["tools"] = [r["repo"] for r in toolhunt.hunt()] + toolhunt.from_catalog()
     print(json.dumps(out, default=str))
 
 

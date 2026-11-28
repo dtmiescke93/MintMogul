@@ -40,12 +40,22 @@ GOALS = {   # what the owner asked Goldloop to do -> GitHub queries
 }
 
 
+def all_goals():
+    g = dict(GOALS)
+    try:
+        from hq import specialists
+        g.update(specialists.tool_queries())                     # each freelance specialist hunts its own tools
+    except Exception:
+        pass
+    return g
+
+
 def hunt(goals=None, per_query=6, max_new=30):
     d = learn.KB / "tools"
     d.mkdir(parents=True, exist_ok=True)
     have = {f.stem for f in d.glob("*.md")}
     found = []
-    for goal, queries in (goals or GOALS).items():
+    for goal, queries in (goals or all_goals()).items():
         for q in queries:
             for r in browser.github(q, n=per_query, min_stars=50):
                 sid = learn.slug(r["repo"].replace("/", "-"))
@@ -101,6 +111,52 @@ views:
       - pushed
       - status
 """)
+    return found
+
+
+CATALOG = Path(__file__).resolve().parent.parent / "vendor" / "catalogs" / "tools.json"
+PRIORITY = ["resource-bible", "ecommerce", "marketing", "social", "video", "content", "search", "browser", "design", "data",
+            "language", "communication", "finance"]
+
+
+def from_catalog(k=15):
+    """Weekly: check k tools from the curated catalog (awesome-mcp-servers + the Claude Code Resource Bible) against
+    GitHub (license, stars, last push) and add the good ones to the Tools board."""
+    try:
+        items = json.loads(CATALOG.read_text())
+    except Exception:
+        return []
+    d = learn.KB / "tools"
+    d.mkdir(parents=True, exist_ok=True)
+    have = {f.stem for f in d.glob("*.md")}
+    rank = {c: i for i, c in enumerate(PRIORITY)}
+    items.sort(key=lambda e: (0 if e["source"] == "resource-bible" else 1, rank.get(e["category"], 99)))
+    found = []
+    for e in items:
+        m = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)", e["url"])
+        sid = learn.slug((m.group(1) if m else e["name"]).replace("/", "-"))
+        if sid in have:
+            continue
+        meta = {}
+        if m:
+            try:
+                r = json.loads(browser._fetch(f"https://api.github.com/repos/{m.group(1)}", headers={"Accept": "application/vnd.github+json"}))
+                meta = {"stars": r.get("stargazers_count", 0), "license": (r.get("license") or {}).get("spdx_id") or "none",
+                        "pushed": (r.get("pushed_at") or "")[:10]}
+            except Exception:
+                continue
+            if meta["license"] not in OK_LICENSES:
+                have.add(sid)
+                continue
+        have.add(sid)
+        (d / f"{sid}.md").write_text("\n".join([
+            "---", f"repo: \"{m.group(1) if m else e['name']}\"", f"url: {e['url']}", f"stars: {meta.get('stars', '')}",
+            f"license: {meta.get('license', 'check')}", f"pushed: {meta.get('pushed', '')}", f"goal: {e['category']}",
+            f"from: {e['source']}", "status: candidate", "tags:", "  - tool", "---", "", f"# {e['name']}", "", e["about"], "",
+            "> [!warning] Before using", "> Run the tool-adoption-audit: license, what it can access, sandbox test, keep secrets out.", ""]))
+        found.append(e["name"])
+        if len(found) >= k:
+            break
     return found
 
 

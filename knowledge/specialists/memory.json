@@ -1,0 +1,33 @@
+{
+ "writer": {
+  "proposals": 8,
+  "approved": 4,
+  "rejected": 0,
+  "won": 4,
+  "lost": 0,
+  "paid": 4,
+  "earned": 720.0,
+  "qa_fail": 4,
+  "bar": 0.35,
+  "rules": [
+   "DELIVERABLE TEXT",
+   "DELIVERABLE TEXT",
+   "DELIVERABLE TEXT",
+   "DELIVERABLE TEXT"
+  ],
+  "earn_per_job": 180.0
+ },
+ "coder": {
+  "proposals": 8,
+  "approved": 4,
+  "rejected": 0,
+  "won": 0,
+  "lost": 0,
+  "paid": 0,
+  "earned": 0.0,
+  "qa_fail": 0,
+  "bar": 0.45,
+  "rules": [],
+  "earn_per_job": 0.0
+ }
+}

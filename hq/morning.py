@@ -55,6 +55,8 @@ def facts(mdb, mm_db=None, status=None):
     try:
         cq = mdb.get_setting("channel_queue") or []
         videos = len([i for i in (json.loads(cq) if isinstance(cq, str) else cq) if i.get("status") == "needs_yes"])
+        fq = mdb.get_setting("faith_queue") or []
+        videos += len([i for i in (json.loads(fq) if isinstance(fq, str) else fq) if i.get("status") == "needs_yes"])
     except Exception:
         videos = 0
     try:
@@ -75,7 +77,7 @@ def page(f):
     lines = [f"Yesterday: {f['sales']} real sale(s), ${f['revenue']:.2f}. "
              f"All-time net ${f['company'].get('real_net_profit', 0):.2f}.",
              f"New subscribers: {f['new_subscribers']}. Waiting on you: {f['needs_yes']} "
-             f"({f.get('videos_waiting', 0)} channel video(s) to approve)."]
+             f"({f.get('videos_waiting', 0)} videos/faith books to approve)."]
     for e in f["agent_log"][-5:]:
         t = datetime.fromtimestamp(e["ts"]).strftime("%H:%M") if e.get("ts") else ""
         lines.append(f"{t} {e.get('module')}: {str(e.get('message'))[:70]}")
