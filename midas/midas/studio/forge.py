@@ -450,7 +450,7 @@ def dhash(path_or_img):
     """256-bit perceptual hash (gradient of a 17x16 thumbnail) for page-level duplicate checks."""
     from PIL import Image
     im = path_or_img if hasattr(path_or_img, "size") else Image.open(path_or_img)
-    a = list(im.convert("L").resize((17, 16), Image.BILINEAR).getdata())
+    a = list(im.convert("L").resize((17, 16), Image.BILINEAR).tobytes())
     bits = 0
     for y in range(16):
         for x in range(16):
@@ -668,8 +668,8 @@ def make_page(subject, caption, age, out_path, seed=0, tries=3, engine=None, log
                 log(f"forge {e} candidate {t + 1}: score {r['score']} {'OK' if r['ok'] else r['problems']}")
             if r["ok"] and (not best or r["score"] > best[0]["score"]):
                 best = (r, cand, raw)
-            if best and best[0]["score"] >= 95:
-                break
+            if best and best[0]["score"] >= float(setting("FORGE_GOOD_ENOUGH", 85)):
+                break                     # good page found: don't spend more of the free daily quota on this one
         except Exception as ex:
             info["attempts"].append({"engine": e, "error": str(ex)[:200]})
             _note_fail(e, ex)
