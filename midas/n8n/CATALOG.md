@@ -30,7 +30,18 @@ Status: ✅ built (in `workflows/`), 🟡 worth adding later, ⛔ not worth it n
 | Schedule + HTTP Request + ntfy | Outside watchdog for MIDAS and MintMogul | ✅ 7 |
 | Google Drive | Nightly database backup (15 GB free) | ✅ 8 |
 | n8n Form Trigger | One-tap phone forms: approve a book, record a sale, upload pictures | 🟡 the MIDAS dashboard already does these |
-| Error Trigger | Email you when any n8n workflow fails | 🟡 one small workflow; set it as each workflow's error workflow |
+| Error Trigger | Phone alarm when any n8n workflow fails | ✅ 11 |
+| MCP Server Trigger + Call Workflow tools | Run Goldloop from a chat with Claude (status, record sales, add ideas, run the ad team) | ✅ 10a + 10b |
+| HTTP Request → Google Search Console | What people searched to find the books → new book ideas | ✅ 9 |
+| Gmail Trigger (replies) | Parents' replies to the welcome emails → book ideas | ✅ 12 |
+
+## The holy grail: the search-to-sale flywheel (MIDAS + n8n together)
+Every book gets its own page in the Wigglebee Books store (`/books/`): the cover and 3 sample pages as sales pictures,
+the price, and Buy buttons that go to print on demand (Amazon KDP, or your shop with the Lulu printer). Each new book is
+another page search engines can find (sitemap + instant IndexNow), and each visitor can buy or join the new-books email
+list (workflow 5). Workflow 9 brings back what people actually searched to find the books, and workflow 12 brings back
+what parents ask for; both become the next books. More books → more pages → more searches → more ideas → more books.
+It compounds, it costs $0, and nothing is printed until someone has paid.
 
 ## AI inside n8n
 | n8n piece | Use for MIDAS | Status |

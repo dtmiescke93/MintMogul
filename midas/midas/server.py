@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import re
 import re as _re
 
 from . import agent, avenues, brain, config, connectors, evolve, lab, llm, organic, publisher, scanner, selfheal
@@ -277,6 +278,25 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path.startswith(("/books", "/free")) or u.path in ("/sitemap.xml", "/robots.txt") or re.match(r"^/[0-9a-f]{32}\.txt$", u.path):
+            from . import site                       # public book store (print on demand; sales pictures only)
+            db = get_db()
+            if u.path == "/sitemap.xml":
+                return self._send(200, site.sitemap(db).encode(), "application/xml")
+            if u.path == "/robots.txt":
+                return self._send(200, site.robots().encode(), "text/plain")
+            if u.path.endswith(".txt"):
+                key = site.indexnow_key(db)
+                return self._send(200, key.encode(), "text/plain") if u.path == f"/{key}.txt" else self._send(404, {"error": "not found"})
+            r = site.render(db, u.path)
+            if r and r[0] == 301:
+                self.send_response(301)
+                self.send_header("Location", r[1])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            if r:
+                return self._send(r[0], r[1].encode(), "text/html; charset=utf-8")
         if u.path == "/health":
             eng = get_engine()
             return self._send(200, {"midas": "running", "engine_alive": bool(getattr(eng, "_thread", None) and eng._thread.is_alive()),
@@ -374,6 +394,16 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path.startswith("/hook/"):
             return self._hook(u.path.split("/", 2)[2][:40])
+        if u.path in ("/books/join", "/free/join"):  # parent sign-up form on the public store
+            if not _rate_ok("join:" + self.client_address[0], 10):
+                return self._send(429, b"Slow down", "text/plain")
+            from . import site
+            n = int(self.headers.get("Content-Length") or 0)
+            form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4000)).decode("utf-8", "replace")).items()}
+            ok = site.join(get_db(), form)
+            msg = ("<h1>You're in!</h1><p>We'll email you when new books come out.</p>" if ok else
+                   "<h1>Almost!</h1><p>Please enter a valid email and tick the box.</p>") + "<p><a href='/books/'>Back to the books</a></p>"
+            return self._send(200 if ok else 400, site._layout("Thanks!", "", msg, "/books/").encode(), "text/html; charset=utf-8")
         if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
             if not _rate_ok(self.client_address[0]):
                 return self._send(429, {"error": "slow down"})

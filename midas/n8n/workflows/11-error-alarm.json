@@ -1,0 +1,65 @@
+{
+  "name": "Goldloop - error alarm",
+  "nodes": [
+    {
+      "id": "c377cad1-4ad6-52a2-ba3b-7a99b3a80b60",
+      "name": "Any workflow failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4d7e008b-c334-59de-8f12-d90534c93dde",
+      "name": "Ping my phone",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://ntfy.sh/YOUR-NTFY-TOPIC",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Title",
+              "value": "n8n workflow failed"
+            },
+            {
+              "name": "Priority",
+              "value": "4"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $json.workflow.name }}: {{ ($json.execution.error || {}).message || 'error' }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Any workflow failed": {
+      "main": [
+        [
+          {
+            "node": "Ping my phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -16,7 +16,7 @@
         "responseMode": "onReceived",
         "options": {}
       },
-      "webhookId": "da59eb76-99bb-4d5c-a165-d89a48ca9cce"
+      "webhookId": "e77ebd90-245b-4a06-a203-ca97058c7153"
     },
     {
       "id": "f6921faf-5558-5748-889b-c41b910d2e61",
@@ -65,8 +65,8 @@
       }
     },
     {
-      "id": "114bd219-5988-5ba3-8ed1-f3c48c7a8785",
-      "name": "Welcome + free pages",
+      "id": "9881d36f-737f-5e77-8568-380f01a56255",
+      "name": "Welcome",
       "type": "n8n-nodes-base.brevo",
       "typeVersion": 1,
       "position": [
@@ -77,8 +77,8 @@
         "resource": "email",
         "operation": "send",
         "sendHTML": true,
-        "subject": "Your free coloring pages are inside!",
-        "htmlContent": "=<p>Hi! Thanks for joining Wigglebee Books.</p><p>Print your free pages and let the coloring begin. When your little one wants more, the full book <b>{{ $('From MIDAS').item.json.body.data.title }}</b> is here: <a href=\"{{ $('From MIDAS').item.json.body.data.listing_url }}\">{{ $('From MIDAS').item.json.body.data.listing_url }}</a></p><p><img src=\"{{ $('From MIDAS').item.json.body.data.cover_url }}\" width=\"320\"></p>",
+        "subject": "Welcome to Wigglebee Books!",
+        "htmlContent": "=<p>Hi! Thanks for joining Wigglebee Books.</p><p>You'll be the first to hear about new coloring books. Here's the one you were looking at: <b>{{ $('From MIDAS').item.json.body.data.title }}</b>, printed when you order and shipped to your door: <a href=\"{{ $('From MIDAS').item.json.body.data.listing_url }}\">see the book</a></p><p><img src=\"{{ $('From MIDAS').item.json.body.data.cover_url }}\" width=\"320\"></p>",
         "sender": "YOUR VERIFIED BREVO SENDER EMAIL",
         "receipients": "={{ $('From MIDAS').item.json.body.data.email }}",
         "additionalFields": {}
@@ -97,11 +97,11 @@
         "amount": 2,
         "unit": "days"
       },
-      "webhookId": "89def58c-366d-4e87-bd91-bba86bc545b6"
+      "webhookId": "b33d1690-75e5-4691-b024-23abb81f3f31"
     },
     {
-      "id": "2158b7c9-3943-5a5a-8245-d639f9aa0889",
-      "name": "The full book",
+      "id": "a789ded8-1c3d-5b8c-b2dd-5a56561d77b5",
+      "name": "The book",
       "type": "n8n-nodes-base.brevo",
       "typeVersion": 1,
       "position": [
@@ -112,8 +112,8 @@
         "resource": "email",
         "operation": "send",
         "sendHTML": true,
-        "subject": "Did they love the free pages?",
-        "htmlContent": "=<p>Kids who finish the free pages usually ask for more. <b>{{ $('From MIDAS').item.json.body.data.title }}</b> has 30+ big, easy pages, printed single-sided so markers never bleed through.</p><p><a href=\"{{ $('From MIDAS').item.json.body.data.listing_url }}\">See the book</a></p>",
+        "subject": "A look inside",
+        "htmlContent": "=<p><b>{{ $('From MIDAS').item.json.body.data.title }}</b> has 30+ big, easy, original pages, printed single-sided so markers never bleed through. A great screen-free gift.</p><p><a href=\"{{ $('From MIDAS').item.json.body.data.listing_url }}\">See the book</a></p>",
         "sender": "YOUR VERIFIED BREVO SENDER EMAIL",
         "receipients": "={{ $('From MIDAS').item.json.body.data.email }}",
         "additionalFields": {}
@@ -132,7 +132,7 @@
         "amount": 5,
         "unit": "days"
       },
-      "webhookId": "fe5626ed-26b8-4bd0-8864-21bcbb59bf3d"
+      "webhookId": "6e77d235-fced-45ee-87ba-585937d4e70e"
     },
     {
       "id": "c411fd82-286b-567d-883b-eb9954ae580b",
@@ -182,14 +182,14 @@
       "main": [
         [
           {
-            "node": "Welcome + free pages",
+            "node": "Welcome",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Welcome + free pages": {
+    "Welcome": {
       "main": [
         [
           {
@@ -204,14 +204,14 @@
       "main": [
         [
           {
-            "node": "The full book",
+            "node": "The book",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "The full book": {
+    "The book": {
       "main": [
         [
           {

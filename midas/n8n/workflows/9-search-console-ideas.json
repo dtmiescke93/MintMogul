@@ -1,0 +1,205 @@
+{
+  "name": "MIDAS - Search Console -> book ideas (flywheel)",
+  "nodes": [
+    {
+      "id": "c751bc22-406f-5bbf-9fbd-9b1fa1f773ac",
+      "name": "Every Sunday",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * 0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            },
+            {
+              "id": "8",
+              "name": "site",
+              "value": "https://YOUR-SITE (exactly as in Search Console)/",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "44d963dd-2571-57f6-abf2-bd30e5016a99",
+      "name": "Search Console queries",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://www.googleapis.com/webmasters/v3/sites/{{ encodeURIComponent($json.site) }}/searchAnalytics/query",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ startDate: $now.minus({days: 28}).toFormat('yyyy-MM-dd'), endDate: $now.toFormat('yyyy-MM-dd'), dimensions: ['query'], rowLimit: 1000 }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "27ec30fd-ede9-5bb2-903a-e68b1cccaf42",
+      "name": "Ideas body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Turn search queries into theme words. Generic themes only; MIDAS's guardrails block brands/characters again.\nconst STOP = new Set(['coloring','colouring','pages','page','sheets','sheet','free','printable','print','for','kids','kid','toddlers','toddler',\n  'preschool','easy','simple','cute','book','books','pdf','to','the','and','of','a','with','pictures','picture','drawing','drawings','color','in']);\nconst terms = {};\nfor (const r of ($json.rows || [])) {\n  const words = String(r.keys[0] || '').toLowerCase().split(/[^a-z]+/).filter(w => w && !STOP.has(w));\n  if (!words.length || words.length > 3) continue;\n  const t = words.join(' ');\n  terms[t] = (terms[t] || 0) + Math.round((r.impressions || 0) / 10) + (r.clicks || 0) * 5;\n}\nconst list = Object.entries(terms).map(([term, count]) => ({ term, count })).filter(t => t.count >= 3).sort((a, b) => b.count - a.count).slice(0, 10);\nreturn [{ json: { body: JSON.stringify({ terms: list, source: 'search' }) } }];"
+      }
+    },
+    {
+      "id": "aab738d9-197d-532b-878b-5151f00317c5",
+      "name": "Ideas sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.body }}",
+        "dataPropertyName": "sig",
+        "secret": "={{ $('Settings').item.json.secret }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "62fcc960-61a1-52fe-a47e-105a2030084b",
+      "name": "Ideas to MIDAS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.midas_url }}/hook/demand",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Midas-Signature",
+              "value": "=sha256={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every Sunday": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Search Console queries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Console queries": {
+      "main": [
+        [
+          {
+            "node": "Ideas body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ideas body": {
+      "main": [
+        [
+          {
+            "node": "Ideas sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ideas sign": {
+      "main": [
+        [
+          {
+            "node": "Ideas to MIDAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

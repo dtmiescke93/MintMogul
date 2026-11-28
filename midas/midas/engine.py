@@ -202,6 +202,8 @@ class Engine:
             g("sales", sales_sync.sync, db)                  # real sales from every channel -> ledger + learning
             from . import flywheel
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
+            from . import site
+            g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily

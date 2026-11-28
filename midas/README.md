@@ -416,3 +416,14 @@ Without a Meta key the team hands you a ready-to-paste kit (Marketing → Ad tea
 - **n8n bridge** (`midas/n8n.py`): signed events out (sale, book ready, task, ad brief) and signed actions in
   (`/hook/sale`, `/hook/post_result`, `/hook/content`). Three importable workflows: sales from email (Etsy/Payhip/TPT),
   free Facebook + Instagram posting of the best ads, alerts to email. Optional `deploy-n8n` puts n8n on Fly.
+
+## v17 - The Wigglebee Books store (`midas/site.py`): print on demand, sales pictures only
+- **Public store** at `/books/`: a page for every book that can be bought, with the cover plus 3 sample pages as sales
+  pictures (640 px, stamped SAMPLE, so they sell the book but can't be printed). Nothing is given away.
+- **Buy buttons go to print on demand**: "Buy on Amazon" (KDP prints and ships each order) and/or "Order a printed copy"
+  in your own shop (paid orders go to the Lulu printer automatically). Books without a buy link aren't shown.
+- schema.org Book/Product data with price, `/sitemap.xml`, `/robots.txt`, instant IndexNow pings (live mode, `https://`);
+  old `/free/` links redirect to `/books/`. For Google ranking give it a real domain and set `SITE_URL`.
+- Parents-only (18+, consent) sign-up for new-book emails starts the n8n welcome series.
+- **The loop closes in n8n**: Search Console queries (workflow 9) and parents' email replies (workflow 12) become book
+  ideas; `/hook/status` and `/hook/adteam` let Claude run Goldloop through n8n's MCP server (workflows 10a/10b).

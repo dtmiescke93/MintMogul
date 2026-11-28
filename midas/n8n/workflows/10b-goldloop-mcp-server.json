@@ -1,0 +1,242 @@
+{
+  "name": "Goldloop MCP server (talk to Goldloop from Claude)",
+  "nodes": [
+    {
+      "id": "a77839bc-ff08-5318-9922-3493967c2ea2",
+      "name": "Goldloop MCP",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "path": "goldloop-CHANGE-THIS-TO-SOMETHING-RANDOM",
+        "authentication": "bearerAuth"
+      },
+      "webhookId": "74913dbd-58d5-4fda-aa93-15f6fb1d6bcc"
+    },
+    {
+      "id": "5d8aaa89-1684-5d75-933d-d37390ebaceb",
+      "name": "goldloop_status",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        200,
+        420
+      ],
+      "parameters": {
+        "description": "Get Goldloop's status: real revenue and profit of every engine, ads, free-site pages, subscribers, queued ideas and the owner's open tasks.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Goldloop gateway (sub-workflow)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "status",
+            "data": "{}"
+          },
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "type": "string",
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ed63ece3-263b-5361-9a2e-ff4055f40866",
+      "name": "record_sale",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        420
+      ],
+      "parameters": {
+        "description": "Record a REAL sale the owner reports (KDP royalties, Etsy, a craft fair). Needs a unique sale_id so it is never counted twice.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Goldloop gateway (sub-workflow)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "sale",
+            "data": "={{ JSON.stringify({ sale_id: $fromAI('sale_id', 'unique id, e.g. kdp-2026-11-28-1', 'string'), title: $fromAI('title', 'book or product title', 'string'), amount: $fromAI('amount', 'US dollars earned', 'number'), channel: $fromAI('channel', 'kdp, etsy, ...', 'string') }) }}"
+          },
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "type": "string",
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2a4c9656-55f0-5b4d-bf0f-8a3115fe1629",
+      "name": "add_book_ideas",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        420
+      ],
+      "parameters": {
+        "description": "Suggest kids' coloring book themes to MIDAS (brands and characters are blocked automatically).",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Goldloop gateway (sub-workflow)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "demand",
+            "data": "={{ JSON.stringify({ terms: String($fromAI('themes', 'comma-separated generic themes, e.g. farm animals, rockets', 'string')).split(',').map(t => ({ term: t.trim(), count: 5 })), source: 'owner' }) }}"
+          },
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "type": "string",
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9e45dde9-260d-562a-ad10-8df418f60202",
+      "name": "run_ad_team",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        420
+      ],
+      "parameters": {
+        "description": "Run MIDAS's ad team now (reads results, pauses losers, makes new compliant ads within the ad wallet).",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Goldloop gateway (sub-workflow)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "adteam",
+            "data": "{}"
+          },
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "type": "string",
+              "display": true,
+              "required": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "type": "string",
+              "display": true,
+              "required": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "goldloop_status": {
+      "ai_tool": [
+        [
+          {
+            "node": "Goldloop MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "record_sale": {
+      "ai_tool": [
+        [
+          {
+            "node": "Goldloop MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "add_book_ideas": {
+      "ai_tool": [
+        [
+          {
+            "node": "Goldloop MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "run_ad_team": {
+      "ai_tool": [
+        [
+          {
+            "node": "Goldloop MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

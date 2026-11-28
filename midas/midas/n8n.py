@@ -59,7 +59,7 @@ def emit(event, data):
     return True
 
 
-PUBLIC_RE = r"^(mockup_[\w-]+\.(png|jpg)|cover_front\.(png|jpg)|pin_[\w-]+\.(png|jpg)|[\w-]+\.mp4)$"
+PUBLIC_RE = r"^(mockup_[\w-]+\.(png|jpg)|cover_front\.(png|jpg)|pin_[\w-]+\.(png|jpg)|preview_(cover|[1-3])\.jpg|[\w-]+\.mp4)$"
 
 
 def public_url(db, build_id, name):
@@ -86,6 +86,11 @@ def handle(db, action, data, engine=None):
         return demand_signals(db, data.get("terms") or [], str(data.get("source") or "n8n")[:30])
     if action == "backup":
         return backup(db)
+    if action == "status":                       # for Claude via n8n's MCP server: how is everything doing?
+        return status_brief(db)
+    if action == "adteam":
+        from . import adteam
+        return adteam.run(db, engine, force=True)
     return {"ok": False, "error": "unknown action"}
 
 
@@ -220,3 +225,21 @@ def backup(db):
         return {"ok": False, "error": "database too large to send in one piece"}
     return {"ok": True, "filename": time.strftime("midas-backup-%Y-%m-%d.db.gz"), "bytes": len(raw),
             "b64": base64.b64encode(raw).decode()}
+
+
+def status_brief(db):
+    """Short, owner-only status for chat (Claude via the n8n MCP server)."""
+    import os
+    from pathlib import Path
+    from . import adteam, site
+    try:
+        hq = json.loads((Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "hq" / "status.json").read_text())
+    except Exception:
+        hq = {}
+    a = adteam.status(db)
+    tasks = [t["title"] for t in (db.get_setting("_human_tasks") or []) if not t.get("done")][-5:]
+    return {"goldloop": hq.get("company"), "engines": {k: {"pnl": v.get("pnl"), "up": not (v.get("health") or {}).get("error")}
+                                                      for k, v in (hq.get("businesses") or {}).items()},
+            "ads": {"budget_per_day": a["budget"], "active_ads": len(a["active_ads"]), "spend": a["spend"], "sales": a["sales"]},
+            "store_pages": len(site.urls(db)), "subscribers": db.one("SELECT COUNT(*) n FROM subscribers")["n"],
+            "queued_ideas": db.one("SELECT COUNT(*) n FROM opportunities WHERE status='queued'")["n"], "your_tasks": tasks}

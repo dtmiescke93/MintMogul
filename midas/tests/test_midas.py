@@ -960,3 +960,39 @@ def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
     restored = tmp_path / "r.db"
     restored.write_bytes(gzip.decompress(base64.b64decode(b["b64"])))
     assert sqlite3.connect(str(restored)).execute("SELECT COUNT(*) FROM builds").fetchone()[0] == 1
+
+
+def test_store_sells_print_on_demand_books_with_sales_pictures_only(tmp_path, monkeypatch):
+    """Public store: a page per buyable book with the cover + 3 SAMPLE-stamped, phone-sized pages (never printable
+    files), Buy buttons to print-on-demand, sitemap, IndexNow key, parents-only sign-up, old /free URLs redirect."""
+    import json as _j
+    import re as _re
+    from PIL import Image
+    from midas import n8n, site
+    db, eng = fresh()
+    monkeypatch.setattr(site.config, "secret", lambda k, d=None: {"PUBLIC_URL": "https://wigglebee.example"}.get(k, d))
+    Image.new("RGB", (2550, 3300), (240, 200, 120)).save(tmp_path / "cover_front.png")
+    for i in range(1, 6):
+        Image.new("L", (2550, 3300), 255).save(tmp_path / f"page_{i:02d}.png")
+    pid = eng.launch(_opp(db, "Farm Friends Coloring Book for Kids", avenue="kdp_books", price=7.99))
+    db.update("products", pid, listing_url="https://www.amazon.com/dp/B0TEST")
+    db.insert("builds", build_id="bS", product_id=pid, token="tk", kind="story_coloring", title="Farm Friends Coloring Book for Kids", pages=68,
+              dir=str(tmp_path), status="ready", videos="[]",
+              listing=_j.dumps({"ages": [3, 6], "art_pages": 30, "subtitle": "Moo!", "amazon_kdp": {"list_price_usd": 7.99, "description_html": "<p>Big pages</p>"}}))
+    assert site.urls(db) == ["/books/", "/books/farm-friends-coloring-book-for-kids"]
+    code, page = site.render(db, "/books/farm-friends-coloring-book-for-kids")
+    assert code == 200 and "Buy on Amazon" in page and "$7.99" in page and "A look inside" in page
+    assert all(f"/pub/tk/preview_{x}.jpg" in page for x in ("cover", "1", "2", "3")) and "page_0" not in page
+    assert "download" not in page.lower() and "print this" not in page.lower() and "free" not in page.lower()
+    assert "Goldloop" not in page and "MIDAS" not in page and '"@type": ["Book", "Product"]' in page
+    assert Image.open(tmp_path / "preview_1.jpg").width <= site.PREVIEW_W                    # too small to print a page from
+    assert _re.match(n8n.PUBLIC_RE, "preview_2.jpg") and not _re.match(n8n.PUBLIC_RE, "page_01.png") \
+        and not _re.match(n8n.PUBLIC_RE, "interior.pdf") and not _re.match(n8n.PUBLIC_RE, "printable.pdf")
+    assert site.render(db, "/free/anything") == (301, "/books/")
+    db.update("products", pid, listing_url="")
+    assert site.urls(db) == ["/books/"]                                                       # not buyable -> not shown
+    assert "https://wigglebee.example/books/" in site.sitemap(db) and len(site.indexnow_key(db)) == 32
+    assert site.join(db, {"email": "mom@example.com", "consent": "1", "source": "bS"})
+    assert not site.join(db, {"email": "mom@example.com"}) and not site.join(db, {"email": "nope", "consent": "1"})
+    assert db.one("SELECT COUNT(*) n FROM subscribers")["n"] == 1
+    assert n8n.handle(db, "status", {})["subscribers"] == 1

@@ -1,0 +1,161 @@
+{
+  "name": "Goldloop gateway (sub-workflow)",
+  "nodes": [
+    {
+      "id": "a4bc3326-aef0-5d8e-b096-ce6ddcc4617c",
+      "name": "Gateway in",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "79243d96-acc5-5dda-a057-d37dc1f94ba6",
+      "name": "Gateway body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const i = $('Gateway in').first().json;\nlet d = i.data || {};\nif (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } }\nreturn [{ json: { action: String(i.action || 'status').replace(/[^a-z_]/g, ''), body: JSON.stringify(d) } }];"
+      }
+    },
+    {
+      "id": "ca45a3cb-e41e-5832-ae36-76e552b9b324",
+      "name": "Gateway sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.body }}",
+        "dataPropertyName": "sig",
+        "secret": "={{ $('Settings').item.json.secret }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "f675bff8-6022-5516-bb42-99807e3195e6",
+      "name": "Gateway to MIDAS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.midas_url }}/hook/{{ $('Gateway body').item.json.action }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Midas-Signature",
+              "value": "=sha256={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $('Gateway body').item.json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Gateway in": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Gateway body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway body": {
+      "main": [
+        [
+          {
+            "node": "Gateway sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway sign": {
+      "main": [
+        [
+          {
+            "node": "Gateway to MIDAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

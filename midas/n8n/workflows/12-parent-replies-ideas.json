@@ -1,0 +1,172 @@
+{
+  "name": "MIDAS - Parents' replies -> book ideas",
+  "nodes": [
+    {
+      "id": "013be1e1-e7d4-555e-93b2-e17d57a082d3",
+      "name": "Parent replied",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "subject:(\"Re: More from the series\" OR \"Re: A look inside\" OR \"Re: Welcome to Wigglebee Books\")"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cb069f2f-9054-5568-8841-72f3ca5ca978",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "midas_url",
+              "value": "https://YOUR-APP.fly.dev:8787",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "secret",
+              "value": "PASTE N8N_SHARED_SECRET",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "27ec30fd-ede9-5bb2-903a-e68b1cccaf42",
+      "name": "Ideas body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Count kid themes in this week's posts. Brands and characters are filtered again by MIDAS's guardrails.\nconst THEMES = ['dinosaur','unicorn','mermaid','space','ocean','farm','truck','construction','fairy','princess','dragon','cat','dog','puppy',\n  'kitten','horse','bug','insect','butterfly','robot','pirate','jungle','safari','bird','fish','shark','train','car','bee','frog','turtle',\n  'christmas','halloween','easter','valentine','thanksgiving','winter','summer','spring','fall','alphabet','numbers','shapes','emotions',\n  'kindness','seasons','weather','vehicles','food','fruit','vegetables','bedtime','camping','beach','zoo','animals','sea creatures','bunny'];\nconst text = $input.all().map(i => `${i.json.subject || ''} ${i.json.text || i.json.snippet || ''}`.toLowerCase()).join(' \\n ');\nconst terms = THEMES.map(t => ({ term: t, count: (text.match(new RegExp(`\\\\b${t}s?\\\\b`, 'g')) || []).length }))\n  .filter(t => t.count >= 1).sort((a, b) => b.count - a.count).slice(0, 8);\nreturn [{ json: { body: JSON.stringify({ terms, source: 'parents' }) } }];"
+      }
+    },
+    {
+      "id": "aab738d9-197d-532b-878b-5151f00317c5",
+      "name": "Ideas sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.body }}",
+        "dataPropertyName": "sig",
+        "secret": "={{ $('Settings').item.json.secret }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "62fcc960-61a1-52fe-a47e-105a2030084b",
+      "name": "Ideas to MIDAS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').item.json.midas_url }}/hook/demand",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Midas-Signature",
+              "value": "=sha256={{ $json.sig }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Parent replied": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Ideas body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ideas body": {
+      "main": [
+        [
+          {
+            "node": "Ideas sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ideas sign": {
+      "main": [
+        [
+          {
+            "node": "Ideas to MIDAS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
