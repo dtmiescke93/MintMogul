@@ -69,7 +69,7 @@ jobs:
               post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}})
               try: post({"jsonrpc": "2.0", "method": "notifications/initialized"})
               except Exception: pass
-              for i, app in enumerate(("gmail", "pinterest")):
+              for i, app in enumerate(("gmail", "pinterest", "facebook", "instagram", "youtube")):
                   r = post({"jsonrpc": "2.0", "id": 2 + i, "method": "tools/call", "params": {"name": "COMPOSIO_MANAGE_CONNECTIONS", "arguments": {"toolkits": [{"name": app, "action": "list"}]}}})
                   text = " ".join(c.get("text", "") for c in (r.get("result") or {}).get("content", []))
                   print(f"WORKS COMPOSIO {app} connected" if '"active"' in text else f"FAILS COMPOSIO {app}: " + (text or json.dumps(r))[:160])
