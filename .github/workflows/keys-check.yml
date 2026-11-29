@@ -30,6 +30,8 @@ jobs:
           t OPENROUTER "$OR" 'curl -s -o /dev/null -w "%{http_code}" https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OR"'
           t GEMINI "$GM" 'curl -s -o /dev/null -w "%{http_code}" "https://generativelanguage.googleapis.com/v1beta/models?key=$GM"'
           t GROQ "$GQ" 'curl -s -o /dev/null -w "%{http_code}" https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GQ"'
+          t CEREBRAS "$CB" 'curl -s -o /dev/null -w "%{http_code}" https://api.cerebras.ai/v1/models -H "Authorization: Bearer $CB"'
+          t MISTRAL "$MI" 'curl -s -o /dev/null -w "%{http_code}" https://api.mistral.ai/v1/models -H "Authorization: Bearer $MI"'
       - name: Test Fly token and wallet address
         env:
           FLY: ${{ secrets.FLY_API_TOKEN }}
