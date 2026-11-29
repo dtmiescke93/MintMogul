@@ -10,6 +10,9 @@ set -euo pipefail
 PAY_TO="0xYOUR_PUBLIC_RECEIVING_ADDRESS"   # public address only, never a private key
 OWNER_TOKEN="CHANGE-ME-to-a-long-password"  # your dashboard password
 REPO="https://github.com/dtmiescke93/MintMogul.git"
+# Optional keys, one NAME=value per line (see docs/ALL_KEYS.md). Leave empty to add later.
+EXTRA='
+'
 # =================================================================
 
 exec > /var/log/mintmogul-setup.log 2>&1
@@ -38,6 +41,7 @@ MINTMOGUL_PUBLIC_URL=https://$HOST
 MINTMOGUL_DATA=/data
 PORT=8080
 EOF
+printf '%s\n' "$EXTRA" | grep -E '^[A-Z][A-Z0-9_]*=' >> /opt/mintmogul/env || true
 chmod 600 /opt/mintmogul/env
 
 cat > /opt/mintmogul/update.sh <<'EOF'
