@@ -243,7 +243,7 @@ class InventionAgent:
 class CEO:
     role = "ceo"
     STEPS = ("recover", "discover", "predict", "autobuild", "build", "list", "directories", "fulfill", "learn",
-             "broker", "rivals", "markets", "ventures", "bounties", "toolscout", "trend_radar", "strategize", "report")
+             "broker", "rivals", "markets", "ventures", "bounties", "toolscout", "trend_radar", "strategize", "report", "janitor")
 
     def __init__(self, co: Company, discovery: DiscoveryAgent | None = None):
         self.co = co
@@ -283,6 +283,7 @@ class CEO:
             "fulfill": lambda: {"retries": co.commerce.retry_failed_deliveries()},
             "trend_radar": lambda: {"cross_source_trends": __import__("mintmogul.trend_sources", fromlist=["trend_radar"])
                                     .trend_radar(co.db)[:15]},
+            "janitor": lambda: __import__("mintmogul.janitor", fromlist=["Janitor"]).Janitor(co).run(),
             "rivals": lambda: __import__("mintmogul.rivals", fromlist=["RivalLab"]).RivalLab(co).run(),
             "markets": lambda: __import__("mintmogul.markets", fromlist=["run_all"]).run_all(co),
             "ventures": lambda: __import__("mintmogul.ventures", fromlist=["Ventures"]).Ventures(co).tick(),
