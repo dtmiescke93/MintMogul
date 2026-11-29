@@ -2,7 +2,7 @@ name: deploy-oracle
 # MANUAL deploy to your own Oracle Cloud "Always Free" server (works from the GitHub phone app):
 #   Actions -> deploy-oracle -> Run workflow.
 # Needs three repo secrets:
-#   ORACLE_HOST      the server's Public IP address (Oracle console -> Compute -> Instances)
+#   ORACLE_HOST      the server's Public IP (optional when OCI_CONFIG/OCI_API_KEY are set: it's looked up)
 #   ORACLE_SSH_KEY   the full text of the PRIVATE key Oracle let you download when you made the server
 #   ORACLE_USER      optional; "ubuntu" for Ubuntu images (default), "opc" for Oracle Linux
 # Every other repo secret (AI keys, email, marketplaces...) is copied to the server automatically,
@@ -28,12 +28,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Look up the server's IP from Oracle (when ORACLE_HOST isn't set)
+        if: env.HOST == ''
+        env:
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+          OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+        run: |
+          [ -n "$OCI_CONFIG" ] || exit 0
+          .github/scripts/oci_login.sh
+          T=$(grep -m1 '^ *tenancy' ~/.oci/config | cut -d= -f2 | tr -d ' ')
+          export OCI_CLI_REGION=$(grep -m1 '^ *region' ~/.oci/config | cut -d= -f2 | tr -d ' ')
+          id=$(oci compute instance list -c "$T" --display-name midas --lifecycle-state RUNNING --query 'data[0].id' --raw-output)
+          ip=$(oci compute instance list-vnics --instance-id "$id" --query 'data[0]."public-ip"' --raw-output)
+          echo "Server IP: $ip"
+          echo "HOST=$ip" >> "$GITHUB_ENV"
+
       - name: Check server secrets
         env:
           KEY: ${{ secrets.ORACLE_SSH_KEY }}
         run: |
           missing=""
-          [ -n "$HOST" ] || missing="$missing ORACLE_HOST"
+          [ -n "$HOST" ] || missing="$missing ORACLE_HOST(or OCI_CONFIG+OCI_API_KEY)"
           [ -n "$KEY" ] || missing="$missing ORACLE_SSH_KEY"
           if [ -n "$missing" ]; then echo "::error::Add these repo secrets first:$missing"; exit 1; fi
           mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/oracle && chmod 600 ~/.ssh/oracle
@@ -44,7 +60,7 @@ jobs:
         run: |
           # Skip the deploy-only secrets and any value with line breaks (env files can't hold those).
           echo "$ALL" | jq -r 'to_entries[]
-            | select(.key | test("^(ORACLE_|FLY_API_TOKEN$|GITHUB_TOKEN$|github_token$)") | not)
+            | select(.key | test("^(ORACLE_|OCI_|FLY_API_TOKEN$|GITHUB_TOKEN$|github_token$)") | not)
             | select(.value | test("\n") | not)
             | "\(.key)=\(.value)"' > app.env
           grep -q '^MINTMOGUL_PUBLIC_URL=' app.env || echo "MINTMOGUL_PUBLIC_URL=http://$HOST" >> app.env

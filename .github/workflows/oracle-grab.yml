@@ -1,0 +1,132 @@
+name: oracle-grab
+# Auto-retry robot: Oracle's free Ampere servers are often "out of capacity".
+# Every 30 minutes this tries every zone in your region until one opens, then:
+#   - makes the network (public subnet, ports 22/80/8787 open) if it doesn't exist
+#   - creates the free server "midas" (2 cores/12 GB, falling back to 1 core/6 GB)
+#   - starts deploy-oracle so MIDAS goes live, and switches itself off.
+# Needs repo secrets: OCI_CONFIG, OCI_API_KEY (Oracle API key) and ORACLE_SSH_KEY (server key).
+# Only Always Free shapes and sizes are ever requested.
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # lets it start deploy-oracle and turn itself off when done
+
+concurrency:
+  group: oracle-grab
+  cancel-in-progress: false
+
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Oracle login
+        env:
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+        run: .github/scripts/oci_login.sh
+
+      - name: Server public key (from your ORACLE_SSH_KEY)
+        env:
+          KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Add the ORACLE_SSH_KEY secret (the .key file Oracle let you download)"; exit 1; }
+          printf '%s\n' "$KEY" > /tmp/k && chmod 600 /tmp/k
+          ssh-keygen -y -f /tmp/k > /tmp/k.pub && rm -f /tmp/k
+          echo "Public key ready"
+
+      - name: Already have a server?
+        id: existing
+        run: |
+          id=$(oci compute instance list -c "$TENANCY" --display-name midas --all \
+                 --query "data[?\"lifecycle-state\"!='TERMINATED' && \"lifecycle-state\"!='TERMINATING'] | [0].id" --raw-output 2>/dev/null || true)
+          if [[ "$id" == ocid1.* ]]; then
+            echo "Server 'midas' already exists: $id"
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Network (public subnet + open ports)
+        if: steps.existing.outputs.found != 'yes'
+        run: |
+          set -e
+          q() { "$@" --raw-output 2>/dev/null || true; }
+          VCN=$(q oci network vcn list -c "$TENANCY" --display-name midas-vcn --query 'data[0].id')
+          if [[ "$VCN" != ocid1.* ]]; then
+            VCN=$(oci network vcn create -c "$TENANCY" --cidr-blocks '["10.0.0.0/16"]' --display-name midas-vcn \
+                  --dns-label midas --wait-for-state AVAILABLE --query data.id --raw-output)
+          fi
+          IGW=$(q oci network internet-gateway list -c "$TENANCY" --vcn-id "$VCN" --query 'data[0].id')
+          if [[ "$IGW" != ocid1.* ]]; then
+            IGW=$(oci network internet-gateway create -c "$TENANCY" --vcn-id "$VCN" --is-enabled true \
+                  --display-name midas-igw --wait-for-state AVAILABLE --query data.id --raw-output)
+          fi
+          RT=$(oci network vcn get --vcn-id "$VCN" --query 'data."default-route-table-id"' --raw-output)
+          oci network route-table update --rt-id "$RT" --force \
+            --route-rules "[{\"destination\":\"0.0.0.0/0\",\"destinationType\":\"CIDR_BLOCK\",\"networkEntityId\":\"$IGW\"}]" >/dev/null
+          SL=$(oci network vcn get --vcn-id "$VCN" --query 'data."default-security-list-id"' --raw-output)
+          rules='['
+          for p in 22 80 8787; do
+            rules="$rules{\"source\":\"0.0.0.0/0\",\"protocol\":\"6\",\"tcpOptions\":{\"destinationPortRange\":{\"min\":$p,\"max\":$p}}},"
+          done
+          rules="${rules%,}]"
+          oci network security-list update --security-list-id "$SL" --ingress-security-rules "$rules" --force >/dev/null
+          SUB=$(q oci network subnet list -c "$TENANCY" --vcn-id "$VCN" --display-name midas-subnet --query 'data[0].id')
+          if [[ "$SUB" != ocid1.* ]]; then
+            SUB=$(oci network subnet create -c "$TENANCY" --vcn-id "$VCN" --cidr-block 10.0.0.0/24 \
+                  --display-name midas-subnet --dns-label pub --prohibit-public-ip-on-vnic false \
+                  --wait-for-state AVAILABLE --query data.id --raw-output)
+          fi
+          echo "SUBNET=$SUB" >> "$GITHUB_ENV"
+          echo "Network ready, ports 22/80/8787 open"
+
+      - name: Try every zone until a free server opens
+        id: launch
+        if: steps.existing.outputs.found != 'yes'
+        run: |
+          IMG=$(oci compute image list -c "$TENANCY" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" \
+                --shape VM.Standard.A1.Flex --sort-by TIMECREATED --sort-order DESC --all \
+                --query "data[?!contains(\"display-name\", 'Minimal')] | [0].id" --raw-output)
+          [[ "$IMG" == ocid1.* ]] || { echo "::error::Couldn't find the Ubuntu 24.04 image"; exit 1; }
+          python3 -c "import json;print(json.dumps({'ssh_authorized_keys':open('/tmp/k.pub').read().strip()}))" > /tmp/meta.json
+          ADS=$(oci iam availability-domain list -c "$TENANCY" --query 'data[].name' --raw-output | tr -d '[]", ' | grep .)
+          for size in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}'; do
+            for ad in $ADS; do
+              echo "Trying $ad with $size"
+              if out=$(oci compute instance launch -c "$TENANCY" --availability-domain "$ad" \
+                    --shape VM.Standard.A1.Flex --shape-config "$size" --image-id "$IMG" \
+                    --subnet-id "$SUBNET" --assign-public-ip true --display-name midas \
+                    --metadata file:///tmp/meta.json --wait-for-state RUNNING --max-wait-seconds 600 2>&1); then
+                echo "Got a free server in $ad"
+                echo "ok=yes" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              if echo "$out" | grep -qi "capacity"; then
+                echo "  no capacity there"
+              else
+                echo "$out" | grep -iE '"(code|message)"' | head -4
+                echo "::error::Oracle refused for a reason other than capacity (above)."
+                exit 1
+              fi
+            done
+          done
+          echo "No free capacity anywhere this round; will retry in 30 minutes."
+
+      - name: Hand off to deploy and stop retrying
+        if: steps.existing.outputs.found == 'yes' || steps.launch.outputs.ok == 'yes'
+        run: |
+          id=$(oci compute instance list -c "$TENANCY" --display-name midas --lifecycle-state RUNNING --query 'data[0].id' --raw-output)
+          ip=$(oci compute instance list-vnics --instance-id "$id" --query 'data[0]."public-ip"' --raw-output)
+          echo "Server IP: $ip"
+          echo "### Free server is up: $ip" >> "$GITHUB_STEP_SUMMARY"
+          gh workflow run deploy-oracle.yml --ref "${{ github.ref_name }}" || echo "Start deploy-oracle by hand"
+          gh workflow disable oracle-grab.yml || true
