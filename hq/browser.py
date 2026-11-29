@@ -38,6 +38,8 @@ def _fetch(url, timeout=25, headers=None):
     if wait > 0:
         time.sleep(wait)
     _last[0] = time.time()
+    if re.match(r"https://([\w-]+\.)*(github\.com|githubusercontent\.com)(/|$)", url or ""):
+        raise PermissionError("GitHub data access is disabled by the owner")  # owner rule: no GitHub scraping
     req = urllib.request.Request(url, headers={**UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 https public pages only (checked by callers)
         return r.read(3_000_000).decode("utf-8", "replace")

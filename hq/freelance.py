@@ -59,6 +59,8 @@ PLATFORMS = {
 
 
 def _get(url, headers=None, timeout=25):
+    if re.match(r"https://([\w-]+\.)*(github\.com|githubusercontent\.com)(/|$)", url or ""):
+        raise PermissionError("GitHub data access is disabled by the owner")  # owner rule: no GitHub scraping
     req = urllib.request.Request(url, headers={**UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:      # noqa: S310 fixed public https APIs
         return json.loads(r.read().decode("utf-8", "replace"))

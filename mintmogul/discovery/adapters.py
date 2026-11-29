@@ -229,4 +229,4 @@ class Reddit(Adapter):
 from ..trend_sources import TREND_ADAPTERS  # noqa: E402
 from ..trends import CoinGeckoTrends  # noqa: E402
 
-ALL_ADAPTERS = [X402Bazaar, Moltbook, HackerNews, McpRegistry, Npm, CoinGeckoTrends, *TREND_ADAPTERS, GithubIssues, Reddit]
+ALL_ADAPTERS = [X402Bazaar, Moltbook, HackerNews, McpRegistry, Npm, CoinGeckoTrends, *TREND_ADAPTERS, Reddit]  # GithubIssues off: owner rule, no GitHub data

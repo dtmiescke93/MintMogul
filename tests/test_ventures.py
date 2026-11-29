@@ -97,6 +97,15 @@ def test_bounty_parsing_and_owner_queue(co):
                                "labels": [{"name": "💎 Bounty"}], "repository_url": "https://api.github.com/repos/o/r",
                                "body": "", "updated_at": "2026-11-20T00:00:00Z"}]}
     co.http = FakeHttp()
-    r = BountyScout(co).run()
-    assert r["top"][0]["amount_usd"] == 300 and r["top"][0]["repo"] == "o/r"
-    assert co.db.one("SELECT status FROM bounties")[0] == "for_owner_review"
+    assert BountyScout(co).run()["status"] == "disabled"  # owner rule: no data collected from GitHub
+    assert co.db.one("SELECT COUNT(*) FROM bounties")[0] == 0
+
+
+def test_http_client_refuses_github_hosts(co):
+    import pytest
+
+    from mintmogul.http import Http
+    for url in ("https://api.github.com/search/issues?q=x", "https://raw.githubusercontent.com/a/b/c",
+                "https://github.com/a/b"):
+        with pytest.raises(PermissionError):
+            Http(co.db).request("GET", url, "test")
