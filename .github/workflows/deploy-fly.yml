@@ -23,6 +23,10 @@ on:
         description: "Use Base mainnet with the CDP facilitator (needs CDP keys). false = Base Sepolia test network"
         type: boolean
         default: false
+      allow_fly_billing:
+        description: "Explicitly allow Fly.io resources that may incur charges. Keep false for zero-spend mode."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +45,11 @@ jobs:
       ORG: ${{ inputs.org }}
     steps:
       - uses: actions/checkout@v4
+      - name: Require explicit Fly billing approval
+        if: ${{ inputs.allow_fly_billing != true }}
+        run: |
+          echo "::error::Deployment blocked: Fly.io may create billable compute and storage. Re-run only after explicitly approving possible Fly charges."
+          exit 1
       - name: Check required secrets
         env:
           PAY_TO: ${{ secrets.MINTMOGUL_PAY_TO_EVM }}
