@@ -28,3 +28,15 @@ jobs:
           t OPENROUTER "$OR" 'curl -s -o /dev/null -w "%{http_code}" https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OR"'
           t GEMINI "$GM" 'curl -s -o /dev/null -w "%{http_code}" "https://generativelanguage.googleapis.com/v1beta/models?key=$GM"'
           t GROQ "$GQ" 'curl -s -o /dev/null -w "%{http_code}" https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GQ"'
+      - name: Test Fly token and wallet address
+        env:
+          FLY: ${{ secrets.FLY_API_TOKEN }}
+          PAY: ${{ secrets.MINTMOGUL_PAY_TO_EVM }}
+        run: |
+          if [ -n "$FLY" ]; then
+            code=$(curl -s -o /dev/null -w "%{http_code}" "https://api.machines.dev/v1/apps?org_slug=dtmiescke93-gmail-com" -H "Authorization: Bearer $FLY")
+            [ "$code" = 200 ] && echo "WORKS FLY_API_TOKEN" || echo "FAILS FLY_API_TOKEN (HTTP $code)"
+          fi
+          if [ -n "$PAY" ]; then
+            echo "$PAY" | grep -qE '^0x[0-9a-fA-F]{40}$' && echo "WORKS MINTMOGUL_PAY_TO_EVM (valid address format)" || echo "FAILS MINTMOGUL_PAY_TO_EVM (not a 0x... 42-character address)"
+          fi
