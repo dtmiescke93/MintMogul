@@ -474,6 +474,12 @@ def t_apps_decide(request_id, yes, reason=""):
     return _bridges().decide(str(request_id), bool(yes), str(reason))
 
 
+def t_supplier_linked(product_id, url=""):
+    """Owner linked a dropship / white-label product in the supplier's Shopify app: list it and start selling."""
+    from .engine import supplier_linked
+    return supplier_linked(get_db(), int(product_id), str(url))
+
+
 def t_free_media():
     """The free media services (voices, stock photos/videos, sounds, AI clips): which are ready and today's use."""
     from .studio import freemedia
@@ -543,6 +549,8 @@ TOOLS = {
                   {"server": "zapier | composio", "tool": "tool name or slug", "args": "object", "why": "reason"}),
     "apps_pending": (t_apps_pending, "app actions waiting for the owner's yes", {}),
     "apps_decide": (t_apps_decide, "owner's yes/no on a queued app action", {"request_id": "id", "yes": "true/false", "reason": "text"}),
+    "supplier_linked": (t_supplier_linked, "owner linked a dropship/white-label product in its supplier app; go live",
+                        {"product_id": "id", "url": "store url (optional)"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),
     "faith_books": (t_faith_books, "faith storybooks (Christian, Jewish, Islamic) waiting for your yes", {}),
     "faith_decide": (t_faith_decide, "approve or reject a faith storybook by id", {"id": "str", "approve": "bool"}),

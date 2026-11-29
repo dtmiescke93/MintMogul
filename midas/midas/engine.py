@@ -303,6 +303,22 @@ class Engine:
         channel = "simulated"
         d = jd(product)
         d["listing"] = listing
+        if opp["avenue"] in SUPPLIER_LINES and s["mode"] == "live" and not self.lab:
+            # Never sell what can't ship: dropship / white-label products go live only after the owner links them in
+            # the supplier's Shopify app (CJ, Supliful, Dripshipper...), which forwards every order automatically.
+            sup = SUPPLIER_LINES[opp["avenue"]]
+            real = self.db.one("SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue' AND simulated=0")["s"]
+            if opp["avenue"] == "white_label" and real <= 0:
+                db.update("products", pid, status="parked", channel="needs-first-sales", data=dict(d, parked_reason=
+                          "white label suppliers charge a monthly fee: opens after the first real sales"))
+                db.log("info", "launcher", f"parked #{pid} '{opp['title']}' until real sales (white label)")
+                return pid
+            d["supplier"] = sup
+            db.update("products", pid, channel="awaiting-supplier", data=d)
+            from .board import Board
+            Board(db).add_human_task("supplier_link", f"Link '{opp['title'][:40]}' in {sup} (Shopify app), then mark it linked")
+            db.log("info", "launcher", f"#{pid} '{opp['title']}' waits for its supplier link ({sup}) before going live")
+            return pid
         if s["mode"] == "live" and not self.lab:
             channel = self._go_live(product, listing, ads, s["default_test_budget"]) or "awaiting-channel"
             d = jd(db.one("SELECT data FROM products WHERE id=?", (pid,)))
@@ -903,6 +919,21 @@ class Engine:
 
 
 _engine = None
+
+
+SUPPLIER_LINES = {"dropshipping": "CJ Dropshipping", "white_label": "Supliful or Dripshipper"}
+
+
+def supplier_linked(db, pid, url=""):
+    """Owner says the supplier is linked: the product may now be listed and sold (orders forward automatically)."""
+    p = db.one("SELECT * FROM products WHERE id=?", (pid,))
+    if not p or p["channel"] != "awaiting-supplier":
+        return {"error": "not waiting for a supplier link"}
+    d = jd(p)
+    d["supplier_linked"] = time.time()
+    db.update("products", pid, channel="store", listing_url=url or p.get("listing_url"), data=d)
+    db.log("info", "launcher", f"#{pid} supplier linked: live")
+    return {"ok": True, "product": pid}
 
 
 def get_engine():

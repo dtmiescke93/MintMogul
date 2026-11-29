@@ -1265,3 +1265,36 @@ def test_book_art_uses_style_frame_and_character_sheets_as_references(tmp_path):
     assert len(refs) == 3                                                      # style + Jesus + friends
     r = bookart.paint("storm", "t", tmp_path / "p.jpg", 9, ask=lambda p, f: '{"ok": true}', engines=[("cloudflare", gen)], refs=refs)
     assert r["kind"] == "ai" and got[-1] == (3, (1344, 1344), True)
+
+
+def test_physical_supplier_lines_never_sell_before_a_supplier_is_linked(tmp_path, monkeypatch):
+    from midas import config, engine as E
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    eng = E.Engine(db=db, seed=1)
+    real = config.all_settings
+    monkeypatch.setattr(config, "all_settings", lambda d: {**real(d), "mode": "live", "board_enabled": False})
+    eng.offline = True
+    for av in ("dropshipping", "white_label"):
+        oid = db.insert("opportunities", title=f"Test {av}", avenue=av, niche="", score=.7, est_price=25, status="queued")
+        pid = eng.launch(db.one("SELECT * FROM opportunities WHERE id=?", (oid,)))
+        p = db.one("SELECT * FROM products WHERE id=?", (pid,))
+        assert p["channel"] == ("awaiting-supplier" if av == "dropshipping" else "needs-first-sales")
+    pid = db.one("SELECT id FROM products WHERE avenue='dropshipping'")["id"]
+    assert any("Link 'Test dropshipping'" in t["title"] for t in db.get_setting("_human_tasks"))
+    assert E.supplier_linked(db, pid)["ok"] and db.one("SELECT channel FROM products WHERE id=?", (pid,))["channel"] == "store"
+
+
+def test_etsy_sales_are_booked_once(tmp_path, monkeypatch):
+    from midas import connectors, sales_sync
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    db.insert("products", name="Calm Garden Coloring Book", avenue="digital", niche="", status="live")
+    et = connectors.get("etsy")
+    monkeypatch.setattr(et, "configured", lambda: True)
+    monkeypatch.setattr(et, "sales_since", lambda ts: [{"receipt_id": 9, "title": "Calm Garden Coloring Book", "amount": 6.5, "qty": 1}])
+    for c in ("shopify", "gumroad"):
+        monkeypatch.setattr(connectors.get(c), "configured", lambda: False)
+    assert sales_sync.sync(db) == 1 and sales_sync.sync(db) == 0
+    assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 6.5

@@ -116,6 +116,17 @@ def sync(db):
             _mark(db, "gumroad", now)
         except Exception as e:
             db.log("warn", "sales", f"gumroad sales sync failed: {e}")
+    etsy = connectors.get("etsy")
+    if etsy and etsy.configured():
+        try:
+            for s in etsy.sales_since(_since(db, "etsy") - 3600):
+                r = record_sale(db, s["title"], s["amount"], s["qty"], "etsy", sale_id=f"etsy-{s['receipt_id']}")
+                booked += 0 if r.get("duplicate") or not r.get("ok") else 1
+            _mark(db, "etsy", now)
+        except Exception as e:
+            db.log("warn", "sales", f"etsy sales sync failed: {e}")
+    # Everything else (KDP, TikTok Shop, Best Buy / Amazon / ClickBank commissions, Payhip, freelance) arrives via
+    # n8n workflow 1 (sales emails), the /sales hook, or an uploaded report (import_report): same ledger, same learning.
     return booked
 
 

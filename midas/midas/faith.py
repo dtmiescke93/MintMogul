@@ -679,6 +679,8 @@ def decide(db, item_id, approve):
     q = queue(db)
     for i in q:
         if i["id"] == item_id and i["status"] == "needs_yes":
+            if approve and i.get("draft_art"):            # never publish placeholder pictures
+                return [dict(i, error="draft art: repaint the pictures before approving")]
             i["status"] = "approved" if approve else "rejected"
             if approve:
                 pid = db.insert("products", name=i["title"], avenue="kdp_books", niche=f"faith:{i['tradition']}",

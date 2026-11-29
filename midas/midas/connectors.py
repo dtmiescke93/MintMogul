@@ -128,6 +128,20 @@ class Etsy(Connector):
         return {"external_id": lid, "url": f"https://www.etsy.com/listing/{lid}",
                 "manual": config.secret("ETSY_AUTO_ACTIVATE") != "1"}
 
+    def sales_since(self, unix_ts):
+        """Paid receipts since a time (Etsy v3 shop receipts). Each: receipt_id, title, amount, qty."""
+        h = {"x-api-key": config.secret("ETSY_API_KEY"), "Authorization": f"Bearer {config.secret('ETSY_TOKEN')}"}
+        r = _req("GET", f"https://openapi.etsy.com/v3/application/shops/{config.secret('ETSY_SHOP_ID')}/receipts"
+                 f"?was_paid=true&min_created={int(unix_ts)}&limit=100", h)
+        out = []
+        for rc in r.get("results", []):
+            tx = rc.get("transactions") or [{}]
+            g = rc.get("grandtotal") or {}
+            out.append({"receipt_id": rc.get("receipt_id"), "title": tx[0].get("title", ""),
+                        "amount": (g.get("amount") or 0) / (g.get("divisor") or 100),
+                        "qty": sum(int(t.get("quantity", 1)) for t in tx) or 1})
+        return out
+
 
 class Printify(Connector):
     name, kind, keys = "printify", "supplier", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"]
