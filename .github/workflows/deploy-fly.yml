@@ -18,7 +18,7 @@ on:
       org:
         description: "Fly organization slug the app lives in"
         required: true
-        default: "dtmiescke93-gmail-com"
+        default: "personal"   # personal tokens see your own account as "personal"
       mainnet:
         description: "Use Base mainnet with the CDP facilitator (needs CDP keys). false = Base Sepolia test network"
         type: boolean
