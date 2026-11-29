@@ -1337,7 +1337,7 @@ def test_walmart_gaps_source_wholesale_only_and_wait_for_yes(tmp_path):
     def search(q):
         return [{"title": "Amazon.com: Pet Fountain", "url": "https://www.amazon.com/x", "snippet": "$12.00"},
                 {"title": "PetSupply Wholesale Distributor", "url": "https://petsupplywholesale.example/f",
-                 "snippet": "Wholesale price $14.50 per unit"}]
+                 "snippet": "Wholesale price $14.50 per unit, dropship available"}]
     r = W.scan(db, wm=WM(), search=search, cj=False)
     q = db.get_setting("walmart_gaps")
     assert r["added"] == 1 and len(q) == 1 and q[0]["best_source"]["url"].startswith("https://petsupplywholesale")
@@ -1345,3 +1345,29 @@ def test_walmart_gaps_source_wholesale_only_and_wait_for_yes(tmp_path):
     W.decide(db, q[0]["id"], True)
     assert db.one("SELECT channel FROM products WHERE niche='walmart_gap'")["channel"] == "awaiting-supplier"
     assert any("offer by match GTIN 0001" in t["title"] for t in db.get_setting("_human_tasks"))
+
+
+def test_walmart_gap_uses_walmart_warehouse_only_within_stock_budget(tmp_path):
+    from midas import walmart_gaps as W
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+
+    class WM:
+        def configured(self): return True
+        def recommendations(self, limit): return [{"productName": "Ceramic Pour Over Coffee Set", "brand": "",
+                                                   "gtin": "0009", "price": 34.99, "weight": 2.0}]
+        def restock(self): return [{"gtin": "0009", "suggestedUnits": 40}]
+    search = lambda q: [{"title": "HomeGoods Wholesale Supply", "url": "https://hgwholesale.example/p",
+                         "snippet": "Wholesale case price $9.00 per unit"}]
+    assert W.scan(db, wm=WM(), search=search, cj=False)["added"] == 0     # wholesale needs stock money: none yet
+    db.set_setting("wfs_max_spend", 100)
+    W.scan(db, wm=WM(), search=search, cj=False)
+    g = db.get_setting("walmart_gaps")[0]
+    assert g["fulfillment"] == "Walmart warehouse (WFS)" and 1 <= g["units"] <= W.WFS_TEST_UNITS and g["stock_cost"] <= 100
+    W.decide(db, g["id"], True)
+    assert any(t["title"].startswith("WFS: convert") for t in db.get_setting("_human_tasks"))
+    assert W.restock_check(db, wm=WM())["restock_proposals"] == 0     # budget used up: no reorder proposed
+    db.set_setting("wfs_max_spend", 300)
+    r = W.restock_check(db, wm=WM())
+    rq = [i for i in db.get_setting("walmart_gaps") if i.get("restock_of")]
+    assert r["restock_proposals"] == 1 and rq[0]["stock_cost"] <= W.wfs_budget(db) + 0.01

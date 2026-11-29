@@ -210,6 +210,7 @@ class Engine:
                 g("marketplace_setup", syndicate.setup_tasks, db)
                 from . import walmart_gaps
                 g("walmart_gaps", walmart_gaps.scan, db)     # Walmart out-of-stock / in-demand gaps -> sourced -> your yes
+                g("wfs_restock", walmart_gaps.restock_check, db)   # our stock in Walmart's warehouse running low
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily

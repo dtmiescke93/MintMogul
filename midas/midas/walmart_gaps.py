@@ -26,6 +26,25 @@ BLOCKED = ("supplement", "vitamin", "medicine", "drug", "infant formula", "baby 
            "ammunition", "knife", "vape", "cbd", "pesticide", "battery pack")     # needs certification / restricted
 REFERRAL = 0.15
 MIN_MARGIN = 0.18
+WFS_TEST_UNITS = 10          # first WFS order is small; restock follows Walmart's own suggested units
+
+
+def wfs_fee(weight_lb=1.0, apparel=False):
+    """Estimated WFS fulfillment fee per unit (Walmart's published tiers; 4-20 lb = $5.75 + $0.40/lb over 4)."""
+    w = max(0.1, float(weight_lb or 1))
+    if w < 1:
+        f = 3.45
+    elif w <= 4:
+        f = 3.45 + 0.65 * (w - 1)         # estimate between the under-1-lb and 4-lb published points
+    else:
+        f = 5.75 + 0.40 * (w - 4)
+    return round(f + (0.50 if apparel else 0), 2)
+
+
+def wfs_storage(cubic_ft=0.25, months=2):
+    """Storage estimate: $0.75 per cubic foot per month (peak Oct-Dec costs more; we assume 3x to stay safe)."""
+    peak = time.gmtime().tm_mon >= 10
+    return round(cubic_ft * (0.75 * (3 if peak else 1)) * months, 2)
 
 
 def _g(d, *keys, default=None):
@@ -47,6 +66,8 @@ def normalize(rec):
             "category": str(_g(rec, "category", "categoryName", "productType", default="")),
             "price": float(price or 0),
             "favorite": bool(_g(rec, "isCustomerFavorite", "customerFavorite", "isInDemand", default=False)),
+            "weight_lb": float(_g(rec, "weight", "shippingWeight", "unitWeight", default=1.0) or 1.0),
+            "cubic_ft": float(_g(rec, "cubicFeet", "unitCubicFeet", default=0.25) or 0.25),
             "gap": str(_g(rec, "recommendationReason", "reason", "opportunityType", default="in demand"))}
 
 
@@ -81,17 +102,33 @@ def find_sources(gap, search=None, cj=None):
                     continue
                 m = re.search(r"\$\s?(\d+(?:\.\d{2})?)", r.get("snippet", ""))
                 out.append({"source": r.get("title", url)[:80], "url": url, "cost": float(m.group(1)) if m else None,
-                            "ship": 4.0, "kind": "wholesale"})
+                            "ship": 6.0, "kind": "dropship" if "dropship" in txt else "wholesale"})
         except Exception:
             pass
     return out
 
 
-def margin(gap, src):
+def margin(gap, src, mode="seller"):
+    """Margin per unit. seller: supplier ships each order. wfs: bulk stock sits in Walmart's warehouse, Walmart ships
+    (2-day tag, better Buy Box) for the fulfillment fee + storage; we pay inbound freight (~$0.75/unit)."""
     if not src.get("cost"):
         return None
-    net = gap["price"] * (1 - (REFERRAL if not gap["favorite"] else REFERRAL / 2)) - src["ship"]
-    return round((net - src["cost"]) / gap["price"], 3)
+    after_fee = gap["price"] * (1 - (REFERRAL if not gap["favorite"] else REFERRAL / 2))
+    if mode == "wfs":
+        cost = src["cost"] + 0.75 + wfs_fee(gap.get("weight_lb", 1)) + wfs_storage(gap.get("cubic_ft", 0.25))
+    else:
+        cost = src["cost"] + src["ship"]
+    return round((after_fee - cost) / gap["price"], 3)
+
+
+def wfs_budget(db):
+    """Stock money for WFS: only the owner's capped starter money (setting wfs_max_spend, default 0) plus real profit
+    in the ad/growth wallet. Never more. 0 = seller-fulfilled only."""
+    from . import config
+    cap = float(db.get_setting("wfs_max_spend") or 0)
+    real = db.one("SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue' AND simulated=0")["s"]
+    spent = sum(i.get("stock_cost", 0) for i in (db.get_setting("walmart_gaps") or []) if i.get("status") == "approved")
+    return max(0.0, cap + 0.2 * real - spent)
 
 
 def scan(db, wm=None, search=None, cj=None, limit=50):
@@ -117,13 +154,24 @@ def scan(db, wm=None, search=None, cj=None, limit=50):
             continue
         seen.add(key)
         best = None
+        budget = wfs_budget(db)
         for src in find_sources(gap, search, cj):
-            m = margin(gap, src)
-            if m is not None and m >= MIN_MARGIN and (best is None or m > best["margin"]):
-                best = dict(src, margin=m)
+            # dropship suppliers ship each order; wholesale stock (by the case) goes into Walmart's warehouse
+            modes = ["seller"] if src["kind"] == "dropship" else (["wfs"] if budget > 0 else [])
+            for mode in modes:
+                m = margin(gap, src, mode)
+                if m is not None and m >= MIN_MARGIN and (best is None or m > best["margin"]):
+                    best = dict(src, margin=m, mode=mode)
         if not best:
             continue
+        units = 0
+        if best["mode"] == "wfs":
+            units = int(min(WFS_TEST_UNITS, budget // max(best["cost"] + 0.75, 0.01)))
+            if units < 1:
+                best["mode"], units = "seller", 0
         q.append({"id": f"wg{int(time.time())}{added}", **gap, "best_source": best, "status": "needs_yes",
+                  "fulfillment": "Walmart warehouse (WFS)" if best["mode"] == "wfs" else "supplier ships",
+                  "units": units, "stock_cost": round(units * (best["cost"] + 0.75), 2),
                   "brand_check": bool(gap["brand"]), "ts": time.time()})
         added += 1
     db.set_setting("walmart_gaps", q[-300:])
@@ -136,7 +184,15 @@ def decide(db, gap_id, approve):
     q = db.get_setting("walmart_gaps") or []
     for i in q:
         if i["id"] == gap_id and i["status"] == "needs_yes":
+            if approve and i.get("stock_cost", 0) > wfs_budget(db) + 0.01:
+                return [dict(i, error=f"needs ${i['stock_cost']:.0f} of stock money; WFS budget left ${wfs_budget(db):.0f} "
+                                       "(raise wfs_max_spend or wait for real profit)")]
             i["status"] = "approved" if approve else "rejected"
+            if approve and i.get("restock_of"):
+                b = Board(db)
+                b.add_human_task("supplier_link", f"Reorder {i['units']} units (${i['stock_cost']:.0f}) of '{i['title'][:30]}'")
+                b.add_human_task("wfs_inbound", f"WFS: send {i['units']} units of GTIN {i['gtin'] or '?'} in")
+                continue
             if approve:
                 s = i["best_source"]
                 pid = db.insert("products", name=i["title"][:120], avenue="dropshipping", niche="walmart_gap",
@@ -145,7 +201,41 @@ def decide(db, gap_id, approve):
                 i["product_id"] = pid
                 b = Board(db)
                 b.add_human_task("walmart_offer", f"Walmart: add offer by match GTIN {i['gtin'] or '?'} at ${i['price']:.2f}")
-                b.add_human_task("supplier_link", f"Source '{i['title'][:35]}' from {s['source'][:30]}"
-                                 + (" (get brand invoice)" if i["brand_check"] else ""))
+                if s.get("mode") == "wfs":
+                    b.add_human_task("supplier_link", f"Buy {i['units']} units (${i['stock_cost']:.0f}) from {s['source'][:30]}"
+                                     + (" + brand invoice" if i["brand_check"] else ""))
+                    b.add_human_task("wfs_inbound", f"WFS: convert GTIN {i['gtin'] or '?'} to WFS, send {i['units']} units in")
+                else:
+                    b.add_human_task("supplier_link", f"Source '{i['title'][:35]}' from {s['source'][:30]}"
+                                     + (" (get brand invoice)" if i["brand_check"] else ""))
     db.set_setting("walmart_gaps", q)
     return [i for i in q if i["id"] == gap_id]
+
+
+def restock_check(db, wm=None):
+    """Our WFS items running low or out (Walmart's restock recommendations) -> reorder proposals for the owner's yes."""
+    from . import connectors
+    wm = wm or connectors.get("walmart")
+    if not (wm and wm.configured()):
+        return {"skipped": "no Walmart keys"}
+    q = db.get_setting("walmart_gaps") or []
+    ours = {i["gtin"]: i for i in q if i.get("status") == "approved" and i.get("best_source", {}).get("mode") == "wfs"}
+    added = 0
+    for r in wm.restock():
+        gtin = str(_g(r, "gtin", "upc", "productId", default=""))
+        sku = str(_g(r, "sku", default=""))
+        item = ours.get(gtin) or next((i for i in ours.values() if i.get("sku") == sku), None)
+        if not item or any(x.get("restock_of") == item["id"] and x["status"] == "needs_yes" for x in q):
+            continue
+        want = int(_g(r, "suggestedUnits", "recommendedUnits", "suggestedQuantity", default=WFS_TEST_UNITS) or WFS_TEST_UNITS)
+        unit = item["best_source"]["cost"] + 0.75
+        units = int(min(want, wfs_budget(db) // max(unit, 0.01)))
+        if units < 1:
+            continue
+        q.append({**{k: item[k] for k in ("title", "brand", "gtin", "price", "best_source", "brand_check")},
+                  "id": f"wr{int(time.time())}{added}", "restock_of": item["id"], "status": "needs_yes",
+                  "fulfillment": "Walmart warehouse (WFS)", "units": units, "stock_cost": round(units * unit, 2),
+                  "gap": "restock: running low in Walmart's warehouse", "ts": time.time()})
+        added += 1
+    db.set_setting("walmart_gaps", q[-300:])
+    return {"restock_proposals": added}
