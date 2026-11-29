@@ -1622,3 +1622,28 @@ def test_wholesale_playbook_from_videos(tmp_path, monkeypatch):
     item = H.agent_offer(db, deal, D._cfg(db))
     assert "Option A (cash): $60,000" in item["body"] and "Option B (seller finance)" in item["body"]
     assert "Do Not Call" in H.call_script(deal, D._cfg(db))
+
+
+def test_every_property_and_buyer_site_wired(tmp_path, monkeypatch):
+    from midas import config, re_sites as S, re_desk as D, realestate as R
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert len(S.property_sites()) >= 40 and len(S.buyer_sites()) >= 18
+    asked = []
+    fake = lambda q, n=8: asked.append(q) or [{"title": "812 E Locust St, Milwaukee, WI 53212", "snippet": "Foreclosure auction. Opening bid $45,000", "url": "u"}]
+    for _ in range(6):
+        S.discover(db, {"city": "Milwaukee", "state": "WI"}, search=fake)
+    domains = {q.split()[0] for q in asked}
+    assert {f"site:{s['domain'].split('/')[0]}" for s in S.property_sites("search")} <= domains      # every site rotated in
+    lead = S.discover(db, {"city": "Milwaukee", "state": "WI"}, search=fake)[0]
+    assert lead["address"].startswith("812 E Locust St") and lead["list_price"] == 45000
+    assert S.buyer_groups(db, {"city": "Milwaukee", "state": "WI"},
+                          search=lambda q, n=5: [{"title": f"Group {q[:20]} | x", "url": "g"}]) == 5
+    deal = {"id": "d1", "address": "812 E Locust St", "city": "Milwaukee", "state": "WI", "ptype": "single_family",
+            "underwriting": {"arv": 150000, "repairs": 30000}, "dispo": {"notice": "ASSIGNOR DISCLOSURE"}}
+    n = S.dispo_posts(db, deal, D._cfg(db), 75000)
+    posts = [i for i in D._outbox(db) if i["kind"] == "dispo_post"]
+    assert n == len(S.buyer_sites("account")) and "Assignment price: $75,000" in posts[0]["body"]
+    D.send(db, posts[0]["id"])
+    assert any(t["title"].startswith("Post deal on") for t in db.get_setting("_human_tasks"))

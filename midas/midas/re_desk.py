@@ -207,6 +207,8 @@ def send(db, item_id="all", smtp=None):
                     s.login(user, pw)
                     s.send_message(m)
             i["status"] = "sent"
+        elif i["channel"] == "post":
+            Board(db).add_human_task("re_post", f"{i['subject'][:70]} (text ready in the outbox)")
         else:
             Board(db).add_human_task("re_mail", f"Print + mail {Path(i['files'][0]).name if i['files'] else 'letter'} to {(i['to'] or '')[:40]}")
             i["status"] = "sent"
@@ -362,4 +364,6 @@ def prepare_dispo(db, deal):
                 "Reply STOP to stop deal emails.")
         if queue(db, deal, to, "email" if "@" in str(to) else "mail", f"Deal: {deal['address']}", body, [sheet], "dispo"):
             n += 1
+    from . import re_sites
+    n += re_sites.dispo_posts(db, deal, cfg, price)              # InvestorLift, BiggerPockets, FB groups, Craigslist...
     return n

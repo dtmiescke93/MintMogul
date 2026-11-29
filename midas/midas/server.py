@@ -277,6 +277,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/deals/":            # public buyer sign-up page (owner shares the link in groups and posts)
+            from . import site, re_desk
+            cfg = re_desk._cfg(get_db())
+            html = (f"<h1>{cfg['company']}: off-market deals</h1><p>Join our buyers list to get every off-market property "
+                    "we put under contract, straight to your inbox.</p><form onsubmit=\"event.preventDefault();fetch('/api/buyers',"
+                    "{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:this.n.value,"
+                    "email:this.e.value,buys:this.b.value,consent:this.c.checked})}).then(r=>r.json()).then(j=>this.innerHTML="
+                    "j.ok?'<p>You are on the list.</p>':'<p>Please check your details.</p>')\"><p><input name=n placeholder='Name' "
+                    "required></p><p><input name=e type=email placeholder='Email' required></p><p><input name=b placeholder="
+                    "'What you buy (area, type, price)'></p><p><label><input name=c type=checkbox required> Email me deals "
+                    "(unsubscribe any time)</label></p><p><button>Join</button></p></form>")
+            return self._send(200, site._layout("Off-market deals", "", html, "/deals/").encode(), "text/html; charset=utf-8")
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path.startswith(("/books", "/free")) or u.path in ("/sitemap.xml", "/robots.txt") or re.match(r"^/[0-9a-f]{32}\.txt$", u.path):
             from . import site                       # public book store (print on demand; sales pictures only)
@@ -430,6 +442,20 @@ class Handler(BaseHTTPRequestHandler):
             msg = ("<h1>You're in!</h1><p>We'll email you when new books come out.</p>" if ok else
                    "<h1>Almost!</h1><p>Please enter a valid email and tick the box.</p>") + "<p><a href='/books/'>Back to the books</a></p>"
             return self._send(200 if ok else 400, site._layout("Thanks!", "", msg, "/books/").encode(), "text/html; charset=utf-8")
+        if u.path == "/api/buyers":        # public: real estate buyers join the deal list (every buyer gets every deal)
+            if not _rate_ok("buyers:" + self.client_address[0], 10):
+                return self._send(429, {"error": "slow down"})
+            try:
+                b = self._body()
+                email = str(b.get("email", "")).strip().lower()[:200]
+                name = str(b.get("name", "")).strip()[:100]
+                if not name or not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent"):
+                    return self._send(400, {"error": "name, valid email and consent required"})
+                from . import realestate
+                realestate.add_buyer(get_db(), name, email, str(b.get("buys", "any property"))[:200], source="signup")
+                return self._send(200, {"ok": True})
+            except Exception:
+                return self._send(400, {"error": "bad request"})
         if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
             if not _rate_ok(self.client_address[0]):
                 return self._send(429, {"error": "slow down"})

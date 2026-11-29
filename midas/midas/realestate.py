@@ -288,14 +288,16 @@ def source(db, markets=1, max_new=10):
     from . import re_hunt, re_desk
     for m in MarketScout().run(db, markets):
         BuyerScout().run(db, m)
+        from . import re_sites
         for step in (lambda: re_hunt.more_buyers(db, m), lambda: re_hunt.title_companies(db, m),
+                     lambda: re_sites.buyer_groups(db, m),
                      lambda: re_hunt.records_requests(db, m, re_desk._cfg(db))):
             try:
                 step()
             except Exception as e:
                 db.log("warn", "real_estate", f"sourcing step failed: {e}")
         try:
-            extra = re_hunt.stale_listings(m)
+            extra = re_hunt.stale_listings(m) + re_sites.discover(db, m)   # every listing/REO/auction/tax-sale site
         except Exception:
             extra = []
         for prop in ListBuilder().run(db, m) + extra:

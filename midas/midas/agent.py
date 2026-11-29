@@ -546,6 +546,9 @@ def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_
         d = next((x for x in realestate._pipe(db) if x["id"] == str(id)), None)
         from . import re_hunt
         return re_hunt.call_script(d, re_desk._cfg(db)) if d else {"error": "no such deal"}
+    if action == "sites":
+        from . import re_sites
+        return {"property_sites": re_sites.property_sites(), "buyer_sites": re_sites.buyer_sites()}
     if action == "outbox":
         return [{k: i[k] for k in ("id", "to", "subject", "kind", "files")} for i in re_desk._outbox(db) if i["status"] == "ready"][:40]
     if action == "send":
