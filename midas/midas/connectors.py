@@ -54,7 +54,7 @@ class Shopify(Connector):
         return {"external_id": p["id"], "url": p.get("onlineStoreUrl") or f"/products/{p['handle']}"}
 
     def sales_since(self, iso_ts):
-        q = """query($q:String){ orders(first:100, query:$q){ nodes{ id totalPriceSet{ shopMoney{ amount } }
+        q = """query($q:String){ orders(first:100, query:$q){ nodes{ id sourceName totalPriceSet{ shopMoney{ amount } }
                lineItems(first:10){ nodes{ title quantity } } } } }"""
         r = self._gql(q, {"q": f"created_at:>{iso_ts}"})
         return r["data"]["orders"]["nodes"]
@@ -147,10 +147,10 @@ class Printify(Connector):
     name, kind, keys = "printify", "supplier", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"]
     BLUEPRINTS = {"tee": 6, "tote": 553, "sticker": 400}      # overridable: PRINTIFY_BLUEPRINT_TEE etc.
 
-    def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=99):
+    def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=99, shop=None):
         import base64
         h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
-        shop = config.secret("PRINTIFY_SHOP_ID")
+        shop = shop or config.secret("PRINTIFY_SHOP_ID")
         fmt = (listing.get("files") or {}).get("format") or "tee"
         blueprint_id = blueprint_id or int(config.secret(f"PRINTIFY_BLUEPRINT_{fmt.upper()}") or self.BLUEPRINTS.get(fmt, 6))
         provider_id = int(config.secret(f"PRINTIFY_PROVIDER_{fmt.upper()}") or provider_id)

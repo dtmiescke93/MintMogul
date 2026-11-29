@@ -100,7 +100,10 @@ def sync(db):
                 amt = float(o["totalPriceSet"]["shopMoney"]["amount"])
                 items = o.get("lineItems", {}).get("nodes", [])
                 title = items[0]["title"] if items else ""
-                r = record_sale(db, title, amt, sum(int(i.get("quantity", 1)) for i in items) or 1, "shopify", sale_id=o["id"])
+                from .syndicate import site_from_source
+                site = site_from_source(o.get("sourceName"))       # Amazon/Walmart/eBay orders arrive via Marketplace Connect
+                r = record_sale(db, title, amt, sum(int(i.get("quantity", 1)) for i in items) or 1,
+                                "shopify" if site == "Shopify" else f"shopify:{site}", sale_id=o["id"])
                 booked += 0 if r.get("duplicate") or not r.get("ok") else 1
             _mark(db, "shopify", now)
         except Exception as e:

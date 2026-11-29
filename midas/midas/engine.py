@@ -204,6 +204,10 @@ class Engine:
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
             from . import site
             g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
+            from . import syndicate
+            if self.cycle % 288 == 1:                        # once a day: Amazon/Walmart/eBay/Target batch + setup asks
+                g("syndicate", syndicate.daily_batch, db)
+                g("marketplace_setup", syndicate.setup_tasks, db)
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily
@@ -360,6 +364,12 @@ class Engine:
                     break
             except Exception as e:
                 self.db.log("warn", "launcher", f"{c.name} listing failed: {e}")
+        if url:
+            try:                                             # same product, every other site it fits
+                from . import syndicate
+                syndicate.after_live(self.db, self.db.one("SELECT * FROM products WHERE id=?", (product["id"],)), listing)
+            except Exception as e:
+                self.db.log("warn", "launcher", f"syndicate failed: {e}")
         if url and budget > 0 and s.get("ads_structure", "team") != "team":   # team mode: the ad team places ads
             for a in connectors.any_live("ads"):
                 if hasattr(a, "launch") and ads:

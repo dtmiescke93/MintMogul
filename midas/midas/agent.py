@@ -480,6 +480,16 @@ def t_supplier_linked(product_id, url=""):
     return supplier_linked(get_db(), int(product_id), str(url))
 
 
+def t_marketplaces(avenue="", switch_on=""):
+    """Where a line sells (Amazon, Walmart, eBay, Target Plus, TikTok Shop...). switch_on='Amazon,eBay' after setup."""
+    from . import syndicate
+    db = get_db()
+    if switch_on:
+        on = set(db.get_setting("marketplaces_on") or []) | {x.strip() for x in switch_on.split(",") if x.strip() in syndicate.SITES}
+        db.set_setting("marketplaces_on", sorted(on))
+    return {"on": db.get_setting("marketplaces_on") or [], "plan": syndicate.plan(avenue) if avenue else list(syndicate.SITES)}
+
+
 def t_free_media():
     """The free media services (voices, stock photos/videos, sounds, AI clips): which are ready and today's use."""
     from .studio import freemedia
@@ -551,6 +561,8 @@ TOOLS = {
     "apps_decide": (t_apps_decide, "owner's yes/no on a queued app action", {"request_id": "id", "yes": "true/false", "reason": "text"}),
     "supplier_linked": (t_supplier_linked, "owner linked a dropship/white-label product in its supplier app; go live",
                         {"product_id": "id", "url": "store url (optional)"}),
+    "marketplaces": (t_marketplaces, "Amazon/Walmart/eBay/Target/TikTok etc.: where a line sells; switch sites on after setup",
+                     {"avenue": "line (optional)", "switch_on": "comma list of sites (optional)"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),
     "faith_books": (t_faith_books, "faith storybooks (Christian, Jewish, Islamic) waiting for your yes", {}),
     "faith_decide": (t_faith_decide, "approve or reject a faith storybook by id", {"id": "str", "approve": "bool"}),

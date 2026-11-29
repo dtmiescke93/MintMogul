@@ -1298,3 +1298,19 @@ def test_etsy_sales_are_booked_once(tmp_path, monkeypatch):
         monkeypatch.setattr(connectors.get(c), "configured", lambda: False)
     assert sales_sync.sync(db) == 1 and sales_sync.sync(db) == 0
     assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 6.5
+
+
+def test_products_go_to_amazon_walmart_ebay_when_switched_on(tmp_path):
+    from midas import syndicate
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    sites = {p["site"] for p in syndicate.plan("print_on_demand")}
+    assert {"Amazon", "Walmart", "eBay", "TikTok Shop"} <= sites
+    assert not {"Amazon", "Walmart", "eBay"} & {p["site"] for p in syndicate.plan("digital_products")}   # no downloads there
+    db.set_setting("marketplaces_on", ["Amazon", "eBay", "Walmart"])
+    pid = db.insert("products", name="Retro Cat Tee", avenue="print_on_demand", niche="", status="testing")
+    sent = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (pid,)), {"title": "Retro Cat Tee"})
+    assert set(sent["connect_batch"]) == {"Amazon", "eBay", "Walmart"}
+    b = syndicate.daily_batch(db)
+    assert b["items"] == 1 and any("Marketplace Connect" in t["title"] for t in db.get_setting("_human_tasks"))
+    assert syndicate.site_from_source("amazon") == "Amazon" and syndicate.site_from_source("web") == "Shopify"

@@ -311,14 +311,14 @@ ORGANIC_FIT = {
 # Free-traffic marketplaces per model (cross-listed automatically: more listings = more chances to sell)
 MARKETPLACES = {
     "digital_products": ["Etsy", "Gumroad Discover", "Payhip", "Creative Market", "Shopify"],
-    "print_on_demand": ["Etsy", "Redbubble", "TeePublic", "Amazon Merch", "Zazzle", "Spring", "TikTok Shop"],
+    "print_on_demand": ["Etsy", "Amazon", "Walmart", "eBay", "TikTok Shop", "Redbubble", "TeePublic", "Amazon Merch", "Zazzle"],
     "affiliate": ["Review site", "Pinterest", "YouTube"],
-    "dropshipping": ["Shopify", "eBay", "TikTok Shop", "Facebook Shops", "Google Shopping (free)"],
+    "dropshipping": ["Shopify", "Amazon", "Walmart", "eBay", "Target Plus", "TikTok Shop", "Facebook Shops", "Google Shopping (free)"],
     "content_monetization": ["YouTube", "TikTok", "Blog", "beehiiv"],
     "ai_services": ["Fiverr", "Upwork", "Contra", "Own site"],
     "saas_micro_tools": ["Chrome Web Store", "Product Hunt", "AppSumo", "Own site"],
     "lead_gen": ["Local landing pages", "Google Business guides", "Lead marketplaces"],
-    "kdp_books": ["Amazon KDP", "Lulu", "Barnes & Noble Press"],
+    "kdp_books": ["Amazon KDP", "IngramSpark", "Barnes & Noble Press", "Draft2Digital", "Lulu", "TikTok Shop"],
     "stock_assets": ["Adobe Stock", "Creative Market", "Envato", "Freepik", "Etsy"],
     "prompts_and_ai_tools": ["PromptBase", "Gumroad", "Etsy", "n8n templates"],
     "online_courses": ["Udemy", "Gumroad", "Payhip", "Skillshare"],
@@ -330,7 +330,7 @@ MARKETPLACES = {
     "printables_3d_audio": ["Etsy", "Cults3D", "Printables", "Gumroad", "Pond5"],
 }
 ORGANIC_FIT["white_label"] = {"marketplace": .6, "seo": .5, "pinterest": .7, "short_video": .9, "community": .4, "email": .7, "partners": .4, "free_listings": .5}
-MARKETPLACES["white_label"] = ["Shopify", "TikTok Shop", "Amazon", "Etsy"]
+MARKETPLACES["white_label"] = ["Shopify", "Amazon", "Walmart", "eBay", "Target Plus", "TikTok Shop", "Etsy"]
 for _k, _v in AVENUES.items():
     _v.setdefault("fit", ORGANIC_FIT.get(_k, {}))
     _v.setdefault("marketplaces", MARKETPLACES.get(_k, []))
