@@ -244,6 +244,40 @@ AVENUES["saas_micro_tools"]["types"] += [
 AVENUES["lead_gen"]["types"] += [
     "roofing estimate leads", "pool cleaning leads", "landscaping leads", "pest control leads", "window cleaning leads",
     "garage door repair leads", "junk removal leads", "auto detailing leads"]
+# From the Nov 2026 video batch: what is selling now.
+AVENUES["print_on_demand"]["types"] += [
+    "two-word slogan sweatshirt", "book club sweatshirt", "coffee lover crewneck", "personalized name blanket",
+    "personalized pet blanket", "new mom mug", "first Christmas ornament", "embroidered hobby sweatshirt"]
+AVENUES["dropshipping"]["types"] += [   # boring problem-solvers outsell flashy gadgets
+    "portable camping toilet", "car sunglasses holder", "hanging laundry hamper", "door draft stopper",
+    "baby reflux sleep wedge", "drawer divider set", "shoe rack organizer", "toilet night light"]
+AVENUES["affiliate"]["types"] += [
+    "Best Buy tech gift guide", "headphones buying guide", "home gym console review", "smart TV buying guide",
+    "laptop for students guide"]
+AVENUES["social_commerce_affiliate"]["types"] = AVENUES.get("social_commerce_affiliate", {}).get("types", []) + [
+    "Best Buy TikTok Shop tech pick", "high-ticket official-shop item (low creator count)", "winter jacket from an official shop",
+    "wireless earbuds from an official shop", "family game console from an official shop", "skincare set with few creators"]
+AVENUES["kdp_books"]["types"] = AVENUES["kdp_books"].get("types", []) + [
+    "30-day kids prayer book", "short how-to guide under 50 pages", "seasonal coloring book"]
+AVENUES["content_monetization"]["types"] = AVENUES["content_monetization"].get("types", []) + [
+    "long-form faceless documentary channel", "sleep sounds on Spotify and Apple Music"]
+
+# White label / private label: someone else makes it, it ships under OUR brand (coffee, tea, candles, skincare,
+# NFC review cards...). Suppliers charge a monthly app fee, so this line opens only after real sales (money rules).
+AVENUES["white_label"] = {
+    "label": "White Label / Private Label",
+    "desc": "Sell products made by a supplier under our own brand; the supplier prints our label and ships to the buyer.",
+    "price": (18, 60), "unit_cost": 9.0, "cost_pct": 0.45, "fee_pct": 0.06, "base_cvr": 0.018, "base_cpc": 0.9,
+    "speed": 0.5, "upfront": 30, "supply": ("Dripshipper (coffee & tea, from $30/mo), Supliful (coffee, wellness, skincare, from "
+                                            "$29/mo), Printify + Roastify coffee, NFC card makers"),
+    "stores": ["Shopify", "Etsy (handmade rules apply)", "TikTok Shop", "Amazon"],
+    "organic": ["TikTok", "Pinterest", "Instagram", "local businesses (NFC cards)"],
+    "types": ["private label coffee blend", "flavored coffee sampler", "loose leaf tea gift set", "mushroom coffee",
+              "soy candle collection", "body scrub set", "lip balm set", "NFC Google review stand for local businesses",
+              "NFC smart business card", "pet treats private label", "hot cocoa gift tin"],
+    "rules": ("No health claims on food, tea, coffee or skincare. Supplements/ingestibles need supplier compliance docs. "
+              "Open only after real sales (monthly supplier fee)."),
+}
 
 NICHES += ["new homeowners", "pickleball players", "runners", "vegans", "bird watchers", "knitters", "teachers aides",
            "small landlords", "food truck owners", "wedding photographers", "dentists", "personal trainers",
@@ -295,6 +329,8 @@ MARKETPLACES = {
     "social_commerce_affiliate": ["TikTok Shop", "Amazon storefront", "LTK"],
     "printables_3d_audio": ["Etsy", "Cults3D", "Printables", "Gumroad", "Pond5"],
 }
+ORGANIC_FIT["white_label"] = {"marketplace": .6, "seo": .5, "pinterest": .7, "short_video": .9, "community": .4, "email": .7, "partners": .4, "free_listings": .5}
+MARKETPLACES["white_label"] = ["Shopify", "TikTok Shop", "Amazon", "Etsy"]
 for _k, _v in AVENUES.items():
     _v.setdefault("fit", ORGANIC_FIT.get(_k, {}))
     _v.setdefault("marketplaces", MARKETPLACES.get(_k, []))

@@ -38,7 +38,7 @@ KB = Path(os.environ.get("GOLDLOOP_KNOWLEDGE", ROOT / "knowledge"))
 TOPICS = ["ads", "marketing", "social", "video", "art", "books", "store", "seo", "email", "agents", "automation",
           "sales", "pricing", "customer", "analytics", "mcp", "tools", "general"]
 PROJECTS = {
-    "midas": "MIDAS: an autonomous store that sells anything legal online across 18 product lines (digital products, "
+    "midas": "MIDAS: an autonomous store that sells anything legal online across 19 product lines (white-label goods, digital products, "
              "print on demand, books incl. the Wigglebee Books kids' coloring books, affiliate, dropshipping, micro-SaaS, "
              "AI services, courses, stock assets, prompts, newsletters, lead gen...), free marketing first, pooled ads only "
              "after real sales, n8n stacks",

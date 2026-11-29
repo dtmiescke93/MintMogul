@@ -68,6 +68,18 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
         status["sectors"] = {k: {"flags": v["flags"], "did": v["did"], "next": v["next"]} for k, v in rep.get("sectors", {}).items()}
     except Exception as e:
         mdb.log("warn", "hq", f"overseers: {e}")
+    try:                                              # daily internet scan on THIS server (not GitHub), after 11:00 UTC
+        import subprocess
+        from hq import vault
+        vault.ensure(data)
+        last = float(mdb.get_setting("hq_scan_last") or 0)
+        if (os.environ.get("DAILY_SCAN", "on").lower() not in ("0", "off", "false") and time.gmtime().tm_hour >= 11
+                and time.strftime("%Y-%m-%d", time.gmtime(last)) != time.strftime("%Y-%m-%d", time.gmtime())):
+            subprocess.Popen([sys.executable, "-m", "hq.daily_scan"], cwd=str(ROOT),  # noqa: S603 fixed module
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            mdb.set_setting("hq_scan_last", time.time())
+    except Exception as e:
+        mdb.log("warn", "hq", f"daily scan: {e}")
     try:                                              # MintMogul freelance desk: every 2 hours, in the background
         import subprocess
         last = float(mdb.get_setting("hq_freelance_last") or 0)

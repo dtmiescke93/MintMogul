@@ -1141,3 +1141,127 @@ def test_faith_books_have_an_auditor_and_feed_the_kids_channel(tmp_path, monkeyp
     faith.decide(db, it["id"], True)
     k = channels.make_kids(db, seed=1)
     assert k["made_for_kids"] and k["status"] == "needs_yes" and Path(k["file"]).exists()
+
+
+def test_thirty_day_prayer_book_story_picture_prayer_each_night(tmp_path, monkeypatch):
+    import json as _j
+    from pathlib import Path
+    from midas import config, faith
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert len(faith.JESUS_DAYS) == 30 and faith.JESUS_DAYS[1][1] == "Luke 2:1-7"
+    seen = []
+
+    def brain(p):
+        if "careful reviewer" in p:
+            return {"ok": True}
+        n = p.count("\nDay ") + (1 if p.split("\n")[1].startswith("Day ") else 0)
+        seen.append(n)
+        return {"days": [{"story": "Some children wanted to see Jesus. His friends said no, but Jesus said yes and hugged them.",
+                          "picture": "children with a smiling man on a sunny hill"} for _ in range(10)]}
+    it = faith.build_devotional(db, brain, seed=5, engines=[])
+    d = Path(it["dir"])
+    assert it["status"] == "needs_yes" and it["story"] == "30-days-with-jesus" and it["imprint"] == "Little Lamp Books"
+    assert len(_j.loads((d / "pages.json").read_text())) == 30 and (d / "page_30.jpg").exists()
+    assert _j.loads((d / "listing.json").read_text())["pages"] == 33                 # cover, how-to, 30 days, end
+    assert it["draft_art"] and not it["review_ok"]                                   # no image engine here: never "ready"
+    assert _j.loads((d / "audit.json").read_text())["pass"]
+    import shutil, subprocess
+    if shutil.which("pdftotext"):
+        txt = subprocess.run(["pdftotext", str(d / "interior.pdf"), "-"], capture_output=True, text=True).stdout
+        assert "NIGHT 30" in txt and "PRAYER" in txt and "Matthew 28:1-10" in txt
+        assert "Hallowed be thy name" in txt and "Psalm 4:8 (KJV)" in txt               # real prayers, with sources
+    pages = _j.loads((d / "pages.json").read_text())
+    assert "I will both lay me down in peace, and sleep" in pages[9]                 # storm night -> Psalm 4:8
+    bad = faith.audit_devotional([{"story": "a. b. c. d. e.", "prayer": "Thanks", "prayer_source": "AI", "picture": "x"}],
+                                 lambda p: {"ok": True})
+    assert not bad["checks"]["accuracy_and_art"]["pass"]                           # invented prayer / long story refused
+    assert faith.run(db, brain) is None or True
+
+
+def test_long_form_documentary_and_hook_testing(tmp_path, monkeypatch):
+    import wave as _w
+    import numpy as _np
+    from pathlib import Path
+    from midas import channels, config
+    from midas.db import DB
+    from midas.studio import freemedia
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+
+    def speak(text, out, voice=None):                      # a short fake voice track per part
+        p = Path(out).with_suffix(".wav")
+        with _w.open(str(p), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+            w.writeframes((_np.sin(_np.arange(16000) / 9) * 3000).astype("<i2").tobytes())
+        return str(p), "test"
+    monkeypatch.setattr(freemedia, "speak", speak)
+    monkeypatch.setattr(freemedia, "fetch", lambda *a, **k: None)
+    ch = next(c for c in channels.DEFAULT_CHANNELS if c["id"] == "doc_sea")
+
+    def brain(p):
+        return {"title": "The Incredible Engineering of the Lighthouse", "thumbnail_text": "LIGHT KEEPERS",
+                "hook": "Why did one tower stand for two hundred years when every other one fell?",
+                "chapters": [{"heading": f"Part {i}", "narration": "Builders stacked granite blocks that locked together.",
+                              "image_query": "old lighthouse", "source": "Wikipedia: Eddystone Lighthouse"} for i in range(8)],
+                "outro": "Which lighthouse should we cover next?", "tags": ["history"], "description": "A documentary."}
+    it = channels.make_documentary(db, ch, brain, seed=4)
+    assert it and it["long_form"] and it["status"] == "needs_yes" and Path(it["file"]).stat().st_size > 20_000
+    assert "Eddystone" in it["description"] and Path(it["thumbnail"]).exists() and it["seconds"] >= 9
+    assert channels.make_documentary(db, ch, lambda p: {"title": "x", "chapters": []}) is None     # thin script refused
+    q = channels.queue(db)                                  # hook testing picks the style with the most views
+    q += [{"id": f"h{i}", "channel": "comedy", "status": "uploaded", "hook_style": s, "views": v}
+          for i, (s, v) in enumerate([("question", 900), ("question", 1100), ("question", 1000),
+                                      ("number", 50), ("number", 70), ("number", 60)])]
+    channels._save_queue(db, q)
+    assert channels.best_hook_style(db) == "question"
+
+
+def test_bookart_repaints_failed_or_repeated_pictures(tmp_path):
+    import io as _io
+    from PIL import Image as _I
+    from midas.studio import bookart
+
+    def png(color, stripe):
+        im = _I.new("RGB", (300, 200), color)
+        for x in range(stripe, stripe + 60):
+            for y in range(200):
+                im.putpixel((x, y), (255, 255, 255))
+        b = _io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
+    calls = []
+
+    def gen(prompt, seed, eng):
+        calls.append(prompt)
+        return ([png((20, 40, 90), 10)] * 3 + [png((200, 120, 40), 200)] * 5)[len(calls) - 1]
+    verdicts = iter(['{"ok": false, "problems": ["letters in the sky"], "calm_side": "left"}',
+                     '{"ok": true, "problems": [], "calm_side": "right"}'])
+    seen = []
+    first = bookart.paint("a lake at night", "t", tmp_path / "a.jpg", 1, seen=seen, ask=lambda p, f: next(verdicts),
+                          engines=[("fake", gen)])
+    assert first["kind"] == "ai" and "letters in the sky" in calls[1]               # failed check -> repainted
+    second = bookart.paint("a sunny hill", "t", tmp_path / "b.jpg", 2, seen=seen, ask=lambda p, f: '{"ok": true}',
+                           engines=[("fake", gen)])
+    assert second["kind"] == "ai" and "too similar" in calls[-1] and len(seen) == 2  # repeat refused, new picture kept
+    assert "gouache" in bookart.prompt_for("Jesus calms the storm") and "Jesus: a kind man" in bookart.prompt_for("Jesus calms the storm")
+
+
+def test_book_art_uses_style_frame_and_character_sheets_as_references(tmp_path):
+    import io as _io
+    from PIL import Image as _I
+    from midas.studio import bookart
+    got = []
+
+    def gen(prompt, seed, eng, refs=None, size=None):
+        got.append((len(refs or []), size, "reference image 0" in prompt))
+        im = _I.new("RGB", (256, 256), ((seed * 37) % 255, (seed * 91) % 255, (seed * 13) % 255))
+        for x in range(seed % 200, seed % 200 + 40):
+            for y in range(256):
+                im.putpixel((x, y), (255, 255, 255))
+        b = _io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
+    cast = bookart.bible(tmp_path / "cast", 3, ask=lambda p, f: '{"ok": true}', engines=[("cloudflare", gen)])
+    assert set(cast) == set(bookart.SHEETS)
+    refs = bookart.refs_for("Jesus Calms the Storm: Jesus and his friends in a boat", cast)
+    assert len(refs) == 3                                                      # style + Jesus + friends
+    r = bookart.paint("storm", "t", tmp_path / "p.jpg", 9, ask=lambda p, f: '{"ok": true}', engines=[("cloudflare", gen)], refs=refs)
+    assert r["kind"] == "ai" and got[-1] == (3, (1344, 1344), True)

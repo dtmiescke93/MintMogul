@@ -494,8 +494,11 @@ def t_faith_decide(id, approve=True):
 
 
 def t_faith_make(tradition, story="", age="young"):
-    """Make a faith storybook now: tradition christianity|judaism|islam, a story key, age little|young|older."""
+    """Make a faith storybook now: tradition christianity|judaism|islam, a story key, age little|young|older.
+    age 'devotional' makes the 30-day prayer book ('30 Days with Jesus')."""
     from . import faith
+    if age == "devotional" or story == "30-days-with-jesus":
+        return faith.build_devotional(get_db()) or {"error": "writing failed (free AI busy?)"}
     if tradition not in faith.STORIES:
         return {"error": "tradition must be christianity, judaism or islam"}
     return faith.build(get_db(), tradition, story or None, age if age in faith.AGES else "young") or {"error": "writing failed (free AI busy?)"}

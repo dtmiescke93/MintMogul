@@ -117,3 +117,18 @@ def test_knowledge_is_an_obsidian_vault():
     note = next(f for f in (kb / "videos").glob("the-one-person*.md") if ".report" not in f.name).read_text()
     assert note.startswith("---\ntitle:") and "[[Goldloop]]" in note and "> [!warning]" in note
     assert any("status: done" in f.read_text() for f in (kb / "actions").glob("*.md"))
+
+
+def test_omniroute_gateway_is_used_only_when_running_and_openrouter_free_router_first(monkeypatch, tmp_path):
+    from hq import freebrain as fb
+    monkeypatch.setattr(fb, "STATE", tmp_path / "b.json")
+    monkeypatch.delenv("OMNIROUTE_URL", raising=False)
+    assert "omniroute" not in fb.configured()
+    monkeypatch.setenv("OMNIROUTE_URL", "http://omniroute.internal:20128")
+    monkeypatch.setenv("OMNIROUTE_MODEL", "free-stack")
+    monkeypatch.setattr(fb, "DEFAULTS", {**fb.DEFAULTS, "omniroute": {"smart": ["free-stack"]}})
+    assert "omniroute" in fb.configured() and fb._base("omniroute") == "http://omniroute.internal:20128/v1"
+    assert fb.ROUTES["smart"].index("omniroute") == 1
+    monkeypatch.setattr(fb, "_http", lambda *a, **k: {"data": [{"id": "some-paid-model"}]})
+    assert fb.models("omniroute", refresh=True)[0] == "free-stack"                # our combo first, not a random model
+    assert fb.DAILY["openrouter"] <= 50 or __import__("os").environ.get("OPENROUTER_DAILY")

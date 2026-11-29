@@ -375,6 +375,263 @@ def _wrap(s, n):
     return out + ([cur] if cur else [])
 
 
+# ------------------------------------------------------------------------------------------------ 30-day prayer book
+# "30 Days with Jesus": one page a night. Each page = a real Gospel story told the way a child understands it (2-3
+# short sentences), a picture that shows exactly what the words say, and a short bedtime prayer at the bottom that
+# grows out of the story, for the child or the parent to read aloud. Days build in order through Jesus's life.
+JESUS_DAYS = [  # (title, passage, what the prayer is about, picture)
+    ("An Angel Visits Mary", "Luke 1:26-38", "saying yes to God", "a young woman in a simple home, a gentle glowing angel at the doorway"),
+    ("Born in Bethlehem", "Luke 2:1-7", "thank you for Jesus", "a cozy stable at night, baby in a manger, Mary and Joseph"),
+    ("The Shepherds Hear Good News", "Luke 2:8-20", "sharing good news", "shepherds with sheep on a hill at night, bright sky"),
+    ("The Wise Men Follow a Star", "Matthew 2:1-12", "giving our best to God", "three travelers on camels following a big star"),
+    ("Jesus Grows Up", "Luke 2:41-52", "growing wise and kind", "a boy listening and asking questions with teachers in the temple"),
+    ("Jesus Is Baptized", "Matthew 3:13-17", "being God's loved child", "a river, a man in the water, a white dove above"),
+    ("Jesus Calls His Friends", "Luke 5:1-11", "following Jesus", "fishing boats on a lake, nets full of fish"),
+    ("Water Becomes Wine", "John 2:1-11", "trusting Jesus with problems", "a happy wedding party, big stone water jars"),
+    ("Jesus Loves the Children", "Mark 10:13-16", "knowing Jesus loves me", "children running to a smiling man who welcomes them"),
+    ("Jesus Calms the Storm", "Mark 4:35-41", "not being afraid", "a small boat on a stormy lake, then calm water"),
+    ("A Boy Shares His Lunch", "John 6:1-14", "sharing what I have", "a boy holding five loaves and two fish, a big crowd on a hill"),
+    ("Walking on the Water", "Matthew 14:22-33", "keeping my eyes on Jesus", "a man walking on calm water toward a boat at dawn"),
+    ("One Man Says Thank You", "Luke 17:11-19", "saying thank you", "one man kneeling to say thank you, nine walking away"),
+    ("Friends Help a Friend", "Mark 2:1-12", "helping my friends", "four friends lowering a mat through a roof"),
+    ("Bartimaeus Can See", "Mark 10:46-52", "asking Jesus for help", "a man by the roadside opening his eyes to bright light"),
+    ("Jesus and Jairus's Daughter", "Mark 5:21-43", "trusting when we wait", "a girl waking up, her happy parents beside her"),
+    ("Zacchaeus Climbs a Tree", "Luke 19:1-10", "starting over and doing right", "a short man in a sycamore tree above a crowd"),
+    ("The Lost Sheep", "Luke 15:3-7", "being found and loved", "a shepherd carrying one little sheep on his shoulders"),
+    ("The Kind Traveler", "Luke 10:25-37", "being kind to everyone", "a traveler helping a hurt man on the road, a donkey"),
+    ("Two Houses", "Matthew 7:24-27", "listening and obeying", "a strong house on rock and a falling house on sand in the rain"),
+    ("A Tiny Mustard Seed", "Matthew 13:31-32", "small things growing big", "a tiny seed, then a big tree full of birds"),
+    ("Mary and Martha", "Luke 10:38-42", "taking time to be with Jesus", "a woman sitting and listening, another busy in the kitchen"),
+    ("Jesus Teaches Us to Pray", "Matthew 6:9-13", "talking to God every day", "friends sitting on a hillside listening, sunrise"),
+    ("The Widow's Two Coins", "Mark 12:41-44", "giving with a happy heart", "an old woman dropping two small coins into a box"),
+    ("The Son Who Came Home", "Luke 15:11-32", "being forgiven", "a father running to hug his son on a road home"),
+    ("Lazarus, Come Out!", "John 11:1-44", "Jesus cares when we are sad", "sisters crying, then joy as their brother walks out"),
+    ("Palm Sunday", "Mark 11:1-11", "praising Jesus", "people waving palm branches, a man riding a donkey"),
+    ("Jesus Washes Feet", "John 13:1-17", "serving others", "a man kneeling with a bowl of water, washing a friend's feet"),
+    ("Jesus Is Alive!", "Matthew 28:1-10", "joy and new life", "an empty tomb at sunrise, the stone rolled away, flowers"),
+    ("Always With You", "Matthew 28:16-20; Acts 1:9-11", "Jesus is always with me", "friends on a hill looking up at a bright sky"),
+]
+# A REAL prayer for every night (not written by AI): Bible prayers and verses from the King James Version (public
+# domain) and classic children's prayers, each matched to that night's story. Index i goes with JESUS_DAYS[i].
+REAL_PRAYERS = [
+    ("Speak, LORD; for thy servant heareth.", "1 Samuel 3:9 (KJV)"),
+    ("Glory to God in the highest, and on earth peace, good will toward men.", "Luke 2:14 (KJV)"),
+    ("The LORD is my shepherd; I shall not want. He maketh me to lie down in green pastures: he leadeth me beside the still waters.", "Psalm 23:1-2 (KJV)"),
+    ("O come, let us worship and bow down: let us kneel before the LORD our maker.", "Psalm 95:6 (KJV)"),
+    ("Thy word is a lamp unto my feet, and a light unto my path.", "Psalm 119:105 (KJV)"),
+    ("I will praise thee; for I am fearfully and wonderfully made.", "Psalm 139:14 (KJV)"),
+    ("Shew me thy ways, O LORD; teach me thy paths.", "Psalm 25:4 (KJV)"),
+    ("Make a joyful noise unto the LORD, all ye lands. Serve the LORD with gladness: come before his presence with singing.", "Psalm 100:1-2 (KJV)"),
+    ("Jesus loves me! This I know, for the Bible tells me so. Little ones to Him belong; they are weak, but He is strong.", "Anna B. Warner, 1860"),
+    ("I will both lay me down in peace, and sleep: for thou, LORD, only makest me dwell in safety.", "Psalm 4:8 (KJV)"),
+    ("God is great, God is good, let us thank Him for our food. By His hands we all are fed; give us, Lord, our daily bread.", "Traditional prayer"),
+    ("What time I am afraid, I will trust in thee.", "Psalm 56:3 (KJV)"),
+    ("O give thanks unto the LORD; for he is good: for his mercy endureth for ever.", "Psalm 136:1 (KJV)"),
+    ("Behold, how good and how pleasant it is for brethren to dwell together in unity!", "Psalm 133:1 (KJV)"),
+    ("I will lift up mine eyes unto the hills, from whence cometh my help. My help cometh from the LORD, which made heaven and earth.", "Psalm 121:1-2 (KJV)"),
+    ("Wait on the LORD: be of good courage, and he shall strengthen thine heart.", "Psalm 27:14 (KJV)"),
+    ("Create in me a clean heart, O God; and renew a right spirit within me.", "Psalm 51:10 (KJV)"),
+    ("Jesus, tender Shepherd, hear me; bless Thy little lamb tonight. Through the darkness be Thou near me; keep me safe till morning light.", "Mary Lundie Duncan, 1839"),
+    ("Lord, make me an instrument of your peace: where there is hatred, let me sow love.", "Prayer of Saint Francis (traditional)"),
+    ("The LORD is my rock, and my fortress, and my deliverer.", "Psalm 18:2 (KJV)"),
+    ("Lord, I believe; help thou mine unbelief.", "Mark 9:24 (KJV)"),
+    ("Be still, and know that I am God.", "Psalm 46:10 (KJV)"),
+    ("Our Father which art in heaven, Hallowed be thy name. Thy kingdom come. Thy will be done in earth, as it is in heaven. "
+     "Give us this day our daily bread. And forgive us our debts, as we forgive our debtors. And lead us not into temptation, "
+     "but deliver us from evil: For thine is the kingdom, and the power, and the glory, for ever.", "The Lord's Prayer, Matthew 6:9-13 (KJV)"),
+    ("All things come of thee, and of thine own have we given thee.", "1 Chronicles 29:14 (KJV)"),
+    ("The LORD is merciful and gracious, slow to anger, and plenteous in mercy.", "Psalm 103:8 (KJV)"),
+    ("The LORD is nigh unto them that are of a broken heart.", "Psalm 34:18 (KJV)"),
+    ("Hosanna; Blessed is he that cometh in the name of the Lord.", "Mark 11:9 (KJV)"),
+    ("May I know thee more clearly, love thee more dearly, and follow thee more nearly, day by day.", "Saint Richard of Chichester"),
+    ("This is the day which the LORD hath made; we will rejoice and be glad in it.", "Psalm 118:24 (KJV)"),
+    ("The LORD bless thee, and keep thee: The LORD make his face shine upon thee, and be gracious unto thee: "
+     "The LORD lift up his countenance upon thee, and give thee peace.", "Numbers 6:24-26 (KJV)"),
+]
+assert len(REAL_PRAYERS) == len(JESUS_DAYS)
+# One illustration per night, all different (drawn in code by studio/storyart.py: flat storybook style, faceless
+# figures, paper grain). Order matches JESUS_DAYS.
+DAY_ART = [
+    {"sky": "day", "land": "indoor", "figures": [("woman", .38, .86, 1.1), ("angel", .68, .84, 1.1, "arms")], "props": [("lamp", .2, .86, 1)]},
+    {"sky": "night", "land": "hills", "props": [("stable", .5, .86, 1.1), ("manger", .5, .86, 1.0), ("star", .5, .12, .8)],
+     "figures": [("woman", .36, .88, 1.0, "kneel"), ("man", .66, .88, 1.05)]},
+    {"sky": "night", "land": "hills", "props": [("sheep", .12, .9, .8)], "figures": [("shepherd", .46, .9, 1.0), ("shepherd", .6, .9, .95, "arms"), ("angel", .78, .48, .8, "arms")]},
+    {"sky": "dusk", "land": "desert", "props": [("star", .78, .14, .7), ("camel", .2, .86, .8), ("camel", .46, .88, .85), ("camel", .7, .9, .9)]},
+    {"sky": "day", "land": "town", "props": [("temple", .52, .9, .95)], "figures": [("child", .5, .92, 1.1), ("elder", .32, .92, .95), ("elder", .7, .92, .95)]},
+    {"sky": "day", "land": "river", "props": [("dove", .5, .2, .9)], "figures": [("jesus", .5, .9, 1.0, "arms"), ("man", .78, .86, .85)]},
+    {"sky": "dawn", "land": "lake", "props": [("boat", .4, .8, .9), ("fish_net", .7, .92, 1.1)], "figures": [("jesus", .86, .78, .9)]},
+    {"sky": "dusk", "land": "town", "props": [("jars", .12, .92, .9), ("lamp", .82, .9, 1)], "figures": [("woman", .46, .92, .9, "arms"), ("man", .58, .92, .95), ("jesus", .74, .92, 1.0)]},
+    {"sky": "day", "land": "garden", "figures": [("jesus", .44, .92, 1.1, "arms"), ("child", .26, .93, 1.0, "arms"), ("child", .62, .93, 1.05), ("child", .74, .94, .95, "arms"), ("child", .16, .94, .9)]},
+    {"sky": "storm", "land": "sea", "props": [("boat", .5, .8, 1.0)], "figures": [("jesus", .44, .72, .75, "arms"), ("man", .58, .72, .7)]},
+    {"sky": "day", "land": "hills", "props": [("basket", .3, .94, 1.1)], "figures": [("child", .44, .94, 1.15, "arms"), ("jesus", .62, .94, 1.0), ("man", .82, .92, .7), ("woman", .9, .92, .66)]},
+    {"sky": "dawn", "land": "lake", "props": [("boat", .74, .78, .7)], "figures": [("jesus", .32, .84, .95), ("man", .5, .84, .85, "arms")]},
+    {"sky": "day", "land": "hills", "props": [("road", .5, .78, 1)], "figures": [("man", .34, .92, 1.0, "kneel"), ("jesus", .52, .92, 1.0)] + [("man", .8 + i * .04, .74, .45) for i in range(4)]},
+    {"sky": "day", "land": "town", "props": [("roof_mat", .5, .94, 1.0)], "figures": [("man", .3, .62, .55, "arms"), ("man", .7, .62, .55, "arms")]},
+    {"sky": "dawn", "land": "hills", "props": [("road", .4, .8, 1.1)], "figures": [("man", .38, .92, 1.0, "arms"), ("jesus", .6, .92, 1.0)]},
+    {"sky": "day", "land": "indoor", "figures": [("child", .44, .92, 1.15, "arms"), ("woman", .26, .92, 1.0), ("man", .62, .92, 1.0), ("jesus", .8, .92, 1.0)]},
+    {"sky": "day", "land": "town", "props": [("big_tree", .62, .92, .9)], "figures": [("man", .62, .44, .55), ("jesus", .36, .94, 1.0, "arms")]},
+    {"sky": "dusk", "land": "hills", "props": [("sheep", .62, .92, .7)], "figures": [("shepherd", .36, .92, 1.1, "arms")]},
+    {"sky": "day", "land": "desert", "props": [("road", .45, .76, 1.2), ("donkey", .7, .9, .85)], "figures": [("man", .44, .92, 1.0, "kneel"), ("man", .3, .92, .7, "sit")]},
+    {"sky": "storm", "land": "hills", "props": [("house_rock", .27, .86, .9), ("house_sand", .74, .9, .9)]},
+    {"sky": "day", "land": "garden", "props": [("mustard", .58, .94, .9)], "figures": [("child", .26, .94, 1.0, "arms")]},
+    {"sky": "dusk", "land": "indoor", "props": [("lamp", .86, .9, 1), ("bowl", .7, .92, 1)], "figures": [("jesus", .3, .9, .9, "sit"), ("woman", .46, .9, .9, "sit"), ("woman", .7, .88, .95, "arms")]},
+    {"sky": "dawn", "land": "hills", "figures": [("jesus", .5, .88, 1.0, "arms"), ("man", .28, .92, .9, "sit"), ("man", .7, .92, .9, "sit"), ("woman", .84, .92, .85, "sit")]},
+    {"sky": "day", "land": "indoor", "props": [("coin_box", .56, .9, 1.1)], "figures": [("elder", .4, .9, 1.0, "kneel"), ("man", .82, .9, .9)]},
+    {"sky": "dusk", "land": "hills", "props": [("road", .5, .76, 1.1)], "figures": [("elder", .42, .9, 1.05, "arms"), ("man", .58, .9, .95, "arms")]},
+    {"sky": "day", "land": "hills", "props": [("tomb", .66, .9, .75)], "figures": [("woman", .2, .92, .95), ("woman", .32, .92, .95, "arms"), ("man", .64, .9, .85, "arms")]},
+    {"sky": "day", "land": "town", "props": [("palms", .18, .94, 1.2), ("palms", .82, .94, 1.2), ("donkey", .52, .94, 1.0)], "figures": [("jesus", .5, .74, .8)]},
+    {"sky": "dusk", "land": "indoor", "props": [("bowl", .44, .92, 1), ("lamp", .84, .9, 1)], "figures": [("jesus", .36, .9, .95, "kneel"), ("man", .6, .9, 1.0, "sit")]},
+    {"sky": "dawn", "land": "garden", "props": [("tomb", .5, .86, .9)], "figures": [("woman", .2, .94, 1.0, "arms"), ("angel", .78, .9, .9, "arms")]},
+    {"sky": "day", "land": "hills", "props": [("dove", .5, .2, .6)], "figures": [("man", .3, .92, .95, "arms"), ("woman", .44, .92, .95, "arms"), ("child", .58, .93, 1.0, "arms"), ("man", .72, .92, .95, "arms")]},
+]
+COVER_ART = {"sky": "night", "land": "indoor", "props": [("bed_window", .42, .96, 1.0), ("lamp", .12, .9, 1.0)]}
+assert len(DAY_ART) == len(JESUS_DAYS)
+DEVO_IMPRINT = "christianity"
+
+
+def write_devotional(brain, days=JESUS_DAYS, batch=10):
+    """Write the 30 pages in batches of 10. Each page is its OWN little short story (beginning, middle, happy ending;
+    2-4 short sentences for ages 4-8) about a real Gospel event, plus a picture that matches the words. The prayer is a
+    real one from REAL_PRAYERS, never AI-written."""
+    out = []
+    for s0 in range(0, len(days), batch):
+        chunk = days[s0:s0 + batch]
+        listing = "\n".join(f"Day {s0 + i + 1}: {t} ({src}). It leads to a prayer about: {topic}. Picture idea: {pic}"
+                            for i, (t, src, topic, pic) in enumerate(chunk))
+        r = brain("Write pages for a children's bedtime book, '30 Days with Jesus' (ages 4-8). Every page is its OWN little "
+                  "short story that stands alone (never refer to other days): a beginning, a middle and a gentle happy "
+                  "ending, in 2 to 4 short, warm sentences a young child understands (max 55 words). Tell the real Bible "
+                  "story faithfully: no invented events, miracles or words. Let the last sentence lead naturally into the "
+                  "night's prayer topic. Also give 'picture': what to draw, matching exactly what the story says (God is "
+                  "never pictured; people as gentle storybook figures; no text in the picture). Do not copy scripture word "
+                  f"for word.\n{listing}\n"
+                  "Also 'highlight': the 1 or 2 most important words of the story to letter in color (e.g. 'Jesus', 'calm'). "
+                  'JSON {"days": [{"story": "...", "picture": "...", "highlight": ["..."]}]} with exactly '
+                  f"{len(chunk)} items in order.") or {}
+        got = [d for d in (r.get("days") or []) if isinstance(d, dict) and d.get("story")]
+        if len(got) < len(chunk):
+            return None
+        for (t, src, topic, pic), d in zip(chunk, got):
+            pr, pr_src = REAL_PRAYERS[len(out)]
+            out.append({"title": t, "source": src, "topic": topic, "story": str(d["story"]).strip(),
+                        "prayer": pr if pr.rstrip().endswith("Amen.") else pr.rstrip() + " Amen.", "prayer_source": pr_src,
+                        "picture": str(d.get("picture") or pic),
+                        "highlight": [str(w) for w in (d.get("highlight") or ["Jesus"])][:2]})
+    return out
+
+
+def audit_devotional(pages, brain):
+    """Same auditor as the storybooks: accuracy per passage, reading level (grade 3 max), sounds human, prayer shape."""
+    _hq()
+    from hq import humanizer
+    rep = {"checks": {}, "fixed": []}
+    v = brain("You are a careful reviewer for a Christian children's bedtime book. For each day, check the story matches "
+              "its Bible passage (nothing invented), stands on its own as a complete little story, and the picture never "
+              "depicts God the Father. "
+              'JSON {"ok": true/false, "problems": ["Day N: ..."]}\n\n' + json.dumps(pages)[:14000]) or {}
+    probs = [str(p) for p in (v.get("problems") or [])][:12]
+    for i, p in enumerate(pages):
+        if (p.get("prayer"), p.get("prayer_source")) not in {(a if a.endswith("Amen.") else a + " Amen.", b) for a, b in REAL_PRAYERS}:
+            probs.append(f"Day {i + 1}: prayer must be one of the real prayers (never invented)")
+        n_sent = len(re.findall(r"[.!?](?:\s|$)", p["story"]))
+        if n_sent < 2 or n_sent > 4 or len(p["story"].split()) > 60:
+            probs.append(f"Day {i + 1}: story should be its own short story of 2-4 sentences")
+        if re.search(r"\bgod\b", p["picture"].lower()) and re.search(r"\b(face|figure|shown|portrait|depict)", p["picture"].lower()):
+            probs.append(f"Day {i + 1}: picture may depict God")
+    rep["checks"]["accuracy_and_art"] = {"pass": bool(v.get("ok", False)) and not probs, "notes": probs}
+    for i, p in enumerate(pages):
+        sc, _ = humanizer.ai_score(p["story"])
+        if sc >= 25:
+            new, b, a = humanizer.humanize(p["story"], "bedtime Bible story for ages 4-8", "Keep it 2-3 short sentences, true to the passage.")
+            if a < b:
+                p["story"] = new
+                rep["fixed"].append(f"day {i + 1}: AI-sounding text rewritten ({b} -> {a})")
+    text = " ".join(p["story"] for p in pages)
+    sc, why = humanizer.ai_score(text)
+    rep["checks"]["sounds_human"] = {"pass": sc < 25, "score": sc, "notes": why}
+    g = humanizer.reading_grade(text)
+    rep["checks"]["reading_level"] = {"pass": g <= 3.0, "grade": g, "max": 3.0}
+    rep["pass"] = all(c["pass"] for c in rep["checks"].values())
+    return rep
+
+
+def build_devotional(db, brain=None, seed=None, ask=None, engines=None):
+    """'30 Days with Jesus': full-bleed painted pages (studio/bookart.py: art direction, picture checker, no repeats),
+    each night its own little story + a real prayer. Square 8.5 x 8.5 in with bleed. Waits for the owner's yes."""
+    from reportlab.pdfgen import canvas
+    from .studio import bookart
+    if brain is None:
+        from . import llm
+        brain = lambda p: llm.ask_json(p, system="Answer with one JSON object only.")   # noqa: E731
+    pages = write_devotional(brain)
+    if not pages:
+        return None
+    rep = audit_devotional(pages, brain)
+    imp = IMPRINTS[DEVO_IMPRINT]
+    seed = seed or int(time.time()) % 100000
+    pen = random.Random("devotional-30").choice(imp["pen_names"])
+    title, subtitle = "30 Days with Jesus", "Bedtime Stories and Prayers for Kids"
+    d = _out("christianity-30-days-with-jesus")
+    seen, arts = [], []
+    cast = bookart.bible(d / "cast", seed, db, ask, engines)        # style frame + character sheets, made once
+    cover_img = d / "cover_front.jpg"
+    cov = bookart.paint("a little child kneeling to pray beside a cozy bed at night, a soft lamb toy on the quilt, a window "
+                        "with a big moon and stars, warm lamp light", "cover", cover_img, seed, db, seen, ask, engines,
+                        fallback_spec=COVER_ART)
+    for i, p in enumerate(pages):
+        img = d / f"page_{i + 1:02d}.jpg"
+        scene = f"{p['title']}: {p['picture']}"
+        arts.append(bookart.paint(scene, p["story"], img, seed + i + 1, db, seen, ask, engines,
+                                  fallback_spec=DAY_ART[i], refs=bookart.refs_for(scene, cast)))
+    draft = cov["kind"] == "draft" or any(a["kind"] == "draft" for a in arts)
+    c = canvas.Canvas(str(d / "interior.pdf"), pagesize=bookart.PAGE)
+    c.setTitle(f"{title}: {subtitle}")
+    c.setAuthor(pen)
+    bookart.cover(c, cover_img, title, subtitle, pen, imp["imprint"])
+    bookart.text_page(c, "How to use this book", [
+        "Read one page each night before bed. Every page is its own little story about Jesus.",
+        "Look at the picture together, read the story, then pray the real prayer at the bottom: a prayer from the Bible "
+        "or a classic children's prayer. Your child can say it, or you can say it for them."])
+    for i, (p, art) in enumerate(zip(pages, arts)):
+        bookart.story_page(c, d / f"page_{i + 1:02d}.jpg", f"Night {i + 1}", p["title"], p["story"], p.get("highlight", []),
+                           p["prayer"], p.get("prayer_source", ""), art["side"], folio=f"{p['source']}  ·  {i + 3}")
+    bookart.text_page(c, "You did it: 30 nights with Jesus!", [
+        "Every story in this book is retold for children from the Bible; the passage is printed at the bottom of each "
+        "page so you can read the full story together.",
+        "Bible prayers are from the King James Version (public domain); the classic prayers are traditional."],
+        [f"(c) {time.strftime('%Y')} {imp['imprint']}. Written by {pen} (pen name).",
+         "Created with the help of AI tools and reviewed before publishing."])
+    c.save()
+    n_pages = len(pages) + 3
+    listing = {"title": title, "subtitle": subtitle, "author": pen, "imprint": imp["imprint"],
+               "description": ("A gentle bedtime companion for families: 30 little stories about Jesus, each one complete on "
+                               "its own beautifully illustrated page, with a real prayer to say together before bed: Bible "
+                               "prayers like Psalm 23 and the Lord's Prayer, and classic children's prayers like 'Jesus, "
+                               "Tender Shepherd'. For ages 4-8."),
+               "reading_age": "4-8", "category": "Children's Books > Religions > Christianity > Prayer",
+               "keywords": ["bedtime prayers for kids", "jesus stories for kids", "children's devotional 30 days",
+                            "bible stories for toddlers", "christian gifts for kids", "kids prayer book"],
+               "trim": "8.5 x 8.5 in, premium color, bleed", "pages": n_pages,
+               "ai_content_disclosure": {"text": "AI-generated, reviewed and edited",
+                                         "images": "AI-generated, checked page by page" if not draft else "DRAFT placeholder art"}}
+    (d / "listing.json").write_text(json.dumps(listing, indent=1))
+    rep["art"] = {"draft": draft, "cast_sheets": sorted(cast), "pages": [{k: a[k] for k in ("kind", "engine", "side")} for a in arts]}
+    (d / "audit.json").write_text(json.dumps(rep, indent=1))
+    (d / "pages.json").write_text(json.dumps([f"{p['story']} {p['prayer']}" for p in pages]))
+    probs = [n for ch in rep["checks"].values() for n in (ch.get("notes") or [])]
+    if draft:
+        probs.append("DRAFT ART: no image engine answered; repaint before publishing (say 'repaint the prayer book')")
+    item = {"id": f"christianity-30-days-{seed}", "tradition": DEVO_IMPRINT, "story": "30-days-with-jesus", "age": "devotional",
+            "title": title, "author": pen, "imprint": imp["imprint"], "dir": str(d), "review_ok": rep["pass"] and not draft,
+            "draft_art": draft, "review_notes": probs, "audit": {k: ch.get("pass") for k, ch in rep["checks"].items()},
+            "fixed": rep["fixed"], "status": "needs_yes", "ts": time.time()}
+    q = queue(db)
+    q.append(item)
+    db.set_setting("faith_queue", q[-200:])
+    db.log("info", "faith", f"prayer book ready for your yes: {title} by {pen}" + (" (draft art)" if draft else ""))
+    return item
+
+
 SEASON_STORIES = {"Christmas": ("christianity", "nativity"), "Easter": ("christianity", "creation"),
                   "Ramadan": ("islam", "nuh"), "Eid al-Fitr": ("islam", "yunus"),
                   "Hanukkah": ("judaism", "hanukkah"), "Passover": ("judaism", "exodus"), "Purim": ("judaism", "esther")}
@@ -404,6 +661,10 @@ def run(db, brain=None, now=None):
                 break
     except Exception:
         pass
+    if not any(i.get("story") == "30-days-with-jesus" for i in queue(db)):     # the 30-day prayer book comes first
+        item = build_devotional(db, brain)
+        db.set_setting("faith_last", now)
+        return item
     if not pick:
         pick = next((s[0] for s in STORIES[tradition] if (tradition, s[0], age) not in done), None)
     if not pick:

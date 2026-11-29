@@ -44,7 +44,13 @@ P = {
                      "fast": ["meta/llama-3.1-8b-instruct"]}),
     "mistral":     ("https://api.mistral.ai/v1", "MISTRAL_API_KEY", 400,
                     {"smart": ["mistral-medium-latest", "mistral-small-latest"], "fast": ["mistral-small-latest"]}),
-    "openrouter":  ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY FREE_LLM_API_KEY", 45, {}),   # live, $0 models only
+    # OpenRouter ':free' models: 20/min and 50/day (1,000/day once $10 of credits was ever bought: set OPENROUTER_DAILY=950)
+    "openrouter":  ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY FREE_LLM_API_KEY", int(os.environ.get("OPENROUTER_DAILY", "45")),
+                    {"smart": ["openrouter/free"], "fast": ["openrouter/free"]}),   # live list of $0 models + the free router
+    # OmniRoute (MIT, self-hosted): one OpenAI-compatible endpoint that itself falls back across 100+ free tiers you
+    # connect in its dashboard. Used only when OMNIROUTE_URL points at your running OmniRoute (see docs/brain.md).
+    "omniroute":   ("{OMNIROUTE_URL}/v1", "OMNIROUTE_API_KEY", 10 ** 6,
+                    {"smart": [os.environ.get("OMNIROUTE_MODEL", "auto")], "fast": [os.environ.get("OMNIROUTE_MODEL_FAST", os.environ.get("OMNIROUTE_MODEL", "auto"))]}),
     "zai":         ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY ZHIPU_API_KEY", 400, {"smart": ["glm-4.5-flash"], "fast": ["glm-4.5-flash"]}),
     "cohere":      ("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30,
                     {"smart": ["command-a-03-2025"], "fast": ["command-r7b-12-2024"]}),
@@ -66,11 +72,11 @@ DAILY = {n: v[2] for n, v in P.items()}
 _KEYED = [n for n in P if n not in NO_KEY]
 # provider preference per task (best free quality first, then the most generous quotas, no-key last)
 ROUTES = {
-    "smart": ["gemini", "groq", "cerebras", "sambanova", "nvidia", "openrouter", "mistral", "zai", "huggingface",
+    "smart": ["gemini", "omniroute", "groq", "cerebras", "sambanova", "nvidia", "openrouter", "mistral", "zai", "huggingface",
               "ollamacloud", "longcat", "cloudflare", "cohere", "ollama", "llm7", "ovh", "pollinations"],
-    "fast": ["groq", "cerebras", "sambanova", "gemini", "longcat", "zai", "cloudflare", "nvidia", "mistral",
+    "fast": ["groq", "omniroute", "cerebras", "sambanova", "gemini", "longcat", "zai", "cloudflare", "nvidia", "mistral",
              "openrouter", "ollamacloud", "huggingface", "cohere", "ollama", "llm7", "pollinations", "ovh"],
-    "long": ["gemini", "mistral", "nvidia", "groq", "openrouter", "zai", "longcat", "huggingface", "ollamacloud", "ollama", "llm7"],
+    "long": ["gemini", "omniroute", "mistral", "nvidia", "groq", "openrouter", "zai", "longcat", "huggingface", "ollamacloud", "ollama", "llm7"],
     "vision": ["gemini"],
 }
 
@@ -102,6 +108,8 @@ def _key(p):
         return ""
     if p == "ollama":
         return "local" if _env("OLLAMA_URL") else ""
+    if p == "omniroute":
+        return (_env("OMNIROUTE_API_KEY") or "local") if _env("OMNIROUTE_URL") else ""
     for k in P[p][1].split():
         if _env(k):
             return _env(k)
@@ -171,6 +179,7 @@ def models(p, task="smart", refresh=False):
                 live = [m["id"] for m in data if str(m["id"]).endswith(":free")
                         and all(float(m.get("pricing", {}).get(x, 0) or 0) == 0 for x in ("prompt", "completion"))]
                 live.sort(key=lambda i: (not re.search(r"(gpt-oss|deepseek|qwen3|llama-3\.3|gemma)", i), i))
+                live = ["openrouter/free"] + live                    # OpenRouter's own free-model router first
             elif p == "gemini" and k:
                 data = _http("GET", f"https://generativelanguage.googleapis.com/v1beta/models?key={k}&pageSize=200", None, timeout=30)
                 live = [m["name"] for m in data.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
@@ -185,7 +194,7 @@ def models(p, task="smart", refresh=False):
     if not live:
         return want
     ranked = _rank(p, live, task)
-    first = [m for m in want if m in ranked]                     # known-good picks that still exist
+    first = [m for m in want if m in ranked or p in ("omniroute", "openrouter")]   # gateways: our pick (combo/router) first
     return (first + [m for m in ranked if m not in first])[:4]
 
 
@@ -469,6 +478,33 @@ def transcribe(path):
         return out.get("text")
     except Exception:
         return None
+
+
+def gemini_image(prompt, image_path):
+    """Free Gemini looks at one picture (art QA, matching words to pictures). Returns text or None."""
+    import base64
+    k = _key("gemini")
+    if not k or not Path(image_path).exists():
+        return None
+    mime = "image/png" if str(image_path).lower().endswith(".png") else "image/jpeg"
+    part = {"inline_data": {"mime_type": mime, "data": base64.b64encode(Path(image_path).read_bytes()).decode()}}
+    root = "https://generativelanguage.googleapis.com"
+    for m in models("gemini", "vision"):
+        try:
+            out = _http("POST", f"{root}/v1beta/models/{m}:generateContent?key={k}", None,
+                        {"contents": [{"parts": [part, {"text": prompt}]}],
+                         "generationConfig": {"temperature": .2, "maxOutputTokens": 2000}}, timeout=180)
+            txt = "".join(p.get("text", "") for p in out["candidates"][0]["content"]["parts"])
+            if txt:
+                _mark("gemini", True)
+                return txt
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                _mark("gemini", False, 900)
+                return None
+        except Exception:
+            continue
+    return None
 
 
 def gemini_video(prompt, youtube_url=None, file_path=None):

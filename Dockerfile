@@ -3,7 +3,7 @@
 # Runs on any free container host (Render, Fly.io, Koyeb). Mount a persistent volume at /data.
 FROM python:3.12-slim
 # ffmpeg: video ads + AI channels; fonts: captions, covers, mockups; chromium: Goldloop's browser renders pages
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core chromium ca-certificates espeak-ng \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core chromium ca-certificates espeak-ng librsvg2-bin poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml policy.toml ./

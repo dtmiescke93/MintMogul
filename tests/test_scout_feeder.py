@@ -69,13 +69,13 @@ def test_every_product_line_has_its_own_scout(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(scout, "send_demand", lambda items, source="": sent.append((source, items)) or {"ok": True, "ideas": []})
     r = scout.scan()
-    assert len(r["lines"]) == 18 and r["lines"][0] == "saas_micro_tools"          # what sells goes first
+    assert len(r["lines"]) == 19 and r["lines"][0] == "saas_micro_tools"          # what sells goes first
     assert {src for src, _ in sent} == {f"scout:{a}" for a in scout.LINE_SCOUTS}  # every line's own scout reported
     for src, items in sent:                                                       # each scout only fills its own line
         assert all(i["avenue"] == src.split(":")[1] for i in items) and not any("Bluey" in i["title"] for i in items)
     assert "Micro-SaaS Scout" in asked[0] and {"SaaS", "KDP", "Etsy", "NewTubers"} <= set(seen_subs)
     kb = tmp_path / "kb" / "scans"
-    assert (kb / "kdp_books").is_dir() and len(list(kb.glob("*/*.md"))) == 18
+    assert (kb / "kdp_books").is_dir() and len(list(kb.glob("*/*.md"))) == 19
     overview = next(kb.glob("*.md")).read_text()
     assert "Every line's scout" in overview and "Dropshipping Scout" in overview and "New open MCP server" in overview
 
@@ -158,14 +158,14 @@ def test_two_advanced_product_hunters_per_line(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(hunters.scout, "send_demand", lambda items, source="": sent.append((source, items)))
     rep = hunters.run()
-    assert len(rep) == 36 and len({r["hunter"] for r in rep}) == 36              # 2 hunters x 18 lines, all different
+    assert len(rep) == 38 and len({r["hunter"] for r in rep}) == 38              # 2 hunters x 19 lines, all different
     assert {s_ for s_, _ in sent} == {f"hunt:{k}:{ln}"[:30] for ln in hunters.LINE_TERMS for k in "wg"}
     for src, items in sent:
         assert [i["title"].split()[0] for i in items] in (["Winners"], ["Gaps"])   # critic + brand filter worked
         assert items[0]["avenue"].startswith(src.split(":")[2]) and items[0]["demand_hits"] == 2
     assert "extra query one" in searched and any("best selling" in q for q in searched)
     mem = json.loads((tmp_path / "kb" / "hunts" / "memory.json").read_text())
-    assert len(mem["seen"]) == 36                                                 # 2 per line, remembered per line
+    assert len(mem["seen"]) == 38                                                 # 2 per line, remembered per line
     sent.clear()
     hunters.run(["dropshipping"])
     assert all(items == [] for _, items in sent) or not sent

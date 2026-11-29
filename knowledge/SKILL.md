@@ -140,3 +140,52 @@ File: `knowledge/videos/kids-youtube-shorts-via-a-video-mcp-and-claude-scheduled
 4. Mark made-for-kids
 5. Owner approves, n8n uploads
 
+## Faceless long-form documentary channels (high RPM niches) (video, youtube, content)
+
+File: `knowledge/videos/faceless-long-form-documentary-channels-high-rpm-niches.md`. Long 20-45 min faceless documentaries in home engineering, prehistory, forgotten cities, sea history and car buying earn high RPM ($9-19). Formula: niche research, outlier ideas, good voice, outlier-style packaging (title + thumbnail), then sell a digital product.
+
+**Tool `documentary-maker`**: weekly per documentary channel
+
+1. Pick a fresh topic in the niche
+2. 8 chapters of real sourced facts
+3. Free voice + stock photos with credits
+4. Thumbnail 2-3 words
+5. Owner approves
+
+## Retention: curiosity loops, storytelling ladder, hook testing (video, content, marketing)
+
+File: `knowledge/videos/retention-curiosity-loops-storytelling-ladder-hook-testing.md`. Open a curiosity loop in the first line and keep opening/closing small loops; climb a storytelling ladder (report, twist, why it matters, what it means for you); AI-made UGC accounts test many hooks and keep the winners.
+
+**Tool `hook-tester`**: every short
+
+1. 3 hooks with styles
+2. rotate until 3 results per style
+3. then use the best
+
+## TikTok Shop affiliate: few creators, rising views, high-ticket official shops (affiliate, tiktok, ecommerce)
+
+File: `knowledge/videos/tiktok-shop-affiliate-few-creators-rising-views-high-ticket.md`. Winning affiliates pick products whose views are climbing while few creators post them, and high-ticket items from official brand shops (Q4: e.g. Nex Playground, Samsung, Skullcandy, The North Face, Michael Kors). Best Buy launched on TikTok Shop with a creator program.
+
+**Tool `affiliate-picker`**: choosing TikTok Shop products
+
+1. find rising-view products
+2. check creator count
+3. prefer official high-ticket shops
+
+## What sells now: boring problem-solvers, 2-word POD, white label, NFC review cards (ecommerce, products)
+
+File: `knowledge/videos/what-sells-now-boring-problem-solvers-2-word-pod-white-label.md`. Boring problem-solving products (camping toilet, laundry hamper, sunglasses holder) sell steadily; two-word slogan sweatshirts, personalized blankets and new-mom mugs lead POD; white-label goods (coffee, candles, NFC Google-review stands for local shops) build a brand; product pages need an 11-image carousel (outcome headline, how it works, timeline, guarantee); subscription bundles lift order value.
+
+**Tool `listing-carousel`**: any physical product page
+
+1. make the 11 images in order
+
+## Free AI tools for the brain and studio (OmniRoute, OpenRouter, HyperFrames, skills) (ai, tools, automation)
+
+File: `knowledge/videos/free-ai-tools-for-the-brain-and-studio-omniroute-openrouter.md`. OmniRoute (MIT) routes one endpoint across 100+ free AI tiers; OpenRouter :free models are 50/day (1,000 after a one-time $10); HyperFrames (Apache-2.0) and claude-animated-shorts render video from code; skills like impeccable, last30days, find-skills; prompt tip: ask for a deeper version and use an outside judge.
+
+**Tool `free-brain-gateway`**: when free providers run out
+
+1. run OmniRoute
+2. set OMNIROUTE_URL
+

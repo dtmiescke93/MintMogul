@@ -259,6 +259,106 @@
    "width": 380,
    "height": 160,
    "color": "5"
+  },
+  {
+   "id": "l-12",
+   "type": "file",
+   "file": "videos/faceless-long-form-documentary-channels-high-rpm-niches.md",
+   "x": 5040,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-12",
+   "type": "text",
+   "text": "**Tool `documentary-maker`**\n\nweekly per documentary channel",
+   "x": 5040,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-13",
+   "type": "file",
+   "file": "videos/retention-curiosity-loops-storytelling-ladder-hook-testing.md",
+   "x": 5460,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-13",
+   "type": "text",
+   "text": "**Tool `hook-tester`**\n\nevery short",
+   "x": 5460,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-14",
+   "type": "file",
+   "file": "videos/tiktok-shop-affiliate-few-creators-rising-views-high-ticket.md",
+   "x": 5880,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-14",
+   "type": "text",
+   "text": "**Tool `affiliate-picker`**\n\nchoosing TikTok Shop products",
+   "x": 5880,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-15",
+   "type": "file",
+   "file": "videos/what-sells-now-boring-problem-solvers-2-word-pod-white-label.md",
+   "x": 6300,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-15",
+   "type": "text",
+   "text": "**Tool `listing-carousel`**\n\nany physical product page",
+   "x": 6300,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
+  },
+  {
+   "id": "l-16",
+   "type": "file",
+   "file": "videos/free-ai-tools-for-the-brain-and-studio-omniroute-openrouter.md",
+   "x": 6720,
+   "y": 320,
+   "width": 380,
+   "height": 220,
+   "color": "6"
+  },
+  {
+   "id": "t-16",
+   "type": "text",
+   "text": "**Tool `free-brain-gateway`**\n\nwhen free providers run out",
+   "x": 6720,
+   "y": 600,
+   "width": 380,
+   "height": 160,
+   "color": "5"
   }
  ],
  "edges": [
@@ -539,6 +639,118 @@
    "fromNode": "l-11",
    "fromSide": "bottom",
    "toNode": "t-11",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-12-midas",
+   "fromNode": "l-12",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-12-goldloop",
+   "fromNode": "l-12",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-12",
+   "fromNode": "l-12",
+   "fromSide": "bottom",
+   "toNode": "t-12",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-13-midas",
+   "fromNode": "l-13",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-13",
+   "fromNode": "l-13",
+   "fromSide": "bottom",
+   "toNode": "t-13",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-14-midas",
+   "fromNode": "l-14",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-14-goldloop",
+   "fromNode": "l-14",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-14",
+   "fromNode": "l-14",
+   "fromSide": "bottom",
+   "toNode": "t-14",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-15-midas",
+   "fromNode": "l-15",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-15-goldloop",
+   "fromNode": "l-15",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-15",
+   "fromNode": "l-15",
+   "fromSide": "bottom",
+   "toNode": "t-15",
+   "toSide": "top",
+   "label": "tool"
+  },
+  {
+   "id": "e-16-goldloop",
+   "fromNode": "l-16",
+   "fromSide": "top",
+   "toNode": "p-goldloop",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "e-16-midas",
+   "fromNode": "l-16",
+   "fromSide": "top",
+   "toNode": "p-midas",
+   "toSide": "bottom",
+   "label": "applies to"
+  },
+  {
+   "id": "et-16",
+   "fromNode": "l-16",
+   "fromSide": "bottom",
+   "toNode": "t-16",
    "toSide": "top",
    "label": "tool"
   }

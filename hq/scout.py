@@ -58,9 +58,15 @@ AVENUE_SEEDS = {
     "service_arbitrage": ["outsource", "done for you"],
     "lead_gen": ["near me", "quotes for"],
     "b2b_brokerage": ["wholesale supplier for", "bulk"],
-    "content_monetization": ["faceless youtube channel ideas", "niche blog ideas"],
+    "content_monetization": ["faceless youtube channel ideas", "niche blog ideas", "faceless documentary channel niche",
+                             "sleep sounds spotify playlist"],
+    "white_label": ["private label coffee", "white label products", "private label candles", "nfc review card"],
 }
-AMAZON = {"kdp_books": "stripbooks", "print_on_demand": "aps", "affiliate": "aps", "dropshipping": "aps",
+AVENUE_SEEDS["print_on_demand"] += ["two word sweatshirt", "personalized blanket", "new mom mug"]
+AVENUE_SEEDS["social_commerce_affiliate"] += ["best buy tiktok shop", "tiktok shop high ticket", "tiktok shop official shop deals"]
+AVENUE_SEEDS["dropshipping"] += ["boring products that sell", "problem solving products"]
+AVENUE_SEEDS["kdp_books"] += ["prayer book for kids", "30 day devotional for kids"]
+AMAZON = {"kdp_books": "stripbooks", "print_on_demand": "aps", "affiliate": "aps", "dropshipping": "aps", "white_label": "aps",
           "social_commerce_affiliate": "aps", "digital_products": "aps"}
 # one scout per product line: its own communities and video topic (seeds above, Amazon alias where it fits)
 LINE_SCOUTS = {
@@ -82,6 +88,7 @@ LINE_SCOUTS = {
     "lead_gen": ("Lead Gen Scout", ["LeadGeneration", "smallbusiness"], "local lead generation business"),
     "b2b_brokerage": ("B2B Brokerage Scout", ["sourcing", "supplychain", "ecommerce"], "b2b sourcing broker"),
     "content_monetization": ("Content & Channels Scout", ["NewTubers", "PartneredYoutube", "youtubers"], "faceless youtube channel niches"),
+    "white_label": ("White Label Scout", ["privatelabel", "ecommerce", "smallbusiness", "Coffee"], "white label private label products that sell"),
 }
 SEEDS = AVENUE_SEEDS["kdp_books"]
 SUBS = ["Entrepreneur", "sidehustle", "smallbusiness", "passive_income", "juststart", "Etsy", "SaaS", "freelance",

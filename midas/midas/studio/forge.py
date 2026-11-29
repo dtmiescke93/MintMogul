@@ -244,7 +244,7 @@ def _vercel(prompt, image=None):
     raise RuntimeError(f"vercel: no image ({str(r)[:160]})")
 
 
-def _cloudflare(prompt, seed, image=None):
+def _cloudflare(prompt, seed, image=None, refs=None, size=(1024, 1328)):
     """Cloudflare Workers AI: 10,000 free 'neurons' a day (roughly 60 FLUX.2 klein or 150 FLUX schnell pages)."""
     acct, tok = setting("CLOUDFLARE_ACCOUNT_ID"), setting("CLOUDFLARE_API_TOKEN")
     model = setting("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-2-klein-4b")    # Apache-2.0, edits too
@@ -254,14 +254,16 @@ def _cloudflare(prompt, seed, image=None):
         r = _post_json(url, {"prompt": prompt, "steps": 8, "seed": seed}, hdr, 120)
     else:
         files = {}
-        if image:
-            from PIL import Image
-            im = Image.open(io.BytesIO(image)).convert("RGB")
+        from PIL import Image
+        for i, raw in enumerate(([image] if image else []) + list(refs or [])):
+            if i >= 4:                                     # FLUX.2 takes up to 4 reference pictures
+                break
+            im = Image.open(io.BytesIO(raw)).convert("RGB")
             im.thumbnail((500, 500))                       # reference images must be under 512 x 512
             buf = io.BytesIO()
             im.save(buf, "PNG")
-            files["input_image_0"] = ("ref.png", buf.getvalue(), "image/png")
-        body, ct = _multipart({"prompt": prompt, "width": 1024, "height": 1328, "seed": seed}, files)
+            files[f"input_image_{i}"] = (f"ref{i}.png", buf.getvalue(), "image/png")
+        body, ct = _multipart({"prompt": prompt, "width": size[0], "height": size[1], "seed": seed}, files)
         data, _ = _get(url, {**hdr, "Content-Type": ct}, timeout=120, data=body)
         r = json.loads(data)
     img = (r.get("result") or {}).get("image")
@@ -283,7 +285,11 @@ def _together(prompt, seed):
     raise RuntimeError(f"together: no image ({str(r)[:160]})")
 
 
-def generate(prompt, seed, engine):
+def generate(prompt, seed, engine, refs=None, size=None):
+    """refs: up to 4 reference pictures (bytes) for style/character consistency (Cloudflare FLUX.2 klein uses them;
+    other engines ignore them). size: (w, h) where the engine supports it."""
+    if engine == "cloudflare" and (refs or size):
+        return _cloudflare(prompt, seed, refs=refs, size=size or (1024, 1328))
     if engine in ("pollinations", "huggingface", "higgsfield"):          # the original free/legacy engines
         return aiart.generate(prompt, seed, engine=engine)[0]
     if engine == "vercel":

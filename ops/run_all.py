@@ -70,7 +70,18 @@ def company_cycle():
         log(f"Goldloop cycle error: {e}")
 
 
+def _vault():
+    """Knowledge vault on the server volume (seeded from the repo, grows from the daily server scan)."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from hq import vault
+        vault.ensure(os.environ.get("MINTMOGUL_DATA", "/data"))
+    except Exception as e:
+        print("vault:", e)
+
+
 def main():
+    _vault()
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
     for n in PROCS:

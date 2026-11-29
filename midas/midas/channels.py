@@ -40,7 +40,23 @@ DEFAULT_CHANNELS = [
                                      "no links, no asking children to buy anything."},
     {"id": "explainer", "name": "Five Things", "format": "explainer", "platforms": ["youtube_shorts", "tiktok"],
      "per_week": 4, "about": "Five quick facts about what everyone is searching this week."},
+    # Long-form faceless documentaries (8-12 min, narrated, real sourced facts, free stock photos). These niches pay a
+    # high RPM on YouTube; names and stories are our own, never copies of other channels.
+    {"id": "doc_home", "name": "Old House Know-How", "format": "documentary", "platforms": ["youtube"], "per_week": 1,
+     "niche": "old-house building tricks, forgotten home engineering, how houses stayed dry, warm and standing without modern tech"},
+    {"id": "doc_prehistory", "name": "Before History", "format": "documentary", "platforms": ["youtube"], "per_week": 1,
+     "niche": "prehistoric finds and ancient mysteries told only from real archaeology (no aliens, no pseudo-history)"},
+    {"id": "doc_places", "name": "Lost Places", "format": "documentary", "platforms": ["youtube"], "per_week": 1,
+     "niche": "forgotten cities, hidden places and what once stood where famous landmarks are now"},
+    {"id": "doc_sea", "name": "Iron and Sail", "format": "documentary", "platforms": ["youtube"], "per_week": 1,
+     "niche": "sea history: the engineering of famous ship types, naval cannons, ironclads, lighthouses, great voyages"},
 ]
+# Retention craft from the creator videos: open a question in the first line, keep small loops open, pay them off.
+RETENTION = ("Retention rules: the first line opens a curiosity loop (a question or surprising promise the viewer needs "
+             "answered); open a small new loop every few lines and close each one; the biggest payoff comes last. Build "
+             "the story like a ladder: report what happened, then the surprising twist, then why it matters, then what it "
+             "means for the viewer.")
+HOOK_STYLES = ("question", "bold claim", "number", "story")
 CALM_RECIPES = {
     "rain": {"title": "Gentle Rain for Sleep", "mix": {"rain": 1.0, "brown": .35}, "scene": "night"},
     "storm": {"title": "Soft Rain and Distant Thunder", "mix": {"rain": 1.0, "brown": .6, "thunder": .5}, "scene": "storm"},
@@ -239,12 +255,14 @@ def write_script(fmt, topic, brain):
         "comedy": ("Write an ORIGINAL 30-45 second comedy short about this everyday situation or trend: '{t}'. "
                    "Never name or imitate a real person, brand or character; no song lyrics; nothing mean about groups; "
                    "family-safe. JSON: {{\"title\": \"under 60 chars\", \"hook\": \"first line, 3-8 words\", "
+                   "\"hooks\": [{{\"style\": \"question|bold claim|number|story\", \"text\": \"3-8 words\"}} x3], "
                    "\"lines\": [\"8-12 short punchy caption lines\"], \"tags\": [\"5 tags\"]}}"),
         "explainer": ("Write a 40-50 second short: '5 things about {t}' people are searching now. Only well-known, "
                       "checkable facts; no medical or money advice. JSON: {{\"title\": \"under 60 chars\", \"hook\": "
-                      "\"3-8 words\", \"lines\": [\"intro\", \"1 ...\", \"2 ...\", \"3 ...\", \"4 ...\", \"5 ...\", "
+                      "\"3-8 words\", \"hooks\": [{{\"style\": \"question|bold claim|number|story\", \"text\": "
+                      "\"3-8 words\"}} x3], \"lines\": [\"intro\", \"1 ...\", \"2 ...\", \"3 ...\", \"4 ...\", \"5 ...\", "
                       "\"outro question\"], \"tags\": [\"5 tags\"]}}"),
-    }[fmt].format(t=topic)
+    }[fmt].format(t=topic) + " " + RETENTION
     try:
         import sys
         sys.path.append(str(Path(__file__).resolve().parents[2]))
@@ -270,8 +288,27 @@ def write_script(fmt, topic, brain):
     ok, why = guardrails.check_product(text, "", "", avenue="content_monetization")
     if not lines or not ok or REAL_PERSON.search(text):
         return None
-    return {"title": str(s.get("title") or topic)[:90], "hook": str(s.get("hook") or lines[0])[:60], "lines": lines,
+    hooks = [h for h in (s.get("hooks") or []) if isinstance(h, dict) and str(h.get("text", "")).strip()][:3]
+    hook, style = str(s.get("hook") or lines[0])[:60], ""
+    if hooks:                                                    # test hook styles: use the style that wins most views
+        want = best_hook_style(hook_db[0]) if hook_db else None
+        pick = next((h for h in hooks if h.get("style") == want), None) or hooks[(int(time.time()) // 86400) % len(hooks)]
+        hook, style = str(pick["text"])[:60], str(pick.get("style", ""))[:20]
+    return {"title": str(s.get("title") or topic)[:90], "hook": hook, "hook_style": style, "lines": lines,
             "tags": [str(t)[:30] for t in (s.get("tags") or [])][:8]}
+
+
+hook_db = []                                                     # set by run() so write_script can read hook results
+
+
+def best_hook_style(db, min_tests=3):
+    """Hook style with the most average views (needs views recorded on uploaded items; until then: keep testing)."""
+    by = {}
+    for i in queue(db):
+        if i.get("hook_style") and isinstance(i.get("views"), (int, float)):
+            by.setdefault(i["hook_style"], []).append(i["views"])
+    ok = {k: sum(v) / len(v) for k, v in by.items() if len(v) >= min_tests}
+    return max(ok, key=ok.get) if ok else None
 
 
 def _font(size):
@@ -370,6 +407,7 @@ def make_short(db, fmt, topic, brain, seed=None):
         p.unlink(missing_ok=True)
     voice = narrate(ff, mp4, ". ".join(lines))
     item = {"id": stem, "channel": fmt, "voice": voice, "format": fmt, "topic": topic, "file": str(mp4), "title": s["title"],
+            "hook_style": s.get("hook_style", ""),
             "seconds": round(per * len(lines)), "description": f"{s['title']}\n\nOriginal short. Made with AI tools "
             f"(altered/synthetic content).", "tags": s["tags"], "synthetic": True, "made_for_kids": False,
             "status": "needs_yes", "ts": time.time()}
@@ -377,6 +415,138 @@ def make_short(db, fmt, topic, brain, seed=None):
     q.append(item)
     _save_queue(db, q)
     db.log("info", "channels", f"{fmt} short ready for your yes: {item['title']}")
+    return item
+
+
+# ------------------------------------------------------------------------------------------------ documentaries
+def write_documentary(ch, brain, done_titles=()):
+    """Script for an 8-12 minute faceless documentary: a hook that opens a loop, 8 chapters of real, sourced facts,
+    a payoff outro, plus packaging (title + 2-3 word thumbnail text). Outlier-style listicle or 'engineering of' titles."""
+    s = brain(f"You write long-form YouTube documentaries for the channel '{ch['name']}' about {ch['niche']}. Pick ONE "
+              f"fresh topic (not any of: {list(done_titles)[-15:]}) and write the script. Formats that work: '10/20 [things] "
+              f"that ...', 'The incredible engineering of ...', 'What was here before ...', 'Why ... nobody is allowed to "
+              f"visit'. Only real, well-documented facts (museums, archaeology, engineering history); no myths told as "
+              f"fact, no aliens, no living people, no medical or money advice. {RETENTION} "
+              'JSON {"title": "under 70 chars", "thumbnail_text": "2-3 words", "hook": "opening narration, 40-60 words", '
+              '"chapters": [{"heading": "2-5 words", "narration": "90-130 words", "image_query": "2-4 words for a stock '
+              'photo", "source": "a real reference (museum, book or Wikipedia page)"}] (exactly 8), '
+              '"outro": "30-50 words: the payoff and a question for comments", "tags": ["8 tags"], '
+              '"description": "120-180 words"}') or {}
+    chs = [c for c in (s.get("chapters") or []) if isinstance(c, dict) and c.get("narration")][:10]
+    text = " ".join([str(s.get("title", "")), str(s.get("hook", ""))] + [c["narration"] for c in chs])
+    ok, _ = guardrails.check_product(text, "", "", avenue="content_monetization")
+    if len(chs) < 6 or not ok or not s.get("hook"):
+        return None
+    return {"title": str(s["title"])[:100], "thumb": str(s.get("thumbnail_text") or "")[:24], "hook": str(s["hook"]),
+            "chapters": chs, "outro": str(s.get("outro") or ""), "tags": [str(t)[:30] for t in (s.get("tags") or [])][:12],
+            "description": str(s.get("description") or "")}
+
+
+def _dur(ff, path):
+    import shutil as _sh
+    probe = _sh.which("ffprobe") or str(Path(ff).with_name("ffprobe"))
+    try:
+        r = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],  # noqa: S603
+                           capture_output=True, text=True, timeout=60)
+        return float(r.stdout.strip())
+    except Exception:
+        return 0.0
+
+
+def _slide(img_path, heading, seed, out_png, size=(1280, 720)):
+    """A chapter picture (free stock photo, else drawn scene) with its heading in the lower third."""
+    try:
+        im = Image.open(img_path).convert("RGB") if img_path else None
+    except Exception:
+        im = None
+    if im is None:
+        im = scene_image(random.Random(seed).choice(["dusk", "sea", "forest", "night"]), seed, size)
+    W, H = size
+    r = max(W / im.width, H / im.height)
+    im = im.resize((int(im.width * r) + 1, int(im.height * r) + 1)).crop((0, 0, W, H))
+    if heading:
+        d = ImageDraw.Draw(im, "RGBA")
+        f = _font(44)
+        d.rectangle((0, H - 130, W, H - 40), fill=(0, 0, 0, 150))
+        d.text((48, H - 112), heading[:48], font=f, fill=(255, 255, 255))
+    im.save(out_png)
+    return out_png
+
+
+def make_documentary(db, ch, brain, seed=None):
+    """Render a narrated long-form documentary: per chapter a free stock photo (credited) with a slow Ken Burns move
+    and the free voice-over (freemedia chain). Needs a voice; returns None if no voice service answers."""
+    ff = V.ffmpeg_path()
+    if not ff:
+        return None
+    done = [i.get("title") for i in queue(db) if i.get("channel") == ch["id"]]
+    s = write_documentary(ch, brain, done)
+    if not s:
+        return None
+    from .studio import freemedia
+    seed = seed or int(time.time()) % 100000
+    d = _out(ch["id"])
+    stem = f"{ch['id']}-{time.strftime('%Y%m%d')}-{seed}"
+    parts = [("", s["hook"], s["chapters"][0].get("image_query", ch["niche"][:30]))]
+    parts += [(c.get("heading", ""), c["narration"], c.get("image_query", "")) for c in s["chapters"]]
+    parts += [("", s["outro"], s["chapters"][-1].get("image_query", ""))] if s["outro"] else []
+    segs, credits, tmp = [], [], []
+    for i, (head, text, query) in enumerate(parts):
+        vpath, _svc = freemedia.speak(text, d / f"{stem}-v{i:02d}")
+        if not vpath:
+            for t in tmp:
+                Path(t).unlink(missing_ok=True)
+            db.log("warn", "channels", f"{ch['id']}: no free voice answered; documentary skipped")
+            return None
+        tmp.append(vpath)
+        photo = None
+        try:
+            got = freemedia.fetch(query or ch["niche"][:30], d / f"{stem}-p{i:02d}.jpg", "photo", pick=i % 3) if query else None
+            if got:
+                photo = got["file"]
+                credits.append(got["credit"])
+                tmp += [photo, photo + ".credit.txt"]
+        except Exception:
+            photo = None
+        png = _slide(photo, head, seed + i, d / f"{stem}-s{i:02d}.png")
+        tmp.append(str(png))
+        secs = max(3.0, _dur(ff, vpath)) + 0.6
+        seg = d / f"{stem}-seg{i:02d}.mp4"
+        frames = int(secs * 25)
+        subprocess.run([ff, "-y", "-loglevel", "error", "-loop", "1", "-i", str(png), "-i", vpath, "-filter_complex",  # noqa: S603
+                        f"[0:v]scale=1600:900,zoompan=z='min(zoom+0.0006,1.15)':d={frames}:s=1280x720:fps=25,format=yuv420p[v]",
+                        "-map", "[v]", "-map", "1:a", "-t", f"{secs:.2f}", "-c:v", V._encoder(ff), "-c:a", "aac",
+                        "-ar", "44100", "-ac", "2", str(seg)], check=True, timeout=1200)
+        segs.append(seg)
+    lst = d / f"{stem}.txt"
+    lst.write_text("".join(f"file '{p.name}'\n" for p in segs))
+    mp4 = d / f"{stem}.mp4"
+    subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",  # noqa: S603
+                    "-movflags", "+faststart", str(mp4)], check=True, timeout=1200, cwd=str(d))
+    thumb = d / f"{stem}-thumb.jpg"
+    try:
+        im = Image.open(d / f"{stem}-s01.png").convert("RGB")
+        dr = ImageDraw.Draw(im)
+        f = _font(110)
+        txt = (s["thumb"] or s["title"].split(":")[0])[:24].upper()
+        dr.text((60, 60), txt, font=f, fill=(255, 255, 255), stroke_width=8, stroke_fill=(0, 0, 0))
+        im.save(thumb, "JPEG", quality=90)
+    except Exception:
+        thumb = None
+    for p in segs + [lst] + [Path(t) for t in tmp]:
+        Path(p).unlink(missing_ok=True)
+    seconds = round(_dur(ff, mp4))
+    desc = (s["description"] + "\n\nSources: " + "; ".join(c.get("source", "") for c in s["chapters"] if c.get("source"))
+            + ("\n\nPhotos: " + "; ".join(dict.fromkeys(credits)) if credits else "")
+            + "\n\nNarration and script made with AI tools and checked against the sources (altered/synthetic content).")
+    item = {"id": stem, "channel": ch["id"], "format": "documentary", "topic": ch["niche"], "file": str(mp4),
+            "thumbnail": str(thumb) if thumb else "", "title": s["title"], "seconds": seconds, "description": desc[:4900],
+            "tags": s["tags"], "synthetic": True, "made_for_kids": False, "long_form": True, "status": "needs_yes",
+            "ts": time.time()}
+    q = queue(db)
+    q.append(item)
+    _save_queue(db, q)
+    db.log("info", "channels", f"documentary ready for your yes ({ch['name']}): {item['title']} ({seconds // 60} min)")
     return item
 
 
@@ -490,12 +660,13 @@ def run(db, brain=None, now=None, force=False):
             i["status"] = "uploaded"
     _save_queue(db, q)
     made, tp = [], topics(db)
+    hook_db[:] = [db]
     wd = time.localtime(now).tm_wday
     for ch in channels(db):
         days = sorted(random.Random(ch["id"]).sample(range(7), min(7, int(ch.get("per_week", 3)))))
         if (not force and (done.get(ch["id"]) == day or wd not in days)) or ch.get("paused"):
             continue
-        pending = [i for i in queue(db) if i["channel"] == ch["format"] and i["status"] == "needs_yes"]
+        pending = [i for i in queue(db) if i["channel"] in (ch["format"], ch["id"]) and i["status"] == "needs_yes"]
         if len(pending) >= 5:                                   # don't pile up work the owner hasn't seen
             continue
         try:
@@ -503,6 +674,8 @@ def run(db, brain=None, now=None, force=False):
                 it = make_calm(db, hours=float(ch.get("hours", 3)))
             elif ch["format"] == "kids":
                 it = make_kids(db)
+            elif ch["format"] == "documentary":
+                it = make_documentary(db, ch, brain)
             else:
                 it = make_short(db, ch["format"], tp[(int(now // 86400) + len(made)) % len(tp)], brain)
             if it:

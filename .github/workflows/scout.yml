@@ -1,12 +1,12 @@
-name: Goldloop scout (daily)
+name: Goldloop scout (manual backup)
 
 # Every day: 18 line scouts scan the internet, then 36 product hunters (2 per line) go after products, hunt the best new videos,
 # learn from them, and save everything to knowledge/ (the Obsidian vault). The live app pulls new lessons
 # by itself within 30 minutes; demand words become MIDAS book ideas through its guardrails.
 # Run it now from the phone: GitHub app > Actions > Goldloop scout > Run workflow.
+# NOTE: the daily scan now runs on Goldloop's own server (hq/daily_scan.py, started by hq/loop.py), not here.
+# This workflow is manual-only, kept for a one-off run from the phone if the server is down.
 on:
-  schedule:
-    - cron: "17 11 * * *"        # 5:17 am Chicago (before the 7:00 morning page)
   workflow_dispatch:
     inputs:
       videos:
