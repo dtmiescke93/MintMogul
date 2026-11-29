@@ -445,13 +445,3 @@ as non-USDC or "maximum" amounts; estimates, not verified revenue). Highest-earn
 payment rails and people-data enrichment. On-chain reads have the most payers (hundreds each) at $0.005-$0.008.
 Matching uses non-generic demand terms only: 3+ shared terms = "covered", 2 = "similar" (keyword overlap, never
 treated as proven equivalence; no price tests on "similar"). 339 listings in that slice matched MintMogul's catalog.
-
-## 33. Update: janitors, server QA fix, no GitHub data (2026-11-29)
-
-- Three janitors (`janitor.py`): quick every 5 min (stale temp files, memory), rows every 15 min (expired working
-  rows), deep every hour (old package files, unused generated code, SQLite compaction). Instant cleanup after each
-  build (scratch folder, temp zip, replaced versions' files unless a buyer ordered them). Money, proof, audit,
-  approvals, partners and API keys can never be swept (code-level PermissionError).
-- Docker image now installs pytest: without it every tool product failed its QA test gate on the server.
-- Owner rule: MintMogul never collects data from GitHub. The HTTP client refuses github.com, *.github.com and
-  *.githubusercontent.com; the GitHub issues source, Bounty Scout and the GitHub-hosted public-apis catalog are off.

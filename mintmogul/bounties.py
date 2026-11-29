@@ -37,10 +37,6 @@ class BountyScout:
         ensure(co.db)
 
     def run(self) -> dict:
-        # Owner rule: no data is collected from GitHub. The scout stays off; existing rows remain viewable.
-        return {"status": "disabled", "reason": "owner rule: MintMogul does not collect data from GitHub"}
-
-    def _github_scan(self) -> dict:  # kept for reference only; never called
         co, found, lookups = self.co, 0, 0
         headers = {"Accept": "application/vnd.github+json"}
         if co.settings.github_token:

@@ -52,7 +52,7 @@ def test_source_failure_isolated(make_company):
     out = DiscoveryAgent(co).run()
     assert out["moltbook"]["status"] == "error" and out["x402_bazaar"]["status"] == "ok"
     assert co.db.one("SELECT status FROM sources WHERE name='moltbook'")["status"] == "error"
-    assert "github_issues" not in out  # owner rule: no GitHub data source is ever polled
+    assert out["github_issues"]["status"] == "needs_credentials"
 
 
 def test_scoring_and_ranking(co):

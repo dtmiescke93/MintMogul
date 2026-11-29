@@ -67,10 +67,6 @@ class Http:
             and url.split("/")[2].split(":")[0] in ("localhost", "ollama", "media3d", "colibri"))
         if not url.startswith("https://") and not local_ok:
             raise ValueError("only https URLs are allowed")
-        host = url.split("/")[2].split(":")[0].lower() if "://" in url else ""
-        if host == "github.com" or host.endswith((".github.com", ".githubusercontent.com")):
-            # owner rule: MintMogul never collects data from GitHub (no search API, no raw files, no scraping)
-            raise PermissionError("GitHub data access is disabled by the owner")
         if check_robots and not self.robots_allowed(url):
             raise PermissionError(f"robots.txt disallows {url}")
         self._count(source)

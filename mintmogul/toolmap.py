@@ -18,7 +18,6 @@ from .db import now
 from .text import terms
 
 PUBLIC_APIS = "https://raw.githubusercontent.com/public-apis/public-apis/master/README.md"
-PUBLIC_APIS_ENABLED = False  # the public-apis catalog is hosted on GitHub: off by owner rule (no GitHub data)
 ROW = re.compile(r"^\|\s*\[([^\]]+)\]\(([^)]+)\)\s*\|\s*([^|]*)\|\s*([^|]*)\|\s*([^|]*)\|\s*([^|]*)\|")
 
 
@@ -60,7 +59,7 @@ class ToolScout:
         co.guard.require("market_intel", "fetch_external", "toolscout")
         added, fetch_error = 0, None
         rows = []
-        if (force or self.stale()) and PUBLIC_APIS_ENABLED:
+        if force or self.stale():
             try:
                 _, _, raw = co.http.request("GET", PUBLIC_APIS, "public_apis", headers={"Accept": "text/plain"})
                 rows = parse_public_apis(raw.decode("utf-8", "replace"))

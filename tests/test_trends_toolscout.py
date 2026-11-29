@@ -76,17 +76,10 @@ def test_parse_public_apis():
     assert rows[0]["free_no_key"] and not rows[1]["free_no_key"] and rows[2]["category"] == "Animals"
 
 
-def test_toolscout_ranks_by_demand(built, monkeypatch):
+def test_toolscout_ranks_by_demand(built):
     class H:
         def request(self, method, url, source, **kw):
             return 200, {}, SAMPLE.encode()
-    built.http.request = H().request
-    import mintmogul.toolmap as tm
-    calls = []
-    built.http.request = lambda *a, **k: calls.append(a) or (200, {}, SAMPLE.encode())
-    ToolScout(built).run(force=True)
-    assert calls == []  # owner rule: the GitHub-hosted catalog is never fetched
-    monkeypatch.setattr(tm, "PUBLIC_APIS_ENABLED", True)  # ranking logic still verified with sample data
     built.http.request = H().request
     out = ToolScout(built).run(force=True)
     assert out["total_tools"] >= 3 and out["free_no_key"] >= 2

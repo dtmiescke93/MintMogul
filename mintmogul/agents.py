@@ -243,7 +243,7 @@ class InventionAgent:
 class CEO:
     role = "ceo"
     STEPS = ("recover", "discover", "predict", "autobuild", "build", "list", "directories", "fulfill", "learn",
-             "broker", "rivals", "markets", "ventures", "toolscout", "trend_radar", "strategize", "report", "janitor")
+             "broker", "rivals", "markets", "ventures", "bounties", "toolscout", "trend_radar", "strategize", "report", "janitor")
 
     def __init__(self, co: Company, discovery: DiscoveryAgent | None = None):
         self.co = co
