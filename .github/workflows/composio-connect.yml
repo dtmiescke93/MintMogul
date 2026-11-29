@@ -1,0 +1,47 @@
+name: composio-connect
+# Makes a "connect your account" link for MIDAS's own Composio key (COMPOSIO_CONNECT_KEY).
+# Open the link from the run summary and tap Allow. Default app: gmail.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Composio app to connect (gmail, googledrive, ...)"
+        default: "gmail"
+permissions:
+  contents: read
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CK: ${{ secrets.COMPOSIO_CONNECT_KEY }}
+          APP: ${{ inputs.app }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          key, url, sid = os.environ["CK"], "https://connect.composio.dev/mcp", [None]
+          def post(m):
+              h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                   "MCP-Protocol-Version": "2025-06-18", "x-consumer-api-key": key}
+              if sid[0]: h["Mcp-Session-Id"] = sid[0]
+              with urllib.request.urlopen(urllib.request.Request(url, json.dumps(m).encode(), h, method="POST"), timeout=60) as r:
+                  sid[0] = r.headers.get("Mcp-Session-Id") or sid[0]
+                  t, ct = r.read().decode(), r.headers.get("Content-Type", "")
+              if "event-stream" in ct:
+                  for l in t.splitlines():
+                      if l.startswith("data:"):
+                          d = json.loads(l[5:])
+                          if d.get("id") == m.get("id"): return d
+              return json.loads(t) if t.strip() else {}
+          post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "midas", "version": "1"}}})
+          try: post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+          except Exception: pass
+          r = post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "COMPOSIO_MANAGE_CONNECTIONS",
+                    "arguments": {"toolkits": [{"name": os.environ["APP"], "action": "add", "alias": "midas"}]}}})
+          text = " ".join(c.get("text", "") for c in (r.get("result") or {}).get("content", []))
+          links = sorted(set(re.findall(r"https://connect\.composio\.dev/link/[A-Za-z0-9_\-]+", text)))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### Tap to connect (expires in ~10 min)\n" + "\n".join(f"- {l}" for l in links) + "\n" if links else "No link: " + text[:300])
+          print("LINK " + (links[0] if links else "none: " + text[:300]))
+          PY
