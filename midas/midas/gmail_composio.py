@@ -57,6 +57,32 @@ def _mcp(key, opener):
     return post, rpc
 
 
+def execute(slug, arguments, opener=None):
+    """Run any Composio Connect tool (e.g. PINTEREST_CREATE_PIN) with the owner's approved connections.
+    Returns (ok, data_or_error)."""
+    key = config.secret("COMPOSIO_CONNECT_KEY")
+    if not key:
+        return False, "COMPOSIO_CONNECT_KEY not set"
+    try:
+        post, rpc = _mcp(key, opener)
+        rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "midas", "version": "1"}})
+        try:
+            post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except Exception:  # noqa: BLE001
+            pass
+        res = rpc("tools/call", {"name": "COMPOSIO_MULTI_EXECUTE_TOOL", "arguments": {
+            "tools": [{"tool_slug": slug, "arguments": arguments}], "sync_response_to_workbench": False,
+            "thought": f"MIDAS {slug}", "current_step": slug}})
+        text = " ".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
+        d = json.loads(text)
+        r = ((d.get("data") or {}).get("results") or [{}])[0]
+        resp = r.get("response") or {}
+        ok = bool(d.get("successful")) and resp.get("successful", True) and not r.get("error")
+        return ok, (resp.get("data") if ok else (r.get("error") or resp.get("error") or text[:300]))
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)[:300]
+
+
 def _send_connect(key, to, subject, body, opener):
     post, rpc = _mcp(key, opener)
     rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "midas", "version": "1"}})

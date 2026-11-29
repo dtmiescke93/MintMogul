@@ -32,7 +32,17 @@ def _product_link(db, pid):
 
 def pinterest(db, c):
     tok, board = config.secret("PINTEREST_TOKEN"), config.secret("PINTEREST_BOARD_ID")
-    if not (tok and board):
+    from . import gmail_composio as cx
+    via_composio = not tok and bool(config.secret("COMPOSIO_CONNECT_KEY"))
+    if via_composio and not board:          # Pinterest approved through Composio: use the owner's first board
+        board = db.get_setting("pinterest_board_id")
+        if not board:
+            ok, data = cx.execute("PINTEREST_LIST_BOARDS", {"page_size": 25})
+            items = ((data.get("items") or data.get("boards") or []) if ok and isinstance(data, dict) else [])
+            board = str(items[0].get("id")) if items else None
+            if board:
+                db.set_setting("pinterest_board_id", board)
+    if not ((tok or via_composio) and board):
         return None
     cr = db.one("SELECT image_url FROM creatives WHERE product_id=? AND status IN ('winner','live') ORDER BY status='winner' DESC LIMIT 1",
                 (c["product_id"],))
@@ -51,7 +61,13 @@ def pinterest(db, c):
     link = _product_link(db, c["product_id"])
     if link.startswith("http"):
         body["link"] = link
-    r = _req("POST", "https://api.pinterest.com/v5/pins", {"Authorization": f"Bearer {tok}"}, body)
+    if via_composio:
+        ok, r = cx.execute("PINTEREST_CREATE_PIN", body)
+        if not ok:
+            raise RuntimeError(f"pinterest via composio: {r}")
+        r = r if isinstance(r, dict) else {}
+    else:
+        r = _req("POST", "https://api.pinterest.com/v5/pins", {"Authorization": f"Bearer {tok}"}, body)
     return f"https://www.pinterest.com/pin/{r.get('id')}/" if r.get("id") else "posted"
 
 

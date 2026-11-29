@@ -65,3 +65,20 @@ def test_connect_key_uses_mcp(monkeypatch):
     assert ok, why
     assert [c[0] for c in calls] == ["initialize", "notifications/initialized", "tools/call"]
     assert all(c[1] == "ck_test" for c in calls)
+
+
+def test_execute_generic_tool(monkeypatch):
+    monkeypatch.setattr(gmail_composio.config, "load_secrets", lambda: {})
+    monkeypatch.setenv("COMPOSIO_CONNECT_KEY", "ck_test")
+
+    def opener(req, timeout=0):
+        m = json.loads(req.data)
+        if m.get("method") == "tools/call":
+            inner = {"successful": True, "data": {"results": [{"response": {"successful": True, "data": {"items": [{"id": "123"}]}}}]}}
+            return _MResp({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": json.dumps(inner)}]}})
+        if "id" not in m:
+            return _MResp(None)
+        return _MResp({"jsonrpc": "2.0", "id": m["id"], "result": {}})
+
+    ok, data = gmail_composio.execute("PINTEREST_LIST_BOARDS", {"page_size": 5}, opener=opener)
+    assert ok and data["items"][0]["id"] == "123"
