@@ -70,3 +70,20 @@ def test_three_janitors_scheduled_quietly_and_instant_build_cleanup(built):
     assert not any((Path(built.settings.data_dir) / "build").glob("*"))
     live = built.db.q("SELECT package_path FROM products WHERE status='validated' AND package_path IS NOT NULL")
     assert live and all(Path(r[0]).exists() for r in live)
+
+
+def test_backup_stays_idle_while_primary_is_healthy_then_takes_over():
+    from mintmogul.runtime import Standby
+    t, up = [1000.0], [True]
+    s = Standby("backup", "https://primary.example", takeover_s=600, clock=lambda: t[0], probe=lambda u: up[0])
+    assert not s.should_work("cycle") and not s.should_work("social") and s.should_work("janitor_quick")
+    up[0] = False
+    t[0] += 61
+    assert not s.should_work("cycle")  # primary just went down: wait before taking over
+    t[0] += 600
+    assert s.should_work("cycle") and not s.should_work("social")  # takeover, but never a second social voice
+    up[0] = True
+    t[0] += 61
+    assert not s.should_work("cycle")  # primary back: hand over immediately
+    assert Standby("", "").should_work("social")  # a primary always works
+    assert Standby("backup", "http://insecure").should_work("cycle")  # misconfigured backup behaves as primary
