@@ -475,7 +475,7 @@ def t_apps_decide(request_id, yes, reason=""):
 
 
 def t_supplier_linked(product_id, url=""):
-    """Owner linked a dropship / white-label product in the supplier's Shopify app: list it and start selling."""
+    """Owner linked a dropship / white-label product in the supplier's app (CJ, Supliful...): list it and start selling."""
     from .engine import supplier_linked
     return supplier_linked(get_db(), int(product_id), str(url))
 

@@ -1312,9 +1312,9 @@ def test_products_go_to_amazon_walmart_ebay_when_switched_on(tmp_path):
     db.set_setting("marketplaces_on", ["Amazon", "eBay", "Walmart"])
     pid = db.insert("products", name="Retro Cat Tee", avenue="print_on_demand", niche="", status="testing")
     sent = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (pid,)), {"title": "Retro Cat Tee"})
-    assert set(sent["connect_batch"]) == {"Amazon", "eBay", "Walmart"}
+    assert {"Amazon", "eBay", "Walmart"} <= set(sent["assist"])          # no keys, no Shopify: prepared listings
     b = syndicate.daily_batch(db)
-    assert b["items"] == 1 and any("Marketplace Connect" in t["title"] for t in db.get_setting("_human_tasks"))
+    assert b["items"] == 1 and any("Upload" in t["title"] for t in db.get_setting("_human_tasks"))
     assert syndicate.site_from_source("amazon") == "Amazon" and syndicate.site_from_source("web") == "Shopify"
 
 
@@ -1384,7 +1384,7 @@ def test_anything_legal_goes_to_big_marketplaces_unless_their_rules_refuse(tmp_p
     b = db.insert("products", name="Hemp CBD Balm", avenue="dropshipping", niche="", status="testing")
     sa = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (a,)), {})
     sb = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (b,)), {})
-    assert set(sa["connect_batch"]) == {"Amazon", "Walmart", "eBay"} and sb["connect_batch"] == []
+    assert {"Amazon", "Walmart", "eBay"} <= set(sa["assist"]) and not {"Amazon", "Walmart", "eBay"} & set(sb["assist"])
     assert "Amazon" in {p["site"] for p in syndicate.plan("kdp_books")}
 
 
@@ -1409,3 +1409,16 @@ def test_marketplace_setup_tasks_run(tmp_path):
     db = DB(tmp_path / "m.db", quiet=True)
     db.insert("products", name="Retro Cat Tee", avenue="print_on_demand", niche="", status="live")
     assert "Amazon" in syndicate.setup_tasks(db)
+
+
+def test_ebay_lists_directly_without_shopify(tmp_path, monkeypatch):
+    from midas import connectors, syndicate
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("marketplaces_on", ["eBay"])
+    eb = connectors.get("ebay")
+    monkeypatch.setattr(eb, "configured", lambda: True)
+    monkeypatch.setattr(eb, "create_listing", lambda p, l: {"external_id": "123", "url": "https://www.ebay.com/itm/123"})
+    pid = db.insert("products", name="Retro Cat Tee", avenue="print_on_demand", niche="", status="testing", price=24)
+    sent = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (pid,)), {"title": "Retro Cat Tee"})
+    assert "eBay" in sent["auto"] and not connectors.get("shopify").configured()

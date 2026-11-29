@@ -323,7 +323,7 @@ class Engine:
             return pid
         if opp["avenue"] in SUPPLIER_LINES and s["mode"] == "live" and not self.lab:
             # Never sell what can't ship: dropship / white-label products go live only after the owner links them in
-            # the supplier's Shopify app (CJ, Supliful, Dripshipper...), which forwards every order automatically.
+            # the supplier's app (CJ, Supliful, Dripshipper...) connected to the store, which forwards every order.
             sup = SUPPLIER_LINES[opp["avenue"]]
             real = self.db.one("SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue' AND simulated=0")["s"]
             if opp["avenue"] == "white_label" and real <= 0:
@@ -334,7 +334,7 @@ class Engine:
             d["supplier"] = sup
             db.update("products", pid, channel="awaiting-supplier", data=d)
             from .board import Board
-            Board(db).add_human_task("supplier_link", f"Link '{opp['title'][:40]}' in {sup} (Shopify app), then mark it linked")
+            Board(db).add_human_task("supplier_link", f"Link '{opp['title'][:40]}' in {sup.split(' (')[0]}, then mark it linked")
             db.log("info", "launcher", f"#{pid} '{opp['title']}' waits for its supplier link ({sup}) before going live")
             return pid
         if s["mode"] == "live" and not self.lab:
@@ -945,7 +945,8 @@ class Engine:
 _engine = None
 
 
-SUPPLIER_LINES = {"dropshipping": "CJ Dropshipping", "white_label": "Supliful or Dripshipper"}
+SUPPLIER_LINES = {"dropshipping": "CJ Dropshipping (connect your eBay/Walmart/Amazon/Etsy/TikTok store in CJ)",
+                  "white_label": "Supliful (Etsy/TikTok Shop/Amazon) or Dripshipper"}
 
 
 def compliance_done(db, pid):

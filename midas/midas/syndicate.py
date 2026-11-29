@@ -25,11 +25,11 @@ DIGITAL = {"digital_products", "prompts_and_ai_tools", "online_courses", "stock_
 
 SITES = {
     # site: how, lines, setup note, fee note
-    "Amazon": ("marketplace_connect", PHYSICAL, "Seller Central, Individual plan first; connect in Marketplace Connect. "
+    "Amazon": ("direct", PHYSICAL, "Seller Central, Individual plan first; connect in Marketplace Connect. "
                "Some categories need approval.", "$0.99/item + referral fee (Professional $39.99/mo only after 40+ sales/mo)"),
-    "Walmart": ("marketplace_connect", PHYSICAL, "Apply at marketplace.walmart.com (needs a US business ID), then "
+    "Walmart": ("direct", PHYSICAL, "Apply at marketplace.walmart.com (needs a US business ID), then "
                 "connect in Marketplace Connect.", "Referral fee only, no monthly fee"),
-    "eBay": ("marketplace_connect", PHYSICAL, "Connect in Marketplace Connect. Dropship only from wholesale suppliers.",
+    "eBay": ("direct", PHYSICAL, "Connect in Marketplace Connect. Dropship only from wholesale suppliers.",
              "Free listings each month, final value fee when sold"),
     "Target Plus": ("marketplace_connect", PHYSICAL, "Invite-only: apply, connect in Marketplace Connect once accepted.",
                     "Referral fee"),
@@ -207,7 +207,14 @@ def after_live(db, product, listing):
         elif site not in on:
             continue
         elif how == "shopify_channel":
-            sent["auto"].append({"site": site, "via": "Shopify channel"})
+            from . import connectors
+            if connectors.get("shopify").configured():
+                sent["auto"].append({"site": site, "via": "Shopify channel"})
+            elif site == "TikTok Shop":
+                sent["assist"].append(site)                    # until Shopify: post from TikTok Shop Seller Center
+            # Meta / Google / Pinterest catalogs wait for Shopify (Pinterest pins already run via its own API)
+        elif how == "direct":
+            sent[_direct(db, site, product, listing)].append(site)
         elif how == "marketplace_connect":
             sent["connect_batch"].append(site)
         elif how in ("assist", "drafts"):
@@ -220,6 +227,39 @@ def after_live(db, product, listing):
     d["syndicated"] = sent
     db.update("products", product["id"], data=d)
     return sent
+
+
+DIRECT = {"eBay": "ebay", "Walmart": "walmart", "Amazon": "amazon_sp"}
+
+
+def _direct(db, site, product, listing):
+    """List straight on the marketplace's own API (no Shopify). Falls back to Marketplace Connect if Shopify is
+    connected, else to a prepared listing the owner posts from the site's seller app. Returns the bucket used."""
+    from . import config, connectors
+    c = connectors.get(DIRECT[site])
+    d = product.get("data")
+    d = json.loads(d) if isinstance(d, str) else dict(d or {})
+    gtin, asin = d.get("gtin") or (d.get("walmart_gap") or {}).get("gtin"), d.get("asin")
+    if c and c.configured():
+        try:
+            sku = f"ml-{product['id']}"
+            if site == "eBay":
+                r = c.create_listing(product, listing)
+            elif site == "Walmart" and gtin:
+                r = c.offer_match(sku, gtin, product.get("price") or 0)
+            elif site == "Amazon" and asin:
+                r = c.create_offer(sku, asin, product.get("price") or 0)
+            else:
+                r = None                                       # own product with no barcode: full setup by hand
+            if r:
+                d.setdefault("listed_on", {})[site] = r
+                db.update("products", product["id"], data=d)
+                return "auto"
+        except Exception as e:
+            db.log("warn", "syndicate", f"{site} direct listing failed for #{product['id']}: {e}")
+    if connectors.get("shopify") and connectors.get("shopify").configured() and "Shopify" in _sites_on(db):
+        return "connect_batch"
+    return "assist"
 
 
 def daily_batch(db, board=None):

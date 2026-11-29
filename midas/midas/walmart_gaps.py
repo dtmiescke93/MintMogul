@@ -203,7 +203,18 @@ def decide(db, gap_id, approve):
                 b = Board(db)
                 for need in i.get("compliance") or []:
                     b.add_human_task("compliance", f"Walmart item needs {need[:60]}")
-                b.add_human_task("walmart_offer", f"Walmart: add offer by match GTIN {i['gtin'] or '?'} at ${i['price']:.2f}")
+                from . import connectors
+                wm = connectors.get("walmart")
+                done = False
+                if wm and wm.configured() and i.get("gtin"):
+                    try:                                      # the yes lists it: offer setup by match, no Shopify
+                        i["offer"] = wm.offer_match(f"wg-{pid}", i["gtin"], i["price"], max(1, i.get("units") or 5),
+                                                    i.get("weight_lb", 1.0))
+                        done = True
+                    except Exception as e:
+                        db.log("warn", "walmart", f"offer by match failed for {i['gtin']}: {e}")
+                if not done:
+                    b.add_human_task("walmart_offer", f"Walmart: add offer by match GTIN {i['gtin'] or '?'} at ${i['price']:.2f}")
                 if s.get("mode") == "wfs":
                     b.add_human_task("supplier_link", f"Buy {i['units']} units (${i['stock_cost']:.0f}) from {s['source'][:30]}"
                                      + (" + brand invoice" if i["brand_check"] else ""))

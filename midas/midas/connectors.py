@@ -324,6 +324,19 @@ class Walmart(Connector):
         return {"WM_SEC.ACCESS_TOKEN": tok, "WM_SVC.NAME": "Walmart Marketplace", "Accept": "application/json",
                 "WM_QOS.CORRELATION_ID": str(uuid.uuid4())}
 
+    def offer_match(self, sku, gtin, price, quantity=5, weight_lb=1.0):
+        """Offer setup by match (feedType MP_ITEM_MATCH): sell an item Walmart already carries, by its GTIN/UPC."""
+        body = {"MPItemFeedHeader": {"version": "4.2", "sellingChannel": "marketplace", "processMode": "REPLACE",
+                                     "locale": "en", "subset": "EXTERNAL", "mart": "WALMART_US"},
+                "MPItem": [{"Item": {"sku": sku, "condition": "New", "price": round(float(price), 2),
+                                     "productIdentifiers": {"productIdType": "GTIN", "productId": str(gtin).zfill(14)},
+                                     "ShippingWeight": float(weight_lb)}}]}
+        r = _req("POST", self.API + "/feeds?feedType=MP_ITEM_MATCH", self._h(), body)
+        return {"feed_id": r.get("feedId"), "sku": sku, "quantity": quantity}
+
+    def feed_status(self, feed_id):
+        return _req("GET", self.API + f"/feeds/{feed_id}?includeDetails=true", self._h())
+
     def recommendations(self, limit=50):
         """Assortment Growth: Customer Favorites, new high-demand items and gaps in what's available."""
         r = _req("POST", self.API + "/growth/assortment/recommendations", self._h(),
@@ -348,7 +361,115 @@ class Walmart(Connector):
         return out
 
 
-ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart()]
+def _form_token(url, basic_id, basic_secret, form):
+    """OAuth token request with a form body (eBay, Amazon LWA)."""
+    import base64
+    data = urllib.parse.urlencode(form).encode()
+    h = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
+    if basic_id:
+        h["Authorization"] = "Basic " + base64.b64encode(f"{basic_id}:{basic_secret}".encode()).decode()
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, method="POST", headers=h), timeout=30, context=_ctx) as r:
+        return json.loads(r.read())
+
+
+class EBay(Connector):
+    """eBay Sell APIs (free): Inventory API lists, Fulfillment API reads orders. Business policies are set once in
+    Seller Hub; their ids go in EBAY_*_POLICY, the ship-from location key in EBAY_LOCATION_KEY."""
+    name, kind, keys = "ebay", "marketplace", ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REFRESH_TOKEN",
+                                               "EBAY_FULFILLMENT_POLICY", "EBAY_PAYMENT_POLICY", "EBAY_RETURN_POLICY",
+                                               "EBAY_LOCATION_KEY"]
+    API = "https://api.ebay.com"
+    _tok = (None, 0)
+
+    def _h(self):
+        import time as _t
+        tok, exp = EBay._tok
+        if not tok or _t.time() > exp:
+            j = _form_token(self.API + "/identity/v1/oauth2/token", config.secret("EBAY_CLIENT_ID"),
+                            config.secret("EBAY_CLIENT_SECRET"),
+                            {"grant_type": "refresh_token", "refresh_token": config.secret("EBAY_REFRESH_TOKEN"),
+                             "scope": "https://api.ebay.com/oauth/api_scope/sell.inventory "
+                                      "https://api.ebay.com/oauth/api_scope/sell.fulfillment"})
+            tok, exp = j["access_token"], _t.time() + int(j.get("expires_in", 7200)) - 60
+            EBay._tok = (tok, exp)
+        return {"Authorization": f"Bearer {tok}", "Content-Language": "en-US", "Accept": "application/json"}
+
+    def create_listing(self, product, listing, quantity=5):
+        sku = f"ml-{product['id']}"
+        h = self._h()
+        title = (listing.get("title") or product["name"])[:80]
+        cat = _req("GET", self.API + "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q="
+                   + urllib.parse.quote(title[:60]), h).get("categorySuggestions", [{}])[0].get("category", {}).get("categoryId")
+        imgs = [u for u in (listing.get("images") or []) if str(u).startswith("http")][:12]
+        _req("PUT", self.API + f"/sell/inventory/v1/inventory_item/{sku}", h, {
+            "availability": {"shipToLocationAvailability": {"quantity": int(quantity)}}, "condition": "NEW",
+            "product": {"title": title, "description": listing.get("description", "")[:4000], "imageUrls": imgs}})
+        offer = _req("POST", self.API + "/sell/inventory/v1/offer", h, {
+            "sku": sku, "marketplaceId": "EBAY_US", "format": "FIXED_PRICE", "availableQuantity": int(quantity),
+            "categoryId": cat, "listingDescription": listing.get("description", "")[:4000],
+            "merchantLocationKey": config.secret("EBAY_LOCATION_KEY"),
+            "listingPolicies": {"fulfillmentPolicyId": config.secret("EBAY_FULFILLMENT_POLICY"),
+                                "paymentPolicyId": config.secret("EBAY_PAYMENT_POLICY"),
+                                "returnPolicyId": config.secret("EBAY_RETURN_POLICY")},
+            "pricingSummary": {"price": {"value": f"{float(product['price']):.2f}", "currency": "USD"}}})
+        pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
+        lid = pub.get("listingId")
+        return {"external_id": lid, "url": f"https://www.ebay.com/itm/{lid}" if lid else None}
+
+    def sales_since(self, iso_ts):
+        r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=100&filter="
+                 + urllib.parse.quote(f"creationdate:[{iso_ts}..]"), self._h())
+        out = []
+        for o in r.get("orders", []):
+            li = o.get("lineItems") or [{}]
+            out.append({"id": o.get("orderId"), "title": li[0].get("title", ""),
+                        "amount": float((o.get("pricingSummary") or {}).get("priceSubtotal", {}).get("value", 0)),
+                        "qty": sum(int(x.get("quantity", 1)) for x in li) or 1})
+        return out
+
+
+class AmazonSP(Connector):
+    """Amazon Selling Partner API. Needs a Professional selling account ($39.99/mo), so MIDAS only uses it after
+    40+ Amazon sales a month; before that, Amazon listings are prepared for the owner to post in the Seller app."""
+    name, kind, keys = "amazon_sp", "marketplace", ["AMAZON_SP_CLIENT_ID", "AMAZON_SP_CLIENT_SECRET",
+                                                    "AMAZON_SP_REFRESH_TOKEN", "AMAZON_SELLER_ID"]
+    API = "https://sellingpartnerapi-na.amazon.com"
+    MKT = "ATVPDKIKX0DER"
+    _tok = (None, 0)
+
+    def _h(self):
+        import time as _t
+        tok, exp = AmazonSP._tok
+        if not tok or _t.time() > exp:
+            j = _form_token("https://api.amazon.com/auth/o2/token", None, None, {
+                "grant_type": "refresh_token", "refresh_token": config.secret("AMAZON_SP_REFRESH_TOKEN"),
+                "client_id": config.secret("AMAZON_SP_CLIENT_ID"), "client_secret": config.secret("AMAZON_SP_CLIENT_SECRET")})
+            tok, exp = j["access_token"], _t.time() + int(j.get("expires_in", 3600)) - 60
+            AmazonSP._tok = (tok, exp)
+        return {"x-amz-access-token": tok, "Accept": "application/json"}
+
+    def create_offer(self, sku, asin, price, quantity=5, product_type="PRODUCT"):
+        """Sell on an existing Amazon product page (offer only, matched by ASIN)."""
+        body = {"productType": product_type, "requirements": "LISTING_OFFER_ONLY", "attributes": {
+            "condition_type": [{"value": "new_new"}],
+            "merchant_suggested_asin": [{"value": asin, "marketplace_id": self.MKT}],
+            "purchasable_offer": [{"currency": "USD", "marketplace_id": self.MKT,
+                                   "our_price": [{"schedule": [{"value_with_tax": round(float(price), 2)}]}]}],
+            "fulfillment_availability": [{"fulfillment_channel_code": "DEFAULT", "quantity": int(quantity)}]}}
+        r = _req("PUT", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
+                 f"?marketplaceIds={self.MKT}", self._h(), body)
+        return {"external_id": sku, "status": r.get("status"), "issues": r.get("issues", [])}
+
+    def sales_since(self, iso_ts):
+        r = _req("GET", self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&CreatedAfter={urllib.parse.quote(iso_ts)}",
+                 self._h())
+        return [{"id": o.get("AmazonOrderId"), "title": "", "qty": int(o.get("NumberOfItemsShipped", 0) or 0) +
+                 int(o.get("NumberOfItemsUnshipped", 0) or 0) or 1,
+                 "amount": float((o.get("OrderTotal") or {}).get("Amount", 0))}
+                for o in (r.get("payload") or {}).get("Orders", []) if o.get("OrderStatus") != "Canceled"]
+
+
+ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP()]
 
 
 def get(name):
