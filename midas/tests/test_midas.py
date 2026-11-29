@@ -1629,9 +1629,10 @@ def test_every_property_and_buyer_site_wired(tmp_path, monkeypatch):
     from midas.db import DB
     monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
     db = DB(tmp_path / "m.db", quiet=True)
-    assert len(S.property_sites()) >= 40 and len(S.buyer_sites()) >= 18
+    assert len(S.property_sites()) >= 20 and len(S.buyer_sites()) >= 18
+    assert not any("auction" in x["name"].lower() or "homestore" in x["name"].lower() for x in S.property_sites())
     asked = []
-    fake = lambda q, n=8: asked.append(q) or [{"title": "812 E Locust St, Milwaukee, WI 53212", "snippet": "Foreclosure auction. Opening bid $45,000", "url": "u"}]
+    fake = lambda q, n=8: asked.append(q) or [{"title": "812 E Locust St, Milwaukee, WI 53212", "snippet": "Owner must sell, needs work. $45,000", "url": "u"}]
     for _ in range(6):
         S.discover(db, {"city": "Milwaukee", "state": "WI"}, search=fake)
     domains = {q.split()[0] for q in asked}
@@ -1647,3 +1648,15 @@ def test_every_property_and_buyer_site_wired(tmp_path, monkeypatch):
     assert n == len(S.buyer_sites("account")) and "Assignment price: $75,000" in posts[0]["body"]
     D.send(db, posts[0]["id"])
     assert any(t["title"].startswith("Post deal on") for t in db.get_setting("_human_tasks"))
+
+
+def test_no_auctions_or_bidding_only_wholesale_houses():
+    from midas import realestate as R, re_sites as S
+    assert not R.wholesalable({"type": "auction", "facts": "sheriff sale opening bid $40,000"})
+    assert not R.wholesalable({"facts": "HUD home bank-owned REO"})
+    assert R.wholesalable({"type": "pre-foreclosure notice", "facts": "notice of default filed, owner occupied"})
+    leads = S.discover(type("D", (), {"get_setting": lambda s, k: 0, "set_setting": lambda s, k, v: None})(),
+                       {"city": "Memphis", "state": "TN"},
+                       search=lambda q, n=8: [{"title": "100 Main St, Memphis, TN", "snippet": "Foreclosure auction, bid now", "url": "a"},
+                                              {"title": "200 Oak Ave, Memphis, TN", "snippet": "For sale by owner, as-is $60,000", "url": "b"}])
+    assert [l["address"] for l in leads] == ["200 Oak Ave"]

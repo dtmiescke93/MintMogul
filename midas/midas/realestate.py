@@ -103,8 +103,7 @@ def property_type(prop):
 
 
 LEAD_TYPES = ("tax delinquent", "probate", "code violation", "vacant", "pre-foreclosure notice", "expired listing",
-              "for sale by owner", "inherited", "tired landlord", "tax forfeited land", "vacant lots", "land bank",
-              "surplus property", "commercial code violation", "vacant commercial building", "apartment code violations")
+              "for sale by owner", "inherited", "tired landlord", "vacant lots", "commercial code violation", "vacant commercial building", "apartment code violations")
 
 # Fair Housing: these never appear in targeting, scoring, wording or pricing.
 PROTECTED = ("race", "color", "religion", "national origin", "sex", "gender", "familial status", "children", "disability",
@@ -129,6 +128,16 @@ def rules(db, state):
     return {"state": state, "kind": kind, "note": note, "allowed": allowed,
             "fix": None if allowed else ("get licensed or partner with a licensed agent" if kind in ("license", "restricted")
                                          else "register with the state first")}
+
+
+NO_AUCTION = ("auction", "sheriff", "tax sale", "tax deed", "tax forfeit", "bank-owned", "reo", "hud home", "homepath",
+              "homesteps", "land bank", "surplus", "trustee sale", "bid")
+
+
+def wholesalable(prop):
+    """Only houses whose owner can sign a purchase agreement: never auctions, bidding or bank/government-owned homes."""
+    t = f"{prop.get('type', '')} {prop.get('site', '')} {prop.get('facts', '')}".lower()
+    return not any(re.search(rf"\b{re.escape(w)}\b", t) for w in NO_AUCTION)
 
 
 def legal_states(db):
@@ -304,7 +313,7 @@ def source(db, markets=1, max_new=10):
             if added >= max_new or prop["address"].lower() in seen:
                 continue
             st = (prop.get("state") or m["state"]).upper()
-            if not rules(db, st)["allowed"]:
+            if not rules(db, st)["allowed"] or not wholesalable(prop):
                 continue
             seen.add(prop["address"].lower())
             p.append({"id": f"re{int(time.time())}{added}", **{k: v for k, v in prop.items() if k not in ("owner", "mailing_address")},

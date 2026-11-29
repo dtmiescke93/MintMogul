@@ -1,4 +1,5 @@
-"""Every website the real estate teams use to find PROPERTIES and BUYERS, and how MIDAS uses each one.
+"""Houses to WHOLESALE only: owners who can sign a contract. No auctions, no bidding, no bank/government-owned homes.
+Every website the real estate teams use to find PROPERTIES and BUYERS, and how MIDAS uses each one.
 
 access:
   open    official free data/API MIDAS reads directly (re_sources: Socrata, ArcGIS, Redfin)
@@ -13,34 +14,18 @@ import time
 # (name, domain, kind, access, cost, what MIDAS does with it, search terms for 'search' access)
 PROPERTY_SITES = [
     # free property data + lead lists
-    ("Propwire", "propwire.com", "property data, absentee, vacant, tax liens, pre-foreclosure, cash buyers", "export",
+    ("Propwire", "propwire.com", "property data, absentee, vacant, tax delinquent, pre-foreclosure, cash buyers", "export",
      "free (skip trace ~10c)", "owner exports lists; MIDAS imports leads and cash buyers", ""),
     ("County open data (Socrata)", "api.us.socrata.com", "code violations, vacant, tax delinquent, sales", "open", "free",
      "read daily", ""),
-    ("County GIS (ArcGIS Hub)", "hub.arcgis.com", "parcels, owners, tax foreclosure, sheriff sales", "open", "free", "read daily", ""),
+    ("County GIS (ArcGIS Hub)", "hub.arcgis.com", "parcels, owners, tax delinquent", "open", "free", "read daily", ""),
     ("Redfin Data Center", "redfin.com/news/data-center", "market stats for every metro", "open", "free", "market scoring", ""),
     ("Public records requests", "city / county offices", "code violations, tax delinquent, probate", "account", "free",
      "monthly request e-mails drafted", ""),
-    # government / agency REO
-    ("HUD Homestore", "hudhomestore.gov", "HUD-owned homes (REO)", "search", "free", "REO leads; investor bids after the owner-occupant period", "HUD home"),
-    ("Fannie Mae HomePath", "homepath.fanniemae.com", "Fannie Mae REO", "search", "free", "REO leads", "HomePath property"),
-    ("Freddie Mac HomeSteps", "homesteps.com", "Freddie Mac REO", "search", "free", "REO leads", "HomeSteps"),
-    ("USDA properties", "properties.sc.egov.usda.gov", "USDA REO (rural)", "search", "free", "REO leads", "USDA property for sale"),
-    ("GSA real property", "realestatesales.gov", "federal surplus real estate", "search", "free", "auction leads", "property auction"),
-    ("US Treasury auctions", "treasury.gov", "seized property auctions", "search", "free", "auction leads", "real property auction"),
-    # auctions / foreclosures
-    ("Auction.com", "auction.com", "foreclosure + REO auctions", "search", "free account to bid", "auction leads + comps", "foreclosure auction"),
-    ("Hubzu", "hubzu.com", "REO + short sale auctions", "search", "free account", "auction leads", "auction"),
-    ("Xome", "xome.com", "foreclosure + REO auctions", "search", "free account", "auction leads", "auction"),
-    ("RealtyBid / ServiceLink", "realtybid.com", "bank-owned auctions", "search", "free account", "auction leads", "auction"),
-    ("Williams & Williams", "williamsauction.com", "real estate auctions", "search", "free account", "auction leads", "auction"),
-    ("Bid4Assets", "bid4assets.com", "county tax-defaulted land sales", "search", "free account", "tax-sale leads", "tax sale"),
-    ("GovEase", "govease.com", "county tax lien / deed sales", "search", "free account", "tax-sale leads", "tax sale"),
-    ("LGBS tax sales", "taxsales.lgbs.com", "Texas & others tax sales", "search", "free", "tax-sale leads", "tax sale"),
-    ("Foreclosure.com", "foreclosure.com", "pre-foreclosure, auction, REO, tax", "search", "paid for details", "lead discovery", "pre-foreclosure"),
-    ("Equator", "equator.com", "bank REO + short sales", "search", "free", "REO leads", "foreclosure"),
-    ("PublicNoticeAds / state press notices", "publicnoticeads.com", "foreclosure + probate legal notices", "search", "free",
-     "pre-foreclosure + probate leads", "notice of sale foreclosure"),
+    # pre-foreclosure (owner still owns it; never the auction itself)
+    ("Foreclosure.com (pre-foreclosure only)", "foreclosure.com", "pre-foreclosure owners", "search", "paid for details", "pre-foreclosure leads", "pre-foreclosure"),
+    ("PublicNoticeAds / state press notices", "publicnoticeads.com", "pre-foreclosure + probate legal notices", "search", "free",
+     "contact the owner BEFORE any sale", "notice of default probate"),
     # listings (FSBO, stale, ugly) -- search results only, never scraped
     ("Zillow (FSBO, 90+ days, keywords)", "zillow.com", "for sale by owner, stale and fixer-upper listings", "search", "free",
      "agent and owner offers", "fixer upper"),
@@ -54,7 +39,6 @@ PROPERTY_SITES = [
     # land / commercial / other types
     ("LandWatch / Land.com", "landwatch.com", "land, lots, farms", "search", "free", "land leads", "land for sale owner"),
     ("LoopNet", "loopnet.com", "commercial listings", "search", "free", "commercial leads", "price reduced"),
-    ("Crexi", "crexi.com", "commercial listings + auctions", "search", "free account", "commercial leads", "auction"),
     ("MHVillage", "mhvillage.com", "mobile homes", "search", "free", "mobile home leads", "for sale by owner"),
     # paid data (only with a key)
     ("PropStream", "propstream.com", "nationwide data, lists, comps", "paid", "~$99/mo", "list pulls when funded", ""),
@@ -107,7 +91,7 @@ def buyer_sites(access=None):
 
 def _lead_type(name, kind):
     k = kind.lower()
-    for word, t in (("tax", "tax sale"), ("reo", "bank-owned (REO)"), ("auction", "auction"), ("fsbo", "for sale by owner"),
+    for word, t in (("tax", "tax delinquent"), ("fsbo", "for sale by owner"),
                     ("by owner", "for sale by owner"), ("pre-foreclosure", "pre-foreclosure notice"), ("probate", "probate"),
                     ("land", "land"), ("commercial", "commercial"), ("mobile", "mobile home"), ("stale", "stale/ugly listing")):
         if word in k:
@@ -130,13 +114,14 @@ def discover(db, market, per_day=8, search=None):
         for h in search(q, 8):
             txt = f"{h.get('title', '')} {h.get('snippet', '')}"
             a = _addr(txt)
-            if not a or a.lower() in seen:
+            from .realestate import wholesalable
+            if not a or a.lower() in seen or not wholesalable({"facts": txt}):     # skip auctions / REO / bidding
                 continue
             seen.add(a.lower())
             leads.append({"address": a, "city": market.get("city", ""), "state": market.get("state", ""),
                           "type": _lead_type(s["name"], s["kind"]), "list_price": _price(txt), "source": h.get("url", ""),
                           "site": s["name"], "facts": txt[:300],
-                          "listed": s["name"].split(" ")[0] in ("Zillow", "Realtor.com", "Redfin", "LoopNet", "Crexi")})
+                          "listed": s["name"].split(" ")[0] in ("Zillow", "Realtor.com", "Redfin", "LoopNet")})
     return leads
 
 
