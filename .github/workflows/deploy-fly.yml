@@ -18,7 +18,7 @@ on:
       org:
         description: "Fly organization slug the app lives in"
         required: true
-        default: "dtmiescke93-gmail-com"
+        default: "personal"   # personal tokens see your own account as "personal"
       mainnet:
         description: "Use Base mainnet with the CDP facilitator (needs CDP keys). false = Base Sepolia test network"
         type: boolean
@@ -55,7 +55,17 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@master
       - name: Create app and volume if they don't exist
         run: |
-          flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org "$ORG"
+          echo "Organizations this token can use:"; flyctl orgs list || true
+          if ! flyctl apps list --json | grep -qi "\"name\": *\"$APP\""; then
+            # try the requested org, then the token's personal org (personal tokens call it "personal")
+            created=""
+            for o in "$ORG" personal; do
+              [ -n "$o" ] || continue
+              if flyctl apps create "$APP" --org "$o"; then created="$o"; break; fi
+            done
+            [ -n "$created" ] || { echo "::error::could not create $APP in '$ORG' or 'personal'; see the org list above"; exit 1; }
+            echo "created $APP in org $created"
+          fi
           flyctl volumes list -a "$APP" --json | grep -qi '"name": *"mintmogul_data"' || \
             flyctl volumes create mintmogul_data --size 1 --region iad -a "$APP" --yes
       - name: Set settings (stored as Fly secrets, never in the repo)
