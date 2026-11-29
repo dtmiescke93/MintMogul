@@ -14,7 +14,7 @@ on:
       app:
         description: "Fly app name (becomes https://<name>.fly.dev; must be unique on Fly)"
         required: true
-        default: "mintmogul-dt"
+        default: "mintmogul"
       org:
         description: "Fly organization slug the app lives in"
         required: true
