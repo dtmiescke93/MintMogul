@@ -496,6 +496,15 @@ def t_compliance_done(product_id):
     return compliance_done(get_db(), int(product_id))
 
 
+def t_programs(site="", trademark=""):
+    """Every Amazon/Walmart/eBay/Etsy/TikTok/Target/Shopify program: qualifies yet? set trademark='yes' once registered."""
+    from . import programs
+    db = get_db()
+    if trademark:
+        db.set_setting("trademark", trademark.lower() in ("yes", "true", "1"))
+    return [p for p in programs.status(db) if not site or p["site"].lower() == site.lower()]
+
+
 def t_walmart_gaps(action="list", id="", approve=True):
     """Walmart gaps: items shoppers want that are out of stock, sourced from wholesale. action: list | scan | decide."""
     from . import walmart_gaps
@@ -582,6 +591,8 @@ TOOLS = {
                      {"avenue": "line (optional)", "switch_on": "comma list of sites (optional)"}),
     "compliance_done": (t_compliance_done, "certificate/approval/license is in hand for a regulated product; continue",
                         {"product_id": "id"}),
+    "programs": (t_programs, "every marketplace program and whether we qualify yet", {"site": "Amazon|Walmart|eBay|... (optional)",
+                 "trademark": "yes once our brand trademark is registered (optional)"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),

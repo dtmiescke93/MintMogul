@@ -1386,3 +1386,26 @@ def test_anything_legal_goes_to_big_marketplaces_unless_their_rules_refuse(tmp_p
     sb = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (b,)), {})
     assert set(sa["connect_batch"]) == {"Amazon", "Walmart", "eBay"} and sb["connect_batch"] == []
     assert "Amazon" in {p["site"] for p in syndicate.plan("kdp_books")}
+
+
+def test_programs_unlock_from_real_sales_and_paid_ones_need_profit(tmp_path):
+    from midas import programs, sales_sync
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert len(programs.P) >= 60
+    db.set_setting("marketplaces_on", ["Walmart", "eBay"])
+    first = programs.daily(db)["asked"]
+    assert "Walmart: Marketplace seller account" in first and "Walmart: Walmart Connect (search ads)" not in first
+    db.insert("products", name="Pour Over Set", avenue="dropshipping", niche="", status="live")
+    sales_sync.record_sale(db, "Pour Over Set", 40.0, 1, "walmart", sale_id="w1")
+    again = programs.daily(db)["asked"]
+    assert "Walmart: Walmart Connect (search ads)" in again and "Walmart: Marketplace seller account" not in again
+    assert programs.metrics(db)["sales"]["Walmart"] == 1
+
+
+def test_marketplace_setup_tasks_run(tmp_path):
+    from midas import syndicate
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    db.insert("products", name="Retro Cat Tee", avenue="print_on_demand", niche="", status="live")
+    assert "Amazon" in syndicate.setup_tasks(db)

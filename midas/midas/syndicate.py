@@ -157,7 +157,7 @@ def setup_tasks(db, board=None):
     """One-time setup task per site that fits a line MIDAS is selling and isn't switched on yet."""
     from .board import Board
     board = board or Board(db)
-    lines = {r["avenue"] for r in db.all("SELECT DISTINCT avenue FROM products WHERE status IN ('testing','winner','scaling','live')")}
+    lines = {r["avenue"] for r in db.q("SELECT DISTINCT avenue FROM products WHERE status IN ('testing','winner','scaling','live')")}
     done = set(db.get_setting("_marketplace_setup_asked") or [])
     added = []
     for site, (how, fits, setup, fees) in SITES.items():
