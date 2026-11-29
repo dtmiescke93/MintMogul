@@ -59,6 +59,8 @@ def facts(mdb, mm_db=None, status=None):
         videos += len([i for i in (json.loads(fq) if isinstance(fq, str) else fq) if i.get("status") == "needs_yes"])
         rp = mdb.get_setting("re_pipeline") or []
         videos += len([i for i in (json.loads(rp) if isinstance(rp, str) else rp) if i.get("stage") == "offer_needs_yes"])
+        ro = mdb.get_setting("re_outbox") or []
+        videos += len([i for i in (json.loads(ro) if isinstance(ro, str) else ro) if i.get("status") == "ready"])
         wg = mdb.get_setting("walmart_gaps") or []
         videos += len([i for i in (json.loads(wg) if isinstance(wg, str) else wg) if i.get("status") == "needs_yes"])
         try:

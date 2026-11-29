@@ -239,3 +239,66 @@ def score_market(m):
     band = 1.0 if price and 90_000 <= price <= 350_000 else (0.5 if price and price <= 500_000 else 0.2)
     return round(0.3 * clip(m.get("days_on_market"), 15, 90) + 0.25 * clip(m.get("price_drops"), 0.05, 0.4)
                  + 0.2 * clip(m.get("homes_sold"), 100, 3000) + 0.25 * band, 3)
+
+
+# ------------------------------------------------------------------------------------- valuation picture
+def _addr_key(a):
+    a = (a or "").upper()
+    a = re.sub(r"\b(STREET|ST\.?)\b", "ST", a)
+    a = re.sub(r"\b(AVENUE|AVE\.?)\b", "AVE", a)
+    a = re.sub(r"\b(ROAD|RD\.?)\b", "RD", a)
+    a = re.sub(r"\b(DRIVE|DR\.?)\b", "DR", a)
+    return re.sub(r"[^A-Z0-9 ]", "", a).split(" APT")[0].strip()
+
+
+def property_history(prop, market, get=_get):
+    """This property's own past recorded sales (same address), newest first."""
+    k = _addr_key(prop.get("address"))
+    return sorted([s for s in sales(market, get) if _addr_key(s["address"]) == k], key=lambda s: s.get("date") or "", reverse=True)
+
+
+def area_values(prop, get=_get):
+    """Assessed / market values of parcels around it (same zip, else same street) from the county parcel layer."""
+    vals = []
+    try:
+        for ds in arcgis_datasets(f"{prop.get('city', '')} {prop.get('state', '')} parcels assessed value", 2, get):
+            url = ds["url"] if re.search(r"/\d+$", ds["url"]) else ds["url"].rstrip("/") + "/0"
+            z = prop.get("zip")
+            where = f"ZIP='{z}' OR ZIPCODE='{z}' OR ZIP5='{z}'" if z else "1=1"
+            for f in get(url + "/query?" + urllib.parse.urlencode({"where": where, "outFields": "*", "returnGeometry": "false",
+                                                                   "resultRecordCount": 300, "f": "json"})).get("features", []):
+                v = _field(f.get("attributes", {}), "market_value", "total_value", "assessed", "appraised", "totval", "fair_market")
+                try:
+                    v = float(re.sub(r"[^\d.]", "", v)) if v else 0
+                except ValueError:
+                    v = 0
+                if v > 1000:
+                    vals.append(v)
+            if vals:
+                break
+    except Exception:
+        pass
+    vals.sort()
+    return {"n": len(vals), "median": vals[len(vals) // 2] if vals else None,
+            "p25": vals[len(vals) // 4] if vals else None, "p75": vals[3 * len(vals) // 4] if vals else None}
+
+
+def market_now(prop, cache=None, get=_get):
+    """Where the local market is now: metro median price, year-over-year change, days on market, price drops."""
+    try:
+        rows = redfin_markets(get=get, cache=cache)
+    except Exception:
+        return {}
+    city, st = (prop.get("city") or "").lower(), (prop.get("state") or "").upper()
+    m = next((r for r in rows if r.get("state") == st and city and city in r["region"].lower()), None) or \
+        next((r for r in rows if r.get("state") == st), None)
+    return m or {}
+
+
+def valuation(prop, market, cache=None, get=_get):
+    """Everything the Underwriter and the auditor compare against: own history, nearby sold comps, area values, market."""
+    c = comps(prop, market, get)
+    prices = sorted(x["price"] for x in c if x.get("price"))
+    return {"history": property_history(prop, market, get)[:5], "comps": c,
+            "comps_median": prices[len(prices) // 2] if prices else None, "comps_n": len(prices),
+            "area_values": area_values(prop, get), "market_now": market_now(prop, cache, get)}

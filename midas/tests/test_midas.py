@@ -1464,6 +1464,8 @@ def test_real_estate_teams_source_underwrite_audit_and_respect_state_law(tmp_pat
                "Underwrite": {"arv": 200000, "repairs": 30000, "fee": 10000, "mao": 99999999, "offer_low": 95000,
                               "offer_high": 100000, "confidence": .7, "comps": [1, 2, 3]},
                "Independently": {"arv": 195000, "repairs": 32000, "best_for_seller": "assign", "exits": []}}
+    from midas import config
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
     monkeypatch.setattr(R, "_ask", lambda prompt, default: next((v for k, v in answers.items() if prompt.startswith(k)), default))
     monkeypatch.setattr(R, "_search", lambda q, n=8: [{"title": "t", "snippet": "s", "url": "u"}])
     assert R.source(db)["new_leads"] == 1
@@ -1542,3 +1544,44 @@ def test_every_buyer_gets_every_deal(tmp_path):
     db.set_setting("re_buyers", db.get_setting("re_buyers") + [{"name": "Texas Land Co", "market": "Austin, TX"}])
     d = R.Dispositions().run(db, {"address": "Lot 4", "state": "WI", "ptype": "land"}, {"arv": 50000, "repairs": 0})
     assert set(d["buyers"]) == {"Lake Capital LLC", "First-time buyer Sam", "Texas Land Co"}
+
+
+def test_real_estate_sales_team_packets_outbox_and_profit_rules(tmp_path, monkeypatch):
+    from midas import config, realestate as R, re_desk as D
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("re_company", "Northside Home Buyers")
+    replies = {"Read this seller": None}
+    monkeypatch.setattr(D, "_ask", lambda prompt, default: replies.get("intent") if prompt.startswith("Read this seller")
+                        else {"subject": "Re: 12 Oak St", "body": "Thank you for getting back to me."})
+    deal = {"id": "re1", "address": "12 Oak St", "city": "Milwaukee", "state": "WI", "ptype": "single_family",
+            "stage": "underwritten", "seller": {"owner": "J. Doe", "email": "jdoe@example.com"},
+            "underwriting": {"arv": 200000, "repairs": 30000, "fee": 10000, "mao": 100000, "offer_low": 90000,
+                             "offer_high": 95000, "confidence": .7},
+            "valuation": {"history": [{"date": "2015-04-01", "price": 120000}], "comps": [{"address": "5 Elm", "date": "2026-10-01", "price": 195000}],
+                          "comps_median": 195000, "comps_n": 3, "area_values": {"n": 40, "median": 150000}, "market_now": {"region": "Milwaukee, WI"}},
+            "audit": {"ok": True}, "offer": {"disclosure": "WHOLESALER DISCLOSURE (WI): ..."}}
+    db.set_setting("re_pipeline", [deal])
+    R.work(db)
+    d = R._pipe(db)[0]
+    assert d["stage"] == "offer_needs_yes" and Path(d["files"]["offer_letter"]).exists() and Path(d["files"]["value_report"]).exists()
+    item = [i for i in D._outbox(db) if i["kind"] == "offer"][0]
+    assert item["status"] == "ready" and item["to"] == "jdoe@example.com" and len(item["files"]) == 2
+    sent = []
+    assert D.send(db, item["id"], smtp=sent.append)["sent"] == [item["id"]] and sent[0]["To"] == "jdoe@example.com"
+    # seller counters above our ceiling -> counter in the middle, never above MAO
+    replies["intent"] = {"intent": "counter", "price": 130000}
+    r = R.reply(db, "re1", "I'd need 130k")
+    assert r["decision"] == "counter" and r["price"] <= 100000
+    replies["intent"] = {"intent": "counter", "price": 99000}
+    r = R.reply(db, "re1", "ok 99k")
+    assert r["decision"] == "accept" and r["price"] == 99000 and R._pipe(db)[0]["stage"] == "agreement_out"
+    R.decide(db, "re1", "signed")
+    # buyers: below minimum fee -> decline; any offer with profit gets accepted (more is better, never forced)
+    assert R.reply(db, "re1", party="buyer", buyer="a@x.com", amount=100500)["decision"] == "decline"
+    assert R.reply(db, "re1", party="buyer", buyer="b@x.com", amount=106000)["decision"] == "counter"
+    r = R.reply(db, "re1", party="buyer", buyer="c@x.com", amount=104000)
+    assert r["decision"] == "accept" and R._pipe(db)[0]["assignee"] == "b@x.com"       # best offer wins
+    R.decide(db, "re1", "assigned")
+    assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 7000

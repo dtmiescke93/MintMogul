@@ -293,10 +293,11 @@ class Underwriter:
     def run(self, db, deal):
         try:
             from . import re_sources
-            comps = re_sources.comps(deal, {"city": deal.get("city"), "state": deal["state"]})
+            val = re_sources.valuation(deal, {"city": deal.get("city"), "state": deal["state"]}, cache=_REDFIN)
         except Exception:
-            comps = []
-        comps = comps or _search(f"\"{deal['address']}\" OR {deal.get('city', '')} {deal['state']} recently sold homes comparable", 8)
+            val = {}
+        deal["valuation"] = val
+        comps = val.get("comps") or _search(f"\"{deal['address']}\" OR {deal.get('city', '')} {deal['state']} recently sold homes comparable", 8)
         kind = deal.get("ptype") or property_type(deal)
         how = {"arv_70": "after-repair value (ARV) from sold comps, repair estimate, max allowable offer = 70% of ARV "
                          "minus repairs minus our fee",
@@ -307,8 +308,15 @@ class Underwriter:
         u = _ask(f"Underwrite this {kind.replace('_', ' ')} property from the comps: {how}. Also a fair offer range "
                  "for the seller and confidence 0-1. Use property facts and comps only. Return {\"arv\": n, \"repairs\": "
                  "n, \"fee\": n, \"mao\": n, \"offer_low\": n, \"offer_high\": n, \"confidence\": n, \"comps\": [..], "
-                 "\"notes\": \"...\"}.\n" + json.dumps({"deal": deal, "comps": comps})[:7000], {})
+                 "\"notes\": \"...\"}. Compare against: this property's own past sales, the nearby sold comps, the "
+                 "assessed values of the properties around it, and where the local market is now.\n"
+                 + json.dumps({"deal": deal, "comps": comps})[:8000], {})
         u["ptype"] = kind
+        med, n = val.get("comps_median"), val.get("comps_n") or 0
+        if u.get("arv") and med and n >= 3 and not (0.6 * med <= float(u["arv"]) <= 1.6 * med) and kind != "land":
+            u["notes"] = (u.get("notes") or "") + f" | ARV {u['arv']} far from comps median {med}: capped"
+            u["arv"] = round(min(max(float(u["arv"]), 0.6 * med), 1.6 * med), 0)
+            u["confidence"] = min(float(u.get("confidence") or .5), .5)
         if u.get("arv"):
             cap = {"arv_70": .7, "income": .8, "land_ppa": .5}[PROPERTY_TYPES[kind]["method"]]
             u["mao"] = round(min(float(u.get("mao") or 1e12), cap * float(u["arv"]) - float(u.get("repairs") or 0)
@@ -323,12 +331,21 @@ class BiasAuditor:
         flags = []
         if not fair_housing_ok(json.dumps(deal) + json.dumps(u)):
             flags.append("fair housing: a protected trait appears in the deal file")
-        if not u.get("arv") or float(u.get("confidence") or 0) < 0.5 or len(u.get("comps") or []) < 3:
+        val = deal.get("valuation") or {}
+        n_comps = max(len(u.get("comps") or []), val.get("comps_n") or 0)
+        if not u.get("arv") or float(u.get("confidence") or 0) < 0.5 or n_comps < 3:
             flags.append("thin evidence: under 3 comps or low confidence")
-        own = _ask("Independently estimate ARV and repairs for this property from public comps you would expect, and list "
+        last = (val.get("history") or [{}])[0].get("price")
+        av = (val.get("area_values") or {}).get("median")
+        if u.get("arv") and last and float(u["arv"]) < 0.6 * float(last):
+            flags.append(f"value {u['arv']} is far below this property's own last sale ({last}): explain or re-check")
+        if u.get("offer_high") and av and float(u["offer_high"]) > 1.5 * float(av) and (u.get("ptype") or "") != "commercial":
+            flags.append(f"offer above the area's typical assessed value ({av}): check we aren't overpaying")
+        own = _ask("Independently estimate ARV and repairs for this property from its past sales, the nearby sold comps, the "
+                   "area's assessed values and the current market (data below), and list "
                    "every exit (assign, double close, refer to a licensed agent for a listing, novation, pass) with which "
                    "is best for the SELLER and which for us. Return {\"arv\": n, \"repairs\": n, \"best_for_seller\": ..., "
-                   "\"exits\": [..]}.\n" + json.dumps(deal)[:3000], {})
+                   "\"exits\": [..]}.\n" + json.dumps(deal)[:6000], {})
         if own.get("arv") and u.get("arv") and abs(float(own["arv"]) - float(u["arv"])) / float(u["arv"]) > 0.2:
             flags.append(f"ARV disagreement: underwriter {u['arv']} vs auditor {own['arv']}")
         floor = PROPERTY_TYPES.get(u.get("ptype") or property_type(deal), PROPERTY_TYPES["single_family"])["floor"]
@@ -410,11 +427,16 @@ def work(db, max_deals=5):
             c = Compliance().run(db, d, offer)
             d.update(offer=offer, compliance=c, stage="offer_needs_yes" if c["ok"] else "blocked")
             if c["ok"]:
-                b.add_human_task("re_offer", f"Real estate: review offer for {d['address'][:40]} "
+                from . import re_desk
+                item = re_desk.prepare_offer(db, d)                 # letter + value report, ready to send
+                d["outbox_item"] = item["id"] if item else None
+                b.add_human_task("re_offer", f"Real estate: read + Send offer for {d['address'][:40]} "
                                  f"(${d['underwriting'].get('offer_low', 0):,.0f}-{d['underwriting'].get('offer_high', 0):,.0f})")
             moved += 1
         elif d["stage"] == "under_contract" and not d.get("dispo"):
             d["dispo"] = Dispositions().run(db, d, d["underwriting"])
+            from . import re_desk
+            d["dispo"]["queued"] = re_desk.prepare_dispo(db, d)    # deal sheet to every buyer, one tap
             b.add_human_task("re_dispo", f"Real estate: send deal sheet for {d['address'][:40]} to all {len(d['dispo']['buyers'])} buyers")
             moved += 1
     _save(db, p)
@@ -427,10 +449,14 @@ def decide(db, deal_id, action, amount=0):
     for d in p:
         if d["id"] == deal_id:
             if action == "approve_offer" and d["stage"] == "offer_needs_yes":
-                d["stage"] = "offer_sent"
-            elif action == "signed" and d["stage"] in ("offer_sent", "offer_needs_yes"):
+                from . import re_desk
+                if d.get("outbox_item"):
+                    re_desk.send(db, d["outbox_item"])
+                d["stage"], d["sent_ts"] = "offer_sent", time.time()
+            elif action == "signed" and d["stage"] in ("offer_sent", "offer_needs_yes", "agreement_out"):
                 d["stage"] = "under_contract"
             elif action == "assigned" and d["stage"] == "under_contract":
+                amount = amount or (float(d.get("assignment_price") or 0) - float(d.get("agreed_price") or 0))
                 d["stage"], d["fee"] = "closed", float(amount)
                 from . import sales_sync
                 sales_sync.record_sale(db, f"Assignment: {d['address']}", float(amount), 1, "real_estate", sale_id=deal_id)
@@ -441,6 +467,25 @@ def decide(db, deal_id, action, amount=0):
     return {"error": "no such deal"}
 
 
+def reply(db, deal_id, text="", party="seller", buyer="", amount=0):
+    """A message came back (email via n8n, or the owner pastes a call/text). The sales team answers, ready to send."""
+    from . import re_desk
+    p = _pipe(db)
+    d = next((x for x in p if x["id"] == deal_id), None)
+    if not d:
+        return {"error": "no such deal"}
+    n = re_desk.Negotiator()
+    r = n.buyer_offer(db, d, buyer, amount) if party == "buyer" else n.seller_reply(db, d, text)
+    _save(db, p)
+    return r
+
+
 def run(db):
-    """Both teams, every day: sourcing never stops; the deal desk moves every deal forward."""
-    return {"sourcing": source(db), "deal_desk": work(db)}
+    """Both teams + the sales team, every day: sourcing never stops; the deal desk moves every deal forward;
+    the relationship manager prepares follow-ups (all waiting for the owner's Send)."""
+    from . import re_desk
+    out = {"sourcing": source(db), "deal_desk": work(db)}
+    p = _pipe(db)
+    out["relationships"] = re_desk.RelationshipManager().run(db, p)
+    _save(db, p)
+    return out

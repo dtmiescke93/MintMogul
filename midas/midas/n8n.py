@@ -88,6 +88,11 @@ def handle(db, action, data, engine=None):
             channels.mark_uploaded(db, str(data.get("id", "")), str(data.get("url", ""))[:300])
             return {"ok": True}
         return {"ok": True, "item": channels.decide(db, str(data.get("id", "")), bool(data.get("approve")))}
+    if action == "re_reply":                            # replies to deal emails, forwarded by n8n
+        from . import realestate
+        return realestate.reply(db, str(data.get("deal_id", "")), text=str(data.get("text", ""))[:4000],
+                                party=str(data.get("party") or "seller"), buyer=str(data.get("from", ""))[:120],
+                                amount=float(data.get("amount") or 0))
     if action == "sale":
         if not data.get("sale_id"):
             return {"ok": False, "error": "sale_id required (so the same email is never counted twice)"}

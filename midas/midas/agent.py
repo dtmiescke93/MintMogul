@@ -536,8 +536,22 @@ def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_
     for key, val in (("re_licensed_states", licensed_state), ("re_registered_states", registered_state)):
         if val:
             db.set_setting(key, sorted(set(db.get_setting(key) or []) | {val.upper()}))
-    if buyer_name:
+    if buyer_name and action != "buyer_offer":
         return {"buyers": realestate.add_buyer(db, buyer_name, buyer_contact)}
+    from . import re_desk
+    if action == "outbox":
+        return [{k: i[k] for k in ("id", "to", "subject", "kind", "files")} for i in re_desk._outbox(db) if i["status"] == "ready"][:40]
+    if action == "send":
+        return re_desk.send(db, str(id) or "all")
+    if action == "seller_reply":
+        return realestate.reply(db, str(id), text=str(buyer_contact or ""), party="seller")
+    if action == "buyer_offer":
+        return realestate.reply(db, str(id), party="buyer", buyer=buyer_name, amount=float(amount or 0))
+    if action == "setup":
+        for k, v in (("re_company", licensed_state), ("re_signer", registered_state)):
+            if v:
+                db.set_setting(k, v)
+        return {"company": db.get_setting("re_company"), "signer": db.get_setting("re_signer")}
     if action == "run":
         return realestate.run(db)
     if action == "rules":
@@ -638,8 +652,9 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
-    "real_estate": (t_real_estate, "real estate wholesaling teams: list/run deals, approve offers, mark signed/assigned, "
-                    "state rules", {"action": "list|run|approve_offer|signed|assigned|pass|rules", "id": "deal id",
+    "real_estate": (t_real_estate, "real estate teams. list|run|outbox|send (id or all)|approve_offer|signed|assigned|pass|"
+                    "rules|seller_reply (id, buyer_contact=their message)|buyer_offer (id, buyer_name, amount)|setup "
+                    "(licensed_state=company name, registered_state=your name)", {"action": "list|run|approve_offer|signed|assigned|pass|rules", "id": "deal id",
                     "amount": "fee", "licensed_state": "XX", "registered_state": "XX"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
