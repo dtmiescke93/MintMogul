@@ -1,7 +1,7 @@
 """Real estate SALES TEAM + OUTBOX: every deal is set up ready to send; the owner reads it and taps Send.
 
   Packager            professional PDFs per deal: offer letter, purchase agreement draft (assignment clause + state
-                      wholesaler disclosure + attorney-review notice), value report (own past sales, nearby sold comps,
+                      wholesaler disclosure), value report (own past sales, nearby sold comps,
                       area assessed values, market now), buyer deal sheet.
   Negotiator          reads every reply (seller or buyer) and answers within the money rules:
                         seller: never above the max offer (MAO) that keeps our minimum profit; meet in the middle up
@@ -133,20 +133,21 @@ def offer_letter(db, deal, cfg):
 def purchase_agreement(db, deal, cfg, price=None):
     u, o = deal.get("underwriting") or {}, deal.get("offer") or {}
     price = price or u.get("offer_high")
-    blocks = ["<b>DRAFT for attorney review. Use your state's standard purchase agreement form where one is required.</b>",
-              f"<b>Property:</b> {deal['address']}, {deal.get('city', '')} {deal['state']}",
+    blocks = [f"<b>Property:</b> {deal['address']}, {deal.get('city', '')} {deal['state']}",
               f"<b>Seller:</b> {(deal.get('seller') or {}).get('owner') or '________________'}",
               f"<b>Buyer:</b> {cfg['company']} and/or assigns (buyer intends to assign; the assignee closes and pays)",
               f"<b>Purchase price:</b> {_money(price)}  |  <b>Earnest money:</b> $500 held by the title company within 3 business days",
               "<b>Inspection period:</b> 14 days after acceptance; buyer may cancel during this period for any reason, "
               "including not finding an assignee, and the earnest money is returned.",
-              "<b>Closing:</b> on or before 30 days after acceptance at a licensed title company, by the buyer or its "
-              "assignee; the assignee pays standard buyer costs and the assignment fee.",
+              "<b>Closing:</b> on or before 30 days after acceptance at "
+              + (((db.get_setting("re_title") or {}).get(f"{deal['state']}|{deal.get('city', '')}") or [{}])[0].get("name")
+                 or "a licensed title company") + ", by the buyer or its assignee; the assignee pays standard buyer "
+              "costs and the assignment fee.",
               "<b>Condition:</b> sold as-is. <b>Access:</b> reasonable access for buyer and partners to view the property.",
               "<b>Assignment:</b> buyer may assign this agreement; any assignee takes on all buyer obligations.",
               "<b>Wholesaler disclosure:</b> " + (o.get("disclosure") or ""),
               "Seller ____________________ Date ______        Buyer ____________________ Date ______"]
-    return _pdf(_dir(db, deal) / "purchase_agreement_DRAFT.pdf", "Purchase Agreement (Draft)", blocks, cfg)
+    return _pdf(_dir(db, deal) / "purchase_agreement.pdf", "Purchase and Sale Agreement", blocks, cfg)
 
 
 def deal_sheet(db, deal, cfg, price):

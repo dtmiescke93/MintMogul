@@ -1600,3 +1600,25 @@ def test_assignment_only_caps_unlicensed_wisconsin_deals(tmp_path):
     assert R.rules(db, "WI")["allowed"]
     off = R.Acquisitions().run(db, {"address": "1 A St", "state": "OH", "seller": {}}, {"offer_low": 1, "offer_high": 2})
     assert "does not intend to take title" in off["disclosure"]
+
+
+def test_wholesale_playbook_from_videos(tmp_path, monkeypatch):
+    from midas import config, realestate as R, re_hunt as H, re_desk as D
+    from midas.db import DB
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    db = DB(tmp_path / "m.db", quiet=True)
+    monkeypatch.setattr(R, "_search", lambda q, n=8: [
+        {"title": "4521 N 35th St, Milwaukee, WI 53209 | fixer upper", "snippet": "Handyman special, as-is, cash only. $89,900. 120 days on market", "url": "u1"},
+        {"title": "Acme Homes | Milwaukee home builders", "snippet": "new construction", "url": "acme.example"}])
+    st = H.stale_listings({"city": "Milwaukee", "state": "WI"})
+    assert st[0]["address"].startswith("4521 N 35th St") and st[0]["list_price"] == 89900 and "handyman special" in st[0]["ugly_words"]
+    assert H.more_buyers(db, {"city": "Milwaukee", "state": "WI"}) >= 1
+    assert H.records_requests(db, {"city": "Milwaukee", "state": "WI"}, D._cfg(db)) == 3
+    assert H.records_requests(db, {"city": "Milwaukee", "state": "WI"}, D._cfg(db)) == 0          # monthly, not daily
+    n = H.import_csv(db, "Owner Name,Mailing Address\nLake Capital LLC,PO Box 9\n", "buyers")
+    assert n == 1 and any(b["name"] == "Lake Capital LLC" for b in db.get_setting("re_buyers"))
+    deal = {"id": "x", "address": st[0]["address"], "state": "WI", "list_price": 89900, "listed": True,
+            "underwriting": {"offer_high": 60000, "mao": 62000}, "offer": {"disclosure": "WHOLESALER DISCLOSURE"}}
+    item = H.agent_offer(db, deal, D._cfg(db))
+    assert "Option A (cash): $60,000" in item["body"] and "Option B (seller finance)" in item["body"]
+    assert "Do Not Call" in H.call_script(deal, D._cfg(db))

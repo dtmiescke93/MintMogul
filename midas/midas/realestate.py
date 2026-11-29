@@ -22,7 +22,7 @@ DEAL DESK (works every live deal end to end)
                   A deal the auditor flags does not reach the owner as "go".
 
 The owner approves every offer, signs every contract, and sends (or approves) every letter. MIDAS never auto-calls
-or auto-texts sellers. Contract text is a template for a local real estate attorney to review once per state.
+or auto-texts sellers.
 """
 import json
 import re
@@ -61,7 +61,7 @@ STATE_RULES = {
     "AZ": ("disclosure", "disclosure + advertising rules"), "LA": ("disclosure", "disclosure + cancellation rights"),
     "NY": ("restricted", "heavily enforced: no public marketing of the property"),
 }
-STATUTE = {"WI": "Wis. Stat. 710.13"}   # verified citations only; add others after an attorney confirms them
+STATUTE = {"WI": "Wis. Stat. 710.13"}   # verified citations only
 
 # Unlicensed assignment-only deals allowed per 12 months (pattern / count rules). Licensed = no cap.
 YEARLY_CAP = {"WI": 4, "IL": 1, "VA": 1}
@@ -285,9 +285,20 @@ def source(db, markets=1, max_new=10):
     p = _pipe(db)
     seen = {x["address"].lower() for x in p}
     added = 0
+    from . import re_hunt, re_desk
     for m in MarketScout().run(db, markets):
         BuyerScout().run(db, m)
-        for prop in ListBuilder().run(db, m):
+        for step in (lambda: re_hunt.more_buyers(db, m), lambda: re_hunt.title_companies(db, m),
+                     lambda: re_hunt.records_requests(db, m, re_desk._cfg(db))):
+            try:
+                step()
+            except Exception as e:
+                db.log("warn", "real_estate", f"sourcing step failed: {e}")
+        try:
+            extra = re_hunt.stale_listings(m)
+        except Exception:
+            extra = []
+        for prop in ListBuilder().run(db, m) + extra:
             if added >= max_new or prop["address"].lower() in seen:
                 continue
             st = (prop.get("state") or m["state"]).upper()
@@ -377,7 +388,7 @@ class Acquisitions:
                       "agreement to another buyer (the assignee), who will close and pay the purchase price, and the "
                       "buyer will be paid an assignment fee by the assignee. If no assignee is found during the "
                       "inspection period, the buyer may cancel and the earnest money is returned. You may wish to "
-                      "consult a licensed real estate agent or attorney before signing."
+                      "talk with a licensed real estate agent before signing."
                       + (f" This notice is given under {STATUTE[deal['state']]}." if deal["state"] in STATUTE else ""))
         letter = (f"Hello {deal.get('seller', {}).get('owner') or 'Property Owner'},\n\nI'd like to make an offer on "
                   f"{deal['address']}, as-is, with a cash buyer from my network closing on your timeline. Based on recent sales nearby I could offer "
@@ -385,7 +396,7 @@ class Acquisitions:
                   "you're welcome to compare this with listing through a real estate agent.\n\n" + disclosure +
                   "\n\nReply STOP and I won't contact you again.")
         return {"letter": letter, "disclosure": disclosure, "contract": "purchase agreement (state form) with assignment "
-                "clause + the disclosure above, signed BEFORE or AT signing; attorney-reviewed template"}
+                "clause + the disclosure above, given before or at signing"}
 
 
 class Compliance:
@@ -425,7 +436,7 @@ class Dispositions:
         return {"buyers": [b["name"] for b in buyers], "deal_sheet": f"[{kind.replace('_', ' ')}] " + sheet, "notice": notice}
 
 
-def work(db, max_deals=5):
+def work(db, max_deals=20):
     """Deal desk cycle: every lead moves one stage; anything that needs a human stops at the owner's yes."""
     p = _pipe(db)
     from .board import Board
@@ -444,8 +455,13 @@ def work(db, max_deals=5):
             c = Compliance().run(db, d, offer)
             d.update(offer=offer, compliance=c, stage="offer_needs_yes" if c["ok"] else "blocked")
             if c["ok"]:
-                from . import re_desk
-                item = re_desk.prepare_offer(db, d)                 # letter + value report, ready to send
+                from . import re_desk, re_hunt
+                cfg = re_desk._cfg(db)
+                if d.get("listed"):                                  # on the market: offer goes to the listing agent
+                    item = re_hunt.agent_offer(db, d, cfg)
+                else:                                                # off market: letter + value report to the owner
+                    item = re_desk.prepare_offer(db, d)
+                    d["call_script"] = re_hunt.call_script(d, cfg)
                 d["outbox_item"] = item["id"] if item else None
                 b.add_human_task("re_offer", f"Real estate: read + Send offer for {d['address'][:40]} "
                                  f"(${d['underwriting'].get('offer_low', 0):,.0f}-{d['underwriting'].get('offer_high', 0):,.0f})")

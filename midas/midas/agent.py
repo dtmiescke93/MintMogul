@@ -539,6 +539,13 @@ def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_
     if buyer_name and action != "buyer_offer":
         return {"buyers": realestate.add_buyer(db, buyer_name, buyer_contact)}
     from . import re_desk
+    if action in ("import_buyers", "import_leads"):
+        from . import re_hunt
+        return {"imported": re_hunt.import_csv(db, str(buyer_contact or ""), "buyers" if action == "import_buyers" else "leads")}
+    if action == "call_script":
+        d = next((x for x in realestate._pipe(db) if x["id"] == str(id)), None)
+        from . import re_hunt
+        return re_hunt.call_script(d, re_desk._cfg(db)) if d else {"error": "no such deal"}
     if action == "outbox":
         return [{k: i[k] for k in ("id", "to", "subject", "kind", "files")} for i in re_desk._outbox(db) if i["status"] == "ready"][:40]
     if action == "send":
