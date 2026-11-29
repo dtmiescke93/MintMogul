@@ -84,3 +84,10 @@ jobs:
           code=$(echo "$r" | tail -1)
           [ "$code" = 200 ] && echo "WORKS PRINTIFY" || echo "FAILS PRINTIFY (HTTP $code)"
           echo "$r" | head -n -1 | jq -r '.[]? | "SHOP \(.id) \(.title) \(.sales_channel)"' || true
+      - name: Test Gumroad
+        env:
+          GR: ${{ secrets.GUMROAD_TOKEN }}
+        run: |
+          [ -n "$GR" ] || { echo "SKIP GUMROAD (not saved)"; exit 0; }
+          ok=$(curl -s "https://api.gumroad.com/v2/user" -H "Authorization: Bearer $GR" | jq -r '.success')
+          [ "$ok" = true ] && echo "WORKS GUMROAD" || echo "FAILS GUMROAD"
