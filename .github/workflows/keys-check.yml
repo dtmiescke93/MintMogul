@@ -91,4 +91,5 @@ jobs:
           [ -n "$GR" ] || { echo "SKIP GUMROAD (not saved)"; exit 0; }
           r1=$(curl -s "https://api.gumroad.com/v2/user" -H "Authorization: Bearer $GR")
           r2=$(curl -s -G "https://api.gumroad.com/v2/user" --data-urlencode "access_token=$GR")
+          echo "$r1" | jq -r '"GUMROAD_URL \(.user.url // .user.profile_url // "") \(.user.username // "")"' 2>/dev/null || true
           if echo "$r1$r2" | grep -q '"success":true'; then echo "WORKS GUMROAD"; else echo "FAILS GUMROAD: $(echo "$r2" | jq -r '.message // .error // "no message"' 2>/dev/null | head -c 150)"; fi
