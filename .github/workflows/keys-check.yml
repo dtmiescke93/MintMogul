@@ -44,3 +44,34 @@ jobs:
           if [ -n "$PAY" ]; then
             echo "$PAY" | grep -qE '^0x[0-9a-fA-F]{40}$' && echo "WORKS MINTMOGUL_PAY_TO_EVM (valid address format)" || echo "FAILS MINTMOGUL_PAY_TO_EVM (not a 0x... 42-character address)"
           fi
+      - name: Test Composio Gmail connection (no email sent)
+        env:
+          CK: ${{ secrets.COMPOSIO_CONNECT_KEY }}
+        run: |
+          [ -n "$CK" ] || { echo "SKIP COMPOSIO_CONNECT_KEY (not saved)"; exit 0; }
+          python3 - <<'PY'
+          import json, os, urllib.request
+          key, url, sid = os.environ["CK"], "https://connect.composio.dev/mcp", [None]
+          def post(m):
+              h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                   "MCP-Protocol-Version": "2025-06-18", "x-consumer-api-key": key}
+              if sid[0]: h["Mcp-Session-Id"] = sid[0]
+              with urllib.request.urlopen(urllib.request.Request(url, json.dumps(m).encode(), h, method="POST"), timeout=60) as r:
+                  sid[0] = r.headers.get("Mcp-Session-Id") or sid[0]
+                  t, ct = r.read().decode(), r.headers.get("Content-Type", "")
+              if "event-stream" in ct:
+                  for l in t.splitlines():
+                      if l.startswith("data:"):
+                          d = json.loads(l[5:]); 
+                          if d.get("id") == m.get("id"): return d
+              return json.loads(t) if t.strip() else {}
+          try:
+              post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}})
+              try: post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+              except Exception: pass
+              r = post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "COMPOSIO_MANAGE_CONNECTIONS", "arguments": {"toolkits": [{"name": "gmail", "action": "list"}]}}})
+              text = " ".join(c.get("text", "") for c in (r.get("result") or {}).get("content", []))
+              print("WORKS COMPOSIO_CONNECT_KEY (Gmail connected)" if '"active"' in text and "gmail" in text.lower() else "FAILS COMPOSIO_CONNECT_KEY: " + (text or json.dumps(r))[:200])
+          except Exception as e:
+              print("FAILS COMPOSIO_CONNECT_KEY:", str(e)[:200])
+          PY
