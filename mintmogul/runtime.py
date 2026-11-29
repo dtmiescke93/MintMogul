@@ -4,6 +4,7 @@ serves the storefront and schedules work, so nothing depends on GitHub Actions o
   storefront ........ continuous (WSGI; waitress if installed)
   business cycle .... every MINTMOGUL_CYCLE_MINUTES (default 60)
   social team tick .. every MINTMOGUL_SOCIAL_MINUTES (default 10); outward actions only if policy allows
+  janitors .......... quick every 5 min, rows every 15 min, deep every 60 min (see janitor.py)
 """
 from __future__ import annotations
 
@@ -35,13 +36,22 @@ def _serve(app, host, port):
 class Scheduler:
     def __init__(self, co: Company, cycle_minutes: float = 60, social_minutes: float = 10, clock=time.time):
         self.co, self.clock = co, clock
-        self.jobs = {"cycle": (cycle_minutes * 60, self.cycle), "social": (social_minutes * 60, self.social)}
+        self.jobs = {"cycle": (cycle_minutes * 60, self.cycle), "social": (social_minutes * 60, self.social),
+                     # three janitors on fast, staggered schedules (quiet: they don't fill the runs table)
+                     "janitor_quick": (5 * 60, lambda: self._janitor("quick")),
+                     "janitor_rows": (15 * 60, lambda: self._janitor("rows")),
+                     "janitor_deep": (60 * 60, lambda: self._janitor("deep"))}
+        self.quiet = {"janitor_quick", "janitor_rows", "janitor_deep"}
         self.last = {k: 0.0 for k in self.jobs}
         self.stop = threading.Event()
         self.lock = threading.Lock()  # one job at a time against the shared DB
 
     def cycle(self):
         return CEO(self.co).run_cycle()
+
+    def _janitor(self, kind: str):
+        from .janitor import Janitor
+        return getattr(Janitor(self.co), kind)()
 
     def social(self):
         from .social.team import Director
@@ -52,6 +62,14 @@ class Scheduler:
         for name, (every, fn) in self.jobs.items():
             if self.clock() - self.last[name] >= every:
                 self.last[name] = self.clock()
+                if name in self.quiet:  # janitors: run, never log a row per pass
+                    with self.lock:
+                        try:
+                            fn()
+                            out[name] = "ok"
+                        except Exception as e:  # a janitor failure never stops the runtime
+                            out[name] = f"error: {type(e).__name__}"
+                    continue
                 with self.lock:
                     run_id = self.co.db.x("INSERT INTO runs (job, started_at, status) VALUES (?,?, 'running')", (name, now()))
                     try:

@@ -44,6 +44,33 @@ def _size(p: Path) -> int:
     return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.exists() else 0
 
 
+def sweep_slug_packages(db, data_dir, slug: str, keep_n: int = DEFAULTS["keep_validated_versions"]) -> dict:
+    """Delete package files of one product's old versions: never the newest `keep_n` validated versions, never a
+    version any order or delivery points to, and only files inside the data directory."""
+    data = Path(data_dir).resolve()
+    referenced = {r[0] for r in db.q("SELECT DISTINCT product_id FROM orders UNION SELECT DISTINCT product_id FROM deliveries")}
+    rows = db.q("SELECT id, status, package_path FROM products WHERE slug=? ORDER BY id DESC", (slug,))
+    validated = [r["id"] for r in rows if r["status"] == "validated"][:keep_n]
+    freed = files = 0
+    for r in rows:
+        if r["id"] in validated or r["id"] in referenced or not r["package_path"]:
+            continue
+        p = Path(r["package_path"])
+        try:
+            if p.exists() and data in p.resolve().parents:
+                freed += p.stat().st_size
+                p.unlink()
+                files += 1
+                for extra in ("manifest.json", "validation.json"):
+                    (p.parent / extra).unlink(missing_ok=True)
+                if p.parent.exists() and not any(p.parent.iterdir()):
+                    p.parent.rmdir()
+        except OSError:
+            continue
+        db.x("UPDATE products SET package_path=NULL WHERE id=?", (r["id"],))
+    return {"files": files, "bytes": freed}
+
+
 class Janitor:
     role = "ceo"
 
@@ -58,10 +85,12 @@ class Janitor:
         return {r[0] for r in self.db.q("SELECT name FROM sqlite_master WHERE type='table'")}
 
     def _delete(self, table: str, where: str, args=()) -> int:
-        assert table not in PROTECTED, table  # hard stop: money, proof and audit data are never swept
+        if table in PROTECTED:  # hard stop: money, proof and audit data are never swept
+            raise PermissionError(f"janitor may not sweep protected table {table}")
         if table not in self._tables():
             return 0
-        return self.db.conn.execute(f"DELETE FROM {table} WHERE {where}", args).rowcount  # noqa: S608 - fixed names
+        sql = f"DELETE FROM {table} WHERE {where}"  # noqa: S608  # nosec B608 - table/where are fixed literals here
+        return self.db.conn.execute(sql, args).rowcount
 
     # ---------------- specialists ----------------
     def sweep_rows(self) -> dict:
@@ -83,27 +112,10 @@ class Janitor:
         return out
 
     def sweep_packages(self) -> dict:
-        keep_n, freed, files = int(self.cfg["keep_validated_versions"]), 0, 0
-        referenced = {r[0] for r in self.db.q(
-            "SELECT DISTINCT product_id FROM orders UNION SELECT DISTINCT product_id FROM deliveries")}
+        freed = files = 0
         for slug_row in self.db.q("SELECT DISTINCT slug FROM products"):
-            rows = self.db.q("SELECT id, status, package_path FROM products WHERE slug=? ORDER BY id DESC",
-                             (slug_row["slug"],))
-            validated = [r["id"] for r in rows if r["status"] == "validated"][:keep_n]
-            for r in rows:
-                if r["id"] in validated or r["id"] in referenced or not r["package_path"]:
-                    continue
-                p = Path(r["package_path"])
-                try:
-                    if p.exists() and self.data in p.resolve().parents:  # only ever inside the data directory
-                        freed += _size(p)
-                        p.unlink()
-                        files += 1
-                        if p.parent.exists() and not any(p.parent.iterdir()):
-                            p.parent.rmdir()
-                except OSError:
-                    continue
-                self.db.x("UPDATE products SET package_path=NULL WHERE id=?", (r["id"],))
+            r = sweep_slug_packages(self.db, self.data, slug_row["slug"], int(self.cfg["keep_validated_versions"]))
+            freed, files = freed + r["bytes"], files + r["files"]
         gen = self.data / "generated"
         live = {r[0] for r in self.db.q("SELECT DISTINCT slug FROM products WHERE status='validated'")}
         dirs = 0
@@ -155,6 +167,21 @@ class Janitor:
         return {"vacuum_bytes": vacuumed, "free_pages": free_pages, "gc_objects": collected, "peak_rss_mb": rss,
                 "db_mb": round(os.path.getsize(self.co.settings.db_path) / 1e6, 2)
                 if os.path.exists(self.co.settings.db_path) else None}
+
+    # ---------------- the three janitors (each on its own fast schedule in the runtime) ----------------
+    def quick(self) -> dict:
+        """Janitor 1, every 5 minutes: stale temp files, then free Python memory. Light and instant."""
+        t = self.sweep_temp()
+        gc.collect()
+        return {"temp": t}
+
+    def rows(self) -> dict:
+        """Janitor 2, every 15 minutes: expired working rows (signals, runs, stats, trials, routing)."""
+        return self.sweep_rows()
+
+    def deep(self) -> dict:
+        """Janitor 3, every hour: old package files, unused generated code, database compaction."""
+        return {"packages": self.sweep_packages(), "compact": self.compact()}
 
     def run(self) -> dict:
         out = {"rows": self.sweep_rows(), "packages": self.sweep_packages(), "temp": self.sweep_temp()}

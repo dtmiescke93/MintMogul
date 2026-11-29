@@ -47,5 +47,26 @@ def test_sweeps_expired_data_but_never_money_or_live_packages(make_company):
 
 def test_protected_tables_cannot_be_swept(co):
     import pytest
-    with pytest.raises(AssertionError):
+    with pytest.raises(PermissionError):
         Janitor(co)._delete("ledger", "1=1")
+
+
+def test_three_janitors_scheduled_quietly_and_instant_build_cleanup(built):
+    from mintmogul.runtime import Scheduler
+    clock = [50_000.0]
+    s = Scheduler(built, cycle_minutes=60, social_minutes=10, clock=lambda: clock[0])
+    s.cycle, s.social = (lambda: {}), (lambda: {})
+    s.jobs.update(cycle=(3600, s.cycle), social=(600, s.social))
+    runs_before = built.db.one("SELECT COUNT(*) FROM runs")[0]
+    first = s.run_due()
+    assert first["janitor_quick"] == "ok" and first["janitor_rows"] == "ok" and first["janitor_deep"] == "ok"
+    assert built.db.one("SELECT COUNT(*) FROM runs")[0] == runs_before + 2  # only cycle + social are logged
+    clock[0] += 5 * 60 + 1
+    assert set(s.run_due()) == {"janitor_quick"}  # quick janitor runs every 5 minutes
+    clock[0] += 10 * 60
+    assert "janitor_rows" in s.run_due()
+    # instant cleanup: after a build the scratch folder is gone and the live package remains
+    from pathlib import Path
+    assert not any((Path(built.settings.data_dir) / "build").glob("*"))
+    live = built.db.q("SELECT package_path FROM products WHERE status='validated' AND package_path IS NOT NULL")
+    assert live and all(Path(r[0]).exists() for r in live)
