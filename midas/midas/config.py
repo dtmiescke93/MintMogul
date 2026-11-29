@@ -122,9 +122,18 @@ def save_secrets(new):
     return cur
 
 
+def owner_settings():
+    """Non-secret business settings committed with the code (brand, company, contact). Env/secrets override."""
+    try:
+        d = json.loads(Path(__file__).with_name("owner_settings.json").read_text())
+        return {k: v for k, v in d.items() if not k.startswith("_")}
+    except Exception:
+        return {}
+
+
 def secret(name, default=None):
     import os
-    return os.environ.get(name) or load_secrets().get(name, default)
+    return os.environ.get(name) or load_secrets().get(name) or owner_settings().get(name, default)
 
 
 def coerce(key, val):
