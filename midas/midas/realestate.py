@@ -38,7 +38,9 @@ STATE_RULES = {
     "WI": ("disclosure", "Wis. Stat. 710.13: tell the seller in writing, no later than signing, that you are a real "
                          "property wholesaler; tell the assignee in writing that you are conveying your interest in the "
                          "purchase agreement, not title. Late notice lets either side cancel before closing. Rights "
-                         "can't be waived. Market the contract, not the house, and be able to close yourself."),
+                         "can't be waived. Market the contract, not the house. Wis. Stat. 452.01(2)(b): five or more "
+                         "sales/exchanges of real estate interests in a year is a pattern that needs a broker license, "
+                         "so unlicensed assignments are capped at 4 a year."),
     "PA": ("license", "real estate license required to wholesale; contract must say it is a wholesale deal"),
     "IL": ("license", "broker license once you do 2+ assignable-contract deals in 12 months"),
     "OK": ("license", "license to publicly market a contract; disclosure, 2-day cancel, escrowed deposit"),
@@ -59,6 +61,11 @@ STATE_RULES = {
     "AZ": ("disclosure", "disclosure + advertising rules"), "LA": ("disclosure", "disclosure + cancellation rights"),
     "NY": ("restricted", "heavily enforced: no public marketing of the property"),
 }
+STATUTE = {"WI": "Wis. Stat. 710.13"}   # verified citations only; add others after an attorney confirms them
+
+# Unlicensed assignment-only deals allowed per 12 months (pattern / count rules). Licensed = no cap.
+YEARLY_CAP = {"WI": 4, "IL": 1, "VA": 1}
+
 ALL_STATES = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
               "OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC").split()
 
@@ -112,6 +119,13 @@ def rules(db, state):
     registered = state in set(db.get_setting("re_registered_states") or [])
     allowed = kind in ("disclosure", "general") or (kind == "license" and licensed) or \
         (kind == "registration" and (registered or licensed)) or (kind == "restricted" and licensed)
+    cap = YEARLY_CAP.get(state)
+    done = len([d for d in (db.get_setting("re_pipeline") or []) if d.get("state") == state and
+                d.get("stage") in ("under_contract", "agreement_out", "closed") and
+                float(d.get("ts") or 0) > time.time() - 365 * 86400])
+    if cap is not None and not licensed and done >= cap:
+        return {"state": state, "kind": kind, "note": note, "allowed": False, "deals_12mo": done,
+                "fix": f"{done} deals in 12 months: more needs a license (or a licensed partner) in {state}"}
     return {"state": state, "kind": kind, "note": note, "allowed": allowed,
             "fix": None if allowed else ("get licensed or partner with a licensed agent" if kind in ("license", "restricted")
                                          else "register with the state first")}
@@ -358,12 +372,15 @@ class BiasAuditor:
 class Acquisitions:
     def run(self, db, deal, u):
         r = rules(db, deal["state"])
-        disclosure = (f"WHOLESALER DISCLOSURE ({deal['state']}): The buyer is a real property wholesaler and intends to "
-                      "assign this purchase agreement to another buyer for a fee. The buyer is buying the contract "
-                      "rights, and may close the purchase or assign it. You may wish to consult a licensed real estate "
-                      "agent or attorney. " + r["note"])
-        letter = (f"Hello {deal.get('seller', {}).get('owner') or 'Property Owner'},\n\nI'm interested in buying "
-                  f"{deal['address']} as-is, for cash, on your timeline. Based on recent sales nearby I could offer "
+        disclosure = (f"WHOLESALER DISCLOSURE ({deal['state']}): The buyer named in this agreement is a real property "
+                      "wholesaler. The buyer does not intend to take title: the buyer intends to assign this purchase "
+                      "agreement to another buyer (the assignee), who will close and pay the purchase price, and the "
+                      "buyer will be paid an assignment fee by the assignee. If no assignee is found during the "
+                      "inspection period, the buyer may cancel and the earnest money is returned. You may wish to "
+                      "consult a licensed real estate agent or attorney before signing."
+                      + (f" This notice is given under {STATUTE[deal['state']]}." if deal["state"] in STATUTE else ""))
+        letter = (f"Hello {deal.get('seller', {}).get('owner') or 'Property Owner'},\n\nI'd like to make an offer on "
+                  f"{deal['address']}, as-is, with a cash buyer from my network closing on your timeline. Based on recent sales nearby I could offer "
                   f"between ${u.get('offer_low', 0):,.0f} and ${u.get('offer_high', 0):,.0f}. There is no obligation, and "
                   "you're welcome to compare this with listing through a real estate agent.\n\n" + disclosure +
                   "\n\nReply STOP and I won't contact you again.")

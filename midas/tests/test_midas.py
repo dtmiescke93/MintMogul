@@ -1585,3 +1585,18 @@ def test_real_estate_sales_team_packets_outbox_and_profit_rules(tmp_path, monkey
     assert r["decision"] == "accept" and R._pipe(db)[0]["assignee"] == "b@x.com"       # best offer wins
     R.decide(db, "re1", "assigned")
     assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 7000
+
+
+def test_assignment_only_caps_unlicensed_wisconsin_deals(tmp_path):
+    from midas import realestate as R
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    import time as _t
+    db.set_setting("re_pipeline", [{"id": f"d{i}", "address": f"{i} Oak", "state": "WI", "stage": "closed", "ts": _t.time()}
+                                   for i in range(4)])
+    r = R.rules(db, "WI")
+    assert not r["allowed"] and "license" in r["fix"]
+    db.set_setting("re_licensed_states", ["WI"])
+    assert R.rules(db, "WI")["allowed"]
+    off = R.Acquisitions().run(db, {"address": "1 A St", "state": "OH", "seller": {}}, {"offer_low": 1, "offer_high": 2})
+    assert "does not intend to take title" in off["disclosure"]

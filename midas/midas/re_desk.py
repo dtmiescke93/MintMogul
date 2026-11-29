@@ -117,6 +117,9 @@ def offer_letter(db, deal, cfg):
               f"My name is {cfg['signer']} with {cfg['company']}. I'd like to make you a fair, no-obligation cash offer "
               f"for {deal['address']}, as-is, with no repairs, cleaning or agent commissions, and a closing date that "
               "works for you.",
+              "How it works: we sign a purchase agreement with you, then assign it to one of the cash buyers we work "
+              "with. That buyer closes at a title company and pays you the agreed price; we're paid a fee by the buyer. "
+              "Nothing comes out of your price.",
               f"Based on recent sales nearby and the property's condition, I can offer between {_money(u.get('offer_low'))} "
               f"and {_money(u.get('offer_high'))}. The enclosed value report shows the sales I used, so you can check my numbers.",
               "You are welcome to compare this with listing through a real estate agent. If this isn't the right time, "
@@ -133,10 +136,12 @@ def purchase_agreement(db, deal, cfg, price=None):
     blocks = ["<b>DRAFT for attorney review. Use your state's standard purchase agreement form where one is required.</b>",
               f"<b>Property:</b> {deal['address']}, {deal.get('city', '')} {deal['state']}",
               f"<b>Seller:</b> {(deal.get('seller') or {}).get('owner') or '________________'}",
-              f"<b>Buyer:</b> {cfg['company']} and/or assigns",
+              f"<b>Buyer:</b> {cfg['company']} and/or assigns (buyer intends to assign; the assignee closes and pays)",
               f"<b>Purchase price:</b> {_money(price)}  |  <b>Earnest money:</b> $500 held by the title company within 3 business days",
-              "<b>Inspection period:</b> 10 days after acceptance; buyer may cancel during this period with earnest money returned.",
-              "<b>Closing:</b> on or before 30 days after acceptance at a licensed title company; buyer pays standard buyer costs.",
+              "<b>Inspection period:</b> 14 days after acceptance; buyer may cancel during this period for any reason, "
+              "including not finding an assignee, and the earnest money is returned.",
+              "<b>Closing:</b> on or before 30 days after acceptance at a licensed title company, by the buyer or its "
+              "assignee; the assignee pays standard buyer costs and the assignment fee.",
               "<b>Condition:</b> sold as-is. <b>Access:</b> reasonable access for buyer and partners to view the property.",
               "<b>Assignment:</b> buyer may assign this agreement; any assignee takes on all buyer obligations.",
               "<b>Wholesaler disclosure:</b> " + (o.get("disclosure") or ""),
