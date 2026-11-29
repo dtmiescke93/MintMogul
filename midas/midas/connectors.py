@@ -145,7 +145,7 @@ class Etsy(Connector):
 
 class Printify(Connector):
     name, kind, keys = "printify", "supplier", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"]
-    BLUEPRINTS = {"tee": 6, "tote": 553, "sticker": 400}      # overridable: PRINTIFY_BLUEPRINT_TEE etc.
+    BLUEPRINTS = {"tee": 6, "tote": 553, "sticker": 400, "card": 1094}   # card = greeting cards, envelopes included      # overridable: PRINTIFY_BLUEPRINT_TEE etc.
 
     def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=99, shop=None):
         import base64
@@ -169,6 +169,37 @@ class Printify(Connector):
         _req("POST", f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}/publish.json", h,
              {"title": True, "description": True, "images": True, "variants": True, "tags": True})
         return {"external_id": p["id"], "url": None}
+
+    def order(self, printify_product_id, address, quantity=1, external_id=None):
+        """Manual order for a sale made elsewhere (Facebook Marketplace, in person). Created as a DRAFT: the owner
+        presses 'send to production' in Printify, which charges the Printify balance (the sale already paid for it)."""
+        h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
+        shop = config.secret("PRINTIFY_SHOP_ID")
+        p = _req("GET", f"https://api.printify.com/v1/shops/{shop}/products/{printify_product_id}.json", h)
+        vid = next((v["id"] for v in p.get("variants", []) if v.get("is_enabled")), None)
+        body = {"external_id": external_id or f"fb-{int(__import__('time').time())}", "line_items": [
+            {"product_id": printify_product_id, "variant_id": vid, "quantity": int(quantity)}],
+            "shipping_method": 1, "send_shipping_notification": False, "address_to": address}
+        return _req("POST", f"https://api.printify.com/v1/shops/{shop}/orders.json", h, body)
+
+
+class MetaCatalog(Connector):
+    """Meta Commerce Manager catalog (Graph API items_batch): products show in the Facebook & Instagram Shop and,
+    once Marketplace is connected as a sales channel in Commerce Manager, on Facebook Marketplace. Since Sept 2025
+    checkout happens on the seller's own page, so each item links to where it sells (eBay, Etsy, our own page)."""
+    name, kind, keys = "meta_catalog", "marketplace", ["META_ACCESS_TOKEN", "META_CATALOG_ID"]
+
+    def upsert(self, product, link, image_url, description=""):
+        G = "https://graph.facebook.com/" + (config.secret("META_API_VERSION") or "v23.0")
+        item = {"id": f"ml-{product['id']}", "title": product["name"][:150], "description": (description or product["name"])[:5000],
+                "availability": "in stock", "condition": "new", "price": f"{float(product.get('price') or 0):.2f} USD",
+                "link": link, "image_link": image_url, "brand": config.secret("BRAND_NAME") or "Wigglebee"}
+        data = urllib.parse.urlencode({"access_token": config.secret("META_ACCESS_TOKEN"), "item_type": "PRODUCT_ITEM",
+                                       "allow_upsert": "true",
+                                       "requests": json.dumps([{"method": "UPDATE", "data": item}])}).encode()
+        req = urllib.request.Request(f"{G}/{config.secret('META_CATALOG_ID')}/items_batch", data=data, method="POST")
+        with urllib.request.urlopen(req, timeout=30, context=_ctx) as r:
+            return json.loads(r.read())
 
 
 # ------------------------------------------------------------------- ads ----
@@ -469,7 +500,7 @@ class AmazonSP(Connector):
                 for o in (r.get("payload") or {}).get("Orders", []) if o.get("OrderStatus") != "Canceled"]
 
 
-ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP()]
+ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]
 
 
 def get(name):

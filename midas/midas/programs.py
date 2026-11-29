@@ -85,6 +85,17 @@ P = [
     ("eBay", "Promoted Listings", "paid placement", "ad fee on sale", _sales("eBay", 1), "wallet", "adteam"),
     ("eBay", "Terapeak (Seller Hub research)", "what sold, for how much, sell-through", "free", _on("eBay"), "setup", "scanner"),
     ("eBay", "eBay Partner Network", "affiliate commissions on eBay links", "free", ALWAYS, "setup", "affiliate"),
+    # ------------------------------------------------------------------ Facebook / Meta
+    ("Facebook", "Commerce Manager shop + catalog", "products in the Facebook & Instagram Shop (checkout on our link)", "free",
+     ALWAYS, "setup", "syndicate (meta_catalog)"),
+    ("Facebook", "Marketplace as a sales channel", "catalog items show on Facebook Marketplace", "free",
+     ALWAYS, "setup", "syndicate (meta_catalog)"),
+    ("Facebook", "Marketplace shipping + checkout (personal profile)", "ship anywhere in the US, Facebook takes payment",
+     "10% or $0.80 min per sale", ALWAYS, "setup", "marketplace_sale + Printify draft orders"),
+    ("Facebook", "Meta AI listing drafts", "photo in, Meta AI drafts the listing and a local price", "free", ALWAYS, "setup",
+     "syndicate (assist)"),
+    ("Facebook", "Boosted Marketplace listings / Meta ads", "paid reach", "ad spend", _sales("Facebook & Instagram Shops", 1),
+     "wallet", "adteam"),
     # ------------------------------------------------------------------ Target Plus, TikTok Shop, Etsy, Shopify
     ("Target Plus", "Target Plus application", "invite-only Target.com marketplace", "referral fee", _real(10000), "setup", "syndicate"),
     ("TikTok Shop", "TikTok Shop seller + new seller incentives", "sell in videos and LIVE", "referral fee", _on("TikTok Shop"), "setup", "syndicate"),

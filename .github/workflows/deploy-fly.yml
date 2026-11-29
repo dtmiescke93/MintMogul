@@ -86,6 +86,8 @@ jobs:
           AMAZON_SP_CLIENT_SECRET: ${{ secrets.AMAZON_SP_CLIENT_SECRET }}
           AMAZON_SP_REFRESH_TOKEN: ${{ secrets.AMAZON_SP_REFRESH_TOKEN }}
           AMAZON_SELLER_ID: ${{ secrets.AMAZON_SELLER_ID }}
+          META_CATALOG_ID: ${{ secrets.META_CATALOG_ID }}
+          BRAND_NAME: ${{ secrets.BRAND_NAME }}
           OMNIROUTE_URL: ${{ secrets.OMNIROUTE_URL }}
           OMNIROUTE_API_KEY: ${{ secrets.OMNIROUTE_API_KEY }}
           OPENROUTER_DAILY: ${{ vars.OPENROUTER_DAILY }}

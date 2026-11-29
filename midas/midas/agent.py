@@ -505,6 +505,29 @@ def t_programs(site="", trademark=""):
     return [p for p in programs.status(db) if not site or p["site"].lower() == site.lower()]
 
 
+def t_marketplace_sale(product_id, amount, site="facebook", ship_to=None, qty=1):
+    """Owner sold something by hand (Facebook Marketplace, in person...). Books the sale; for print-on-demand items it
+    makes a DRAFT Printify order to ship_to {first_name,last_name,email,phone,country,region,address1,city,zip}, which
+    the owner sends to production in Printify. The address goes only to Printify, it isn't stored."""
+    from . import connectors, sales_sync
+    db = get_db()
+    p = db.one("SELECT * FROM products WHERE id=?", (int(product_id),))
+    if not p:
+        return {"error": "no such product"}
+    r = sales_sync.record_sale(db, p["name"], float(amount), int(qty), site, product_id=p["id"])
+    out = {"sale": r}
+    lu = p.get("listing_url") or ""
+    if ship_to and lu.startswith("printify:"):
+        pf = connectors.get("printify")
+        if pf and pf.configured():
+            try:
+                o = pf.order(lu.split(":", 1)[1], dict(ship_to), int(qty))
+                out["printify_order"] = {"id": o.get("id"), "status": "draft: press Send to production in Printify"}
+            except Exception as e:
+                out["printify_order"] = {"error": str(e)[:150]}
+    return out
+
+
 def t_walmart_gaps(action="list", id="", approve=True):
     """Walmart gaps: items shoppers want that are out of stock, sourced from wholesale. action: list | scan | decide."""
     from . import walmart_gaps
@@ -593,6 +616,9 @@ TOOLS = {
                         {"product_id": "id"}),
     "programs": (t_programs, "every marketplace program and whether we qualify yet", {"site": "Amazon|Walmart|eBay|... (optional)",
                  "trademark": "yes once our brand trademark is registered (optional)"}),
+    "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
+                         "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
+                         "ship_to": "address object (optional)", "qty": "int"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),

@@ -35,8 +35,12 @@ SITES = {
                     "Referral fee"),
     "TikTok Shop": ("shopify_channel", PHYSICAL | {"kdp_books"}, "Add the TikTok sales channel in Shopify.",
                     "Referral fee"),
-    "Facebook & Instagram Shops": ("shopify_channel", PHYSICAL | {"kdp_books"},
-                                   "Add the Facebook & Instagram channel in Shopify.", "Selling fee per order"),
+    "Facebook & Instagram Shops": ("meta_catalog", PHYSICAL | {"kdp_books"},
+                                   "Commerce Manager: create a shop + catalog, set META_CATALOG_ID; then connect "
+                                   "Marketplace under Settings > Sales channels.", "No Facebook fee (checkout on our link)"),
+    "Facebook Marketplace (personal, with shipping)": ("assist", PHYSICAL | {"kdp_books"},
+                                                       "Post the prepared photos + text from the Facebook app; tell "
+                                                       "the assistant when it sells.", "10% or $0.80 min per shipped sale"),
     "Google free listings": ("shopify_channel", PHYSICAL | DIGITAL | BOOKS,
                              "Add the Google & YouTube channel in Shopify.", "Free"),
     "Pinterest catalog": ("shopify_channel", PHYSICAL | DIGITAL | BOOKS, "Add the Pinterest app in Shopify.", "Free"),
@@ -206,6 +210,8 @@ def after_live(db, product, listing):
             sent["auto"] += _printify_extra(product, listing)
         elif site not in on:
             continue
+        elif how == "meta_catalog":
+            sent[_meta(db, product, listing)].append(site)
         elif how == "shopify_channel":
             from . import connectors
             if connectors.get("shopify").configured():
@@ -227,6 +233,26 @@ def after_live(db, product, listing):
     d["syndicated"] = sent
     db.update("products", product["id"], data=d)
     return sent
+
+
+def _meta(db, product, listing):
+    """Put the product in the Meta catalog, linked to where it can be bought (eBay > Etsy > our page)."""
+    from . import config, connectors
+    c = connectors.get("meta_catalog")
+    d = product.get("data")
+    d = json.loads(d) if isinstance(d, str) else dict(d or {})
+    link = ((d.get("listed_on") or {}).get("eBay") or {}).get("url") or product.get("listing_url") or ""
+    if not str(link).startswith("http"):
+        base = (config.secret("PUBLIC_URL") or "").rstrip("/")
+        link = f"{base}/p/{product['id']}" if base else ""
+    imgs = [u for u in (listing.get("images") or []) if str(u).startswith("http")]
+    if c and c.configured() and link and imgs:
+        try:
+            c.upsert(product, link, imgs[0], listing.get("description", ""))
+            return "auto"
+        except Exception as e:
+            db.log("warn", "syndicate", f"meta catalog failed for #{product['id']}: {e}")
+    return "assist"
 
 
 DIRECT = {"eBay": "ebay", "Walmart": "walmart", "Amazon": "amazon_sp"}
@@ -281,7 +307,7 @@ def daily_batch(db, board=None):
 
 CHANNEL_NAMES = {"amazon": "Amazon", "walmart": "Walmart", "ebay": "eBay", "target": "Target Plus",
                  "tiktok": "TikTok Shop", "facebook": "Facebook & Instagram Shops", "instagram": "Facebook & Instagram Shops",
-                 "google": "Google free listings", "etsy": "Etsy", "pinterest": "Pinterest catalog", "web": "Shopify"}
+                 "google": "Google free listings", "etsy": "Etsy", "pinterest": "Pinterest catalog", "web": "Shopify", "fb": "Facebook & Instagram Shops"}
 
 
 def site_from_source(source):

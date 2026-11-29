@@ -1422,3 +1422,26 @@ def test_ebay_lists_directly_without_shopify(tmp_path, monkeypatch):
     pid = db.insert("products", name="Retro Cat Tee", avenue="print_on_demand", niche="", status="testing", price=24)
     sent = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (pid,)), {"title": "Retro Cat Tee"})
     assert "eBay" in sent["auto"] and not connectors.get("shopify").configured()
+
+
+def test_facebook_catalog_and_marketplace_sale_with_printify_draft(tmp_path, monkeypatch):
+    from midas import connectors, syndicate, agent
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("marketplaces_on", ["Facebook & Instagram Shops", "Facebook Marketplace (personal, with shipping)"])
+    mc, pf = connectors.get("meta_catalog"), connectors.get("printify")
+    seen = {}
+    monkeypatch.setattr(mc, "configured", lambda: True)
+    monkeypatch.setattr(mc, "upsert", lambda p, link, img, desc="": seen.update(link=link) or {"handles": ["x"]})
+    pid = db.insert("products", name="Cute Frog Sticker Pack", avenue="print_on_demand", niche="", status="testing",
+                    price=6.5, listing_url="printify:abc")
+    p = dict(db.one("SELECT * FROM products WHERE id=?", (pid,)))
+    p["data"] = json.dumps({"listed_on": {"eBay": {"url": "https://www.ebay.com/itm/9"}}})
+    sent = syndicate.after_live(db, p, {"images": ["https://img.example/frog.png"]})
+    assert "Facebook & Instagram Shops" in sent["auto"] and seen["link"] == "https://www.ebay.com/itm/9"
+    assert "Facebook Marketplace (personal, with shipping)" in sent["assist"]
+    monkeypatch.setattr(pf, "configured", lambda: True)
+    monkeypatch.setattr(pf, "order", lambda pid_, addr, q=1, external_id=None: {"id": "ord1"})
+    monkeypatch.setattr(agent, "get_db", lambda: db)
+    r = agent.t_marketplace_sale(pid, 6.5, "facebook", {"first_name": "A", "country": "US"})
+    assert r["sale"]["ok"] and r["printify_order"]["id"] == "ord1"

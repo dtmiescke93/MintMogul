@@ -62,7 +62,9 @@ AVENUE_SEEDS = {
                              "sleep sounds spotify playlist"],
     "white_label": ["private label coffee", "white label products", "private label candles", "nfc review card"],
 }
-AVENUE_SEEDS["print_on_demand"] += ["two word sweatshirt", "personalized blanket", "new mom mug"]
+AVENUE_SEEDS["print_on_demand"] += ["two word sweatshirt", "personalized blanket", "new mom mug", "sticker pack",
+                                     "funny sticker", "greeting card", "birthday card", "thank you card", "postcard set",
+                                     "stationery set", "notebook"]
 AVENUE_SEEDS["social_commerce_affiliate"] += ["best buy tiktok shop", "tiktok shop high ticket", "tiktok shop official shop deals"]
 AVENUE_SEEDS["dropshipping"] += ["boring products that sell", "problem solving products"]
 AVENUE_SEEDS["kdp_books"] += ["prayer book for kids", "30 day devotional for kids"]
@@ -78,7 +80,8 @@ LINE_SCOUTS = {
     "saas_micro_tools": ("Micro-SaaS Scout", ["SaaS", "microsaas", "indiehackers"], "micro saas ideas with revenue"),
     "online_courses": ("Courses Scout", ["elearning", "Entrepreneur", "sidehustle"], "selling online courses and guides"),
     "memberships_newsletters": ("Newsletters Scout", ["Newsletters", "Substack"], "growing a paid newsletter"),
-    "print_on_demand": ("Print on Demand Scout", ["printondemand", "MerchByAmazon", "Etsy"], "print on demand winning designs"),
+    "print_on_demand": ("Print on Demand Scout", ["printondemand", "MerchByAmazon", "Etsy", "FacebookMarketplace", "stickers"],
+                        "print on demand winning designs, stickers and greeting cards"),
     "affiliate": ("Affiliate Scout", ["Affiliatemarketing", "juststart", "BuyItForLife"], "affiliate marketing that works"),
     "social_commerce_affiliate": ("Social Commerce Scout", ["TikTokshop", "shutupandtakemymoney"], "tiktok shop affiliate products"),
     "dropshipping": ("Dropshipping Scout", ["dropship", "dropshipping", "ecommerce"], "dropshipping winning products"),
