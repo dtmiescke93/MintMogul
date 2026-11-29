@@ -8,6 +8,15 @@ sys.path[:0] = [str(ROOT)]
 from hq import browser, freebrain, learn, playbooks, specialists, toolhunt  # noqa: E402
 
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _private_vault(tmp_path, monkeypatch):
+    """Specialists record their stats in the knowledge vault: keep test runs out of the real repo files."""
+    monkeypatch.setattr(learn, "KB", tmp_path / "kb")
+
+
 def test_playbooks_pick_the_right_expert_and_strip_injection(tmp_path):
     assert playbooks.find("write facebook ad copy")[0]["name"] == "copywriting"
     assert playbooks.find("cold email outreach")[0]["name"] == "cold-email"
