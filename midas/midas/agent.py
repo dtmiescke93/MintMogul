@@ -528,6 +528,37 @@ def t_marketplace_sale(product_id, amount, site="facebook", ship_to=None, qty=1)
     return out
 
 
+
+def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
+                         url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
+    """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
+    add (country, address, price, contact, channel portal/email/form, url) | import (csv_text) | run |
+    reply (id, text) | agreement (id, agency) | paid (id, amount, currency) | leads | programs.
+    Canada = assignment deals; tipster countries = referral commission from agencies; blocked countries are skipped."""
+    from . import re_global
+    db = get_db()
+    if action == "rules":
+        return re_global.rules(db, country) if country else {c: re_global.rules(db, c) for c in re_global.COUNTRIES}
+    if action == "confirm":
+        return re_global.confirm(db, country, mode)
+    if action == "add":
+        return re_global.add_lead(db, country, address, price, contact, channel, url=url) or {"note": "already have it"}
+    if action == "import":
+        return {"added": re_global.import_csv(db, csv_text, country)}
+    if action == "run":
+        return re_global.run(db)
+    if action == "reply":
+        return re_global.reply(db, id, text)
+    if action == "agreement":
+        return re_global.agreement_signed(db, id, agency)
+    if action == "paid":
+        return re_global.paid(db, id, amount, currency)
+    if action == "leads":
+        return [{k: l.get(k) for k in ("id", "country", "address", "status", "payout")} for l in re_global._leads(db)][-50:]
+    if action == "programs":
+        return {"known": re_global.PROGRAMS, "candidates": db.get_setting("reg_program_candidates") or []}
+    return re_global.summary(db)
+
 def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_state="", buyer_name="", buyer_contact=""):
     """Real estate teams. action: list | run | approve_offer | signed | assigned (amount=fee) | pass | rules.
     licensed_state / registered_state: add a state where you (or a partner) are licensed / registered."""
@@ -681,6 +712,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "global_real_estate": (t_global_real_estate, "worldwide real estate without licences: summary|rules|confirm|add|import|run|reply|agreement|paid|leads|programs"),
     "real_estate": (t_real_estate, "real estate teams. list|run|outbox|send (id or all)|approve_offer|signed|assigned|pass|"
                     "rules|seller_reply (id, buyer_contact=their message)|buyer_offer (id, buyer_name, amount)|setup "
                     "(licensed_state=company name, registered_state=your name)", {"action": "list|run|approve_offer|signed|assigned|pass|rules", "id": "deal id",

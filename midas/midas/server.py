@@ -289,6 +289,22 @@ class Handler(BaseHTTPRequestHandler):
                     "'What you buy (area, type, price)'></p><p><label><input name=c type=checkbox required> Email me deals "
                     "(unsubscribe any time)</label></p><p><button>Join</button></p></form>")
             return self._send(200, site._layout("Off-market deals", "", html, "/deals/").encode(), "text/html; charset=utf-8")
+        if u.path.startswith("/sell"):     # public seller page, in the seller's language (worldwide, consent-based)
+            from . import site, re_desk, re_global
+            cfg = re_desk._cfg(get_db())
+            lang = (parse_qs(u.query).get("lang") or ["en"])[0][:2]
+            L = re_global.SELL_PAGE.get(lang) or re_global.SELL_PAGE["en"]
+            opts = "".join(f"<option value='{c}'>{r['name']}</option>" for c, r in sorted(re_global.COUNTRIES.items(), key=lambda x: x[1]['name'])
+                           if r["mode"] != "blocked")
+            html = (f"<h1>{cfg['company']}</h1><p>{L['intro']}</p><form onsubmit=\"event.preventDefault();fetch('/api/sellers',"
+                    "{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country:this.k.value,"
+                    "address:this.a.value,price:this.p.value,contact:this.e.value,lang:'" + lang + "',consent:this.c.checked})})"
+                    ".then(r=>r.json()).then(j=>this.innerHTML=j.ok?'<p>" + L['thanks'] + "</p>':'<p>" + L['check'] + "</p>')\">"
+                    f"<p><select name=k>{opts}</select></p><p><input name=a placeholder='{L['address']}' required></p>"
+                    f"<p><input name=p placeholder='{L['price']}'></p><p><input name=e type=email placeholder='Email' required></p>"
+                    f"<p><label><input name=c type=checkbox required> {L['consent']}</label></p><p><button>{L['send']}</button></p></form>"
+                    f"<p style='font-size:.85em'>{L['disclose']}</p>")
+            return self._send(200, site._layout(cfg["company"], "", html, "/sell/").encode(), "text/html; charset=utf-8")
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path.startswith(("/books", "/free")) or u.path in ("/sitemap.xml", "/robots.txt") or re.match(r"^/[0-9a-f]{32}\.txt$", u.path):
             from . import site                       # public book store (print on demand; sales pictures only)
@@ -442,6 +458,21 @@ class Handler(BaseHTTPRequestHandler):
             msg = ("<h1>You're in!</h1><p>We'll email you when new books come out.</p>" if ok else
                    "<h1>Almost!</h1><p>Please enter a valid email and tick the box.</p>") + "<p><a href='/books/'>Back to the books</a></p>"
             return self._send(200 if ok else 400, site._layout("Thanks!", "", msg, "/books/").encode(), "text/html; charset=utf-8")
+        if u.path == "/api/sellers":       # public: a seller anywhere asks to be contacted (consent required)
+            if not _rate_ok("sellers:" + self.client_address[0], 10):
+                return self._send(429, {"error": "slow down"})
+            try:
+                b = self._body()
+                email = str(b.get("contact", "")).strip().lower()[:200]
+                if not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent") or not b.get("address"):
+                    return self._send(400, {"error": "address, valid email and consent required"})
+                from . import re_global
+                lead = re_global.add_lead(get_db(), str(b.get("country", ""))[:6], str(b["address"])[:200],
+                                          _re.sub(r"[^\d.]", "", str(b.get("price", "")))[:12] or 0, email, "form",
+                                          source="sell_page", consent=True, lang=str(b.get("lang", ""))[:2])
+                return self._send(200, {"ok": True, "new": bool(lead)})
+            except Exception:
+                return self._send(400, {"error": "bad request"})
         if u.path == "/api/buyers":        # public: real estate buyers join the deal list (every buyer gets every deal)
             if not _rate_ok("buyers:" + self.client_address[0], 10):
                 return self._send(429, {"error": "slow down"})

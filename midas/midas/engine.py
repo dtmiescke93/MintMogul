@@ -215,6 +215,8 @@ class Engine:
                 g("programs", programs.daily, db)            # every marketplace program the moment we qualify
                 from . import realestate
                 g("real_estate", realestate.run, db)         # sourcing team + deal desk (owner approves + signs)
+                from . import re_global
+                g("real_estate_global", re_global.run, db)   # worldwide: assignment (CA) + agency referrals
                 from . import replica
                 g("replica", replica.scout, db)              # what buyers hate in each line -> products that fix it
                 g("replica_learn", replica.learn, db)        # fixes that sold get weighted up

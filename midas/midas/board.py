@@ -23,7 +23,7 @@ TIME_TO_CASH = {"dropshipping": 10, "lead_gen": 14, "freelance_gigs": 3, "ai_ser
 QUOTAS = {"kdp_paperback": ("week", 2), "etsy": ("day", 8), "printify": ("day", 10), "pinterest": ("day", 15),
           "gumroad": ("day", 5), "tpt": ("day", 5)}
 # Minutes of the owner's time each manual step costs (for revenue per human minute).
-HUMAN_MINUTES = {"kdp_paperback": 12, "ads": 10, "gumroad": 5, "payhip": 5, "tpt": 8, "redbubble": 5, "etsy_activate": 1, "supplier_link": 6, "marketplace_setup": 15, "marketplace_batch": 5, "walmart_offer": 4, "wfs_inbound": 15, "compliance": 15, "program": 10, "re_offer": 10, "re_dispo": 5, "re_post": 3, "re_mail": 5}
+HUMAN_MINUTES = {"kdp_paperback": 12, "ads": 10, "gumroad": 5, "payhip": 5, "tpt": 8, "redbubble": 5, "etsy_activate": 1, "supplier_link": 6, "marketplace_setup": 15, "marketplace_batch": 5, "walmart_offer": 4, "wfs_inbound": 15, "compliance": 15, "program": 10, "re_offer": 10, "re_dispo": 5, "re_post": 3, "reg_contact": 3, "reg_agreement": 15, "re_mail": 5}
 MAX_DISCOUNT = 0.15
 
 
