@@ -23,7 +23,7 @@ concurrency:
 jobs:
   grab:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
       GH_TOKEN: ${{ github.token }}
@@ -102,7 +102,7 @@ jobs:
           for size in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}'; do
             for ad in $ADS; do
               echo "Trying $ad with $size"
-              if out=$(oci compute instance launch -c "$TENANCY" --availability-domain "$ad" \
+              if out=$(oci --no-retry compute instance launch -c "$TENANCY" --availability-domain "$ad" \
                     --shape VM.Standard.A1.Flex --shape-config "$size" --image-id "$IMG" \
                     --subnet-id "$SUBNET" --assign-public-ip true --display-name midas \
                     --metadata file:///tmp/meta.json --wait-for-state RUNNING --max-wait-seconds 600 2>&1); then
