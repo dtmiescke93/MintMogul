@@ -190,7 +190,15 @@ def send(db, item_id="all", smtp=None):
         if i["channel"] == "email" and "@" in (i["to"] or ""):
             host, user, pw, frm = (config.secret(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS", "FROM_EMAIL"))
             if not (host and user and pw and frm) and smtp is None:
-                i["status"], i["error"] = "ready", "email not set up (SMTP_* keys)"
+                from . import gmail_composio
+                if gmail_composio.ready():
+                    body = i["body"]
+                    if i["files"]:
+                        body += "\n\n(The full packet PDF is available on request; reply and I'll send it.)"
+                    ok, why = gmail_composio.send(i["to"], i["subject"], body)
+                    i["status"], i["error"] = ("sent", "") if ok else ("ready", why)
+                    continue
+                i["status"], i["error"] = "ready", "email not set up (SMTP_* keys or Composio Gmail)"
                 continue
             from email.message import EmailMessage
             m = EmailMessage()

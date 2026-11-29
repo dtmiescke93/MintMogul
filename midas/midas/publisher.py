@@ -77,15 +77,23 @@ def seo_article(db, c):
 def email(db, c):
     host, user, pw = config.secret("SMTP_HOST"), config.secret("SMTP_USER"), config.secret("SMTP_PASS")
     sender, addr = config.secret("FROM_EMAIL"), config.secret("BUSINESS_ADDRESS")
-    if not (host and user and pw and sender):
+    from . import gmail_composio
+    via_composio = not (host and user and pw and sender) and gmail_composio.ready()
+    if not (host and user and pw and sender) and not via_composio:
         return None
     subs = db.q("SELECT email FROM subscribers WHERE opted_in=1 AND unsubscribed=0 LIMIT 2000")
     if not subs:
         return None
-    body = c["body"].replace("[business address]", addr or "").replace("[unsubscribe link]", f"reply STOP or email {sender}")
+    body = c["body"].replace("[business address]", addr or "").replace("[unsubscribe link]", "reply STOP" + (f" or email {sender}" if sender else ""))
     ok, why = guardrails.check_outreach("list", True, "STOP" in body or "unsubscribe" in body.lower(), bool(addr))
     if not ok:
         raise RuntimeError(why)
+    if via_composio:
+        sent = 0
+        for s in subs[:200]:  # Gmail's daily sending limits are low; keep list sends small
+            ok, _ = gmail_composio.send(s["email"], c["title"], body)
+            sent += ok
+        return f"sent to {sent} subscribers via Gmail"
     with smtplib.SMTP_SSL(host, 465, context=_ctx, timeout=30) as smtp:
         smtp.login(user, pw)
         for s in subs:
