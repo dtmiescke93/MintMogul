@@ -1314,3 +1314,34 @@ def test_products_go_to_amazon_walmart_ebay_when_switched_on(tmp_path):
     b = syndicate.daily_batch(db)
     assert b["items"] == 1 and any("Marketplace Connect" in t["title"] for t in db.get_setting("_human_tasks"))
     assert syndicate.site_from_source("amazon") == "Amazon" and syndicate.site_from_source("web") == "Shopify"
+
+
+def test_every_listed_marketplace_has_a_route():
+    from midas.avenues import AVENUES
+    from midas import syndicate
+    assert not sorted({m for v in AVENUES.values() for m in v["marketplaces"] if not syndicate.route(m)})
+
+
+def test_walmart_gaps_source_wholesale_only_and_wait_for_yes(tmp_path):
+    from midas import walmart_gaps as W
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+
+    class WM:
+        def configured(self): return True
+        def recommendations(self, limit): return [
+            {"productName": "Stainless Steel Pet Water Fountain 2L", "brand": "AquaPaws", "gtin": "0001", "price": 39.99,
+             "isCustomerFavorite": True},
+            {"productName": "Kids Vitamin Gummies", "brand": "X", "gtin": "0002", "price": 25}]          # blocked
+
+    def search(q):
+        return [{"title": "Amazon.com: Pet Fountain", "url": "https://www.amazon.com/x", "snippet": "$12.00"},
+                {"title": "PetSupply Wholesale Distributor", "url": "https://petsupplywholesale.example/f",
+                 "snippet": "Wholesale price $14.50 per unit"}]
+    r = W.scan(db, wm=WM(), search=search, cj=False)
+    q = db.get_setting("walmart_gaps")
+    assert r["added"] == 1 and len(q) == 1 and q[0]["best_source"]["url"].startswith("https://petsupplywholesale")
+    assert q[0]["status"] == "needs_yes" and q[0]["best_source"]["margin"] >= W.MIN_MARGIN
+    W.decide(db, q[0]["id"], True)
+    assert db.one("SELECT channel FROM products WHERE niche='walmart_gap'")["channel"] == "awaiting-supplier"
+    assert any("offer by match GTIN 0001" in t["title"] for t in db.get_setting("_human_tasks"))

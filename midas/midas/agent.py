@@ -490,6 +490,17 @@ def t_marketplaces(avenue="", switch_on=""):
     return {"on": db.get_setting("marketplaces_on") or [], "plan": syndicate.plan(avenue) if avenue else list(syndicate.SITES)}
 
 
+def t_walmart_gaps(action="list", id="", approve=True):
+    """Walmart gaps: items shoppers want that are out of stock, sourced from wholesale. action: list | scan | decide."""
+    from . import walmart_gaps
+    db = get_db()
+    if action == "scan":
+        return walmart_gaps.scan(db)
+    if action == "decide":
+        return walmart_gaps.decide(db, str(id), bool(approve))
+    return [i for i in (db.get_setting("walmart_gaps") or []) if i["status"] == "needs_yes"][:30]
+
+
 def t_free_media():
     """The free media services (voices, stock photos/videos, sounds, AI clips): which are ready and today's use."""
     from .studio import freemedia
@@ -563,6 +574,8 @@ TOOLS = {
                         {"product_id": "id", "url": "store url (optional)"}),
     "marketplaces": (t_marketplaces, "Amazon/Walmart/eBay/Target/TikTok etc.: where a line sells; switch sites on after setup",
                      {"avenue": "line (optional)", "switch_on": "comma list of sites (optional)"}),
+    "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
+                     {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),
     "faith_books": (t_faith_books, "faith storybooks (Christian, Jewish, Islamic) waiting for your yes", {}),
     "faith_decide": (t_faith_decide, "approve or reject a faith storybook by id", {"id": "str", "approve": "bool"}),

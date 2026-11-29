@@ -208,6 +208,8 @@ class Engine:
             if self.cycle % 288 == 1:                        # once a day: Amazon/Walmart/eBay/Target batch + setup asks
                 g("syndicate", syndicate.daily_batch, db)
                 g("marketplace_setup", syndicate.setup_tasks, db)
+                from . import walmart_gaps
+                g("walmart_gaps", walmart_gaps.scan, db)     # Walmart out-of-stock / in-demand gaps -> sourced -> your yes
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily

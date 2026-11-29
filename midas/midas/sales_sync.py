@@ -128,6 +128,16 @@ def sync(db):
             _mark(db, "etsy", now)
         except Exception as e:
             db.log("warn", "sales", f"etsy sales sync failed: {e}")
+    wm = connectors.get("walmart")
+    if wm and wm.configured():
+        try:
+            iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_since(db, "walmart") - 3600))
+            for s in wm.sales_since(iso):
+                r = record_sale(db, s["title"], s["amount"], s["qty"], "walmart", sale_id=f"walmart-{s['id']}")
+                booked += 0 if r.get("duplicate") or not r.get("ok") else 1
+            _mark(db, "walmart", now)
+        except Exception as e:
+            db.log("warn", "sales", f"walmart sales sync failed: {e}")
     # Everything else (KDP, TikTok Shop, Best Buy / Amazon / ClickBank commissions, Payhip, freelance) arrives via
     # n8n workflow 1 (sales emails), the /sales hook, or an uploaded report (import_report): same ledger, same learning.
     return booked

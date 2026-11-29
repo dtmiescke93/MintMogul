@@ -303,7 +303,52 @@ class CJDropship(Connector):
         return r.get("data", {}).get("list", [])
 
 
-ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship()]
+class Walmart(Connector):
+    """Walmart Marketplace (seller account + API keys from Seller Center > Developer Portal). No monthly fee."""
+    name, kind, keys = "walmart", "marketplace", ["WALMART_CLIENT_ID", "WALMART_CLIENT_SECRET"]
+    API = "https://marketplace.walmartapis.com/v3"
+    _tok = (None, 0)
+
+    def _h(self):
+        import base64, time as _t, uuid
+        tok, exp = Walmart._tok
+        if not tok or _t.time() > exp:
+            basic = base64.b64encode(f"{config.secret('WALMART_CLIENT_ID')}:{config.secret('WALMART_CLIENT_SECRET')}".encode()).decode()
+            req = urllib.request.Request(self.API + "/token", data=b"grant_type=client_credentials", method="POST", headers={
+                "Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json",
+                "WM_SVC.NAME": "Walmart Marketplace", "WM_QOS.CORRELATION_ID": str(uuid.uuid4())})
+            with urllib.request.urlopen(req, timeout=30, context=_ctx) as r:
+                j = json.loads(r.read())
+            tok, exp = j["access_token"], _t.time() + int(j.get("expires_in", 900)) - 60
+            Walmart._tok = (tok, exp)
+        return {"WM_SEC.ACCESS_TOKEN": tok, "WM_SVC.NAME": "Walmart Marketplace", "Accept": "application/json",
+                "WM_QOS.CORRELATION_ID": str(uuid.uuid4())}
+
+    def recommendations(self, limit=50):
+        """Assortment Growth: Customer Favorites, new high-demand items and gaps in what's available."""
+        r = _req("POST", self.API + "/growth/assortment/recommendations", self._h(),
+                 {"recommendationType": "ITEM", "meta": {"limit": int(limit)}})
+        return r.get("payload") or r.get("recommendations") or r.get("items") or r.get("data") or []
+
+    def restock(self, limit=30):
+        """WFS restock recommendations (our own items about to run out or out of stock)."""
+        r = _req("GET", self.API + f"/wfs/recommendation/restock?limit={int(limit)}", self._h())
+        return r.get("payload") or r.get("items") or r.get("data") or []
+
+    def sales_since(self, iso_ts):
+        r = _req("GET", self.API + f"/orders?createdStartDate={urllib.parse.quote(iso_ts)}&limit=100", self._h())
+        orders = (((r.get("list") or {}).get("elements") or {}).get("order")) or []
+        out = []
+        for o in orders:
+            lines = ((o.get("orderLines") or {}).get("orderLine")) or []
+            amt = sum(float(c.get("chargeAmount", {}).get("amount", 0)) for l in lines
+                      for c in ((l.get("charges") or {}).get("charge") or []) if c.get("chargeType") == "PRODUCT")
+            title = (lines[0].get("item") or {}).get("productName", "") if lines else ""
+            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": len(lines) or 1})
+        return out
+
+
+ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart()]
 
 
 def get(name):

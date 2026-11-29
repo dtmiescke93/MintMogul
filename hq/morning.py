@@ -57,6 +57,8 @@ def facts(mdb, mm_db=None, status=None):
         videos = len([i for i in (json.loads(cq) if isinstance(cq, str) else cq) if i.get("status") == "needs_yes"])
         fq = mdb.get_setting("faith_queue") or []
         videos += len([i for i in (json.loads(fq) if isinstance(fq, str) else fq) if i.get("status") == "needs_yes"])
+        wg = mdb.get_setting("walmart_gaps") or []
+        videos += len([i for i in (json.loads(wg) if isinstance(wg, str) else wg) if i.get("status") == "needs_yes"])
         try:
             from hq import bridges
             videos += len(bridges.pending())

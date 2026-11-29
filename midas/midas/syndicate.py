@@ -54,7 +54,75 @@ SITES = {
     "Creative Fabrica / Creative Market": ("assist", {"digital_products", "stock_assets"}, "Apply as a designer.",
                                            "Free, they pay a share"),
     "Gumroad / Payhip": ("api", DIGITAL, "Already wired.", "Fee per sale"),
+    # ---- the home stores and automatic routes that already exist
+    "Shopify": ("home", PHYSICAL | DIGITAL, "Home store (SHOPIFY_* keys).", "Shopify plan"),
+    "Amazon KDP": ("home", BOOKS, "Upload task with files (12 min).", "Royalty per sale"),
+    "IngramSpark": ("assist", BOOKS, "Own ISBN; KDP Expanded Distribution off.", "Free upload"),
+    "Lulu": ("api", BOOKS, "LULU_* keys print our own shop's book orders.", "Print cost per order"),
+    "Walmart gaps (Assortment Growth)": ("api", {"dropshipping", "b2b_brokerage"},
+                                        "WALMART_CLIENT_ID / SECRET; gaps sourced from wholesale, your yes per item.",
+                                        "Referral fee only"),
+    "YouTube": ("n8n", {"content_monetization", "affiliate"}, "n8n workflow 4 posts approved videos.", "Free"),
+    "TikTok / Reels / Facebook posts": ("n8n", {"content_monetization", "affiliate", "social_commerce_affiliate"},
+                                        "n8n workflow 2.", "Free"),
+    "Blog / review site (WordPress)": ("api", {"affiliate", "content_monetization", "lead_gen"},
+                                       "WORDPRESS_* keys: SEO + review posts.", "Free"),
+    "Own site pages": ("site", {"ai_services", "b2b_brokerage", "service_arbitrage", "saas_micro_tools", "lead_gen",
+                                "kdp_books"}, "MIDAS_PUBLIC_URL pages + sitemap + IndexNow.", "Free"),
+    "Gumroad Discover": ("api", DIGITAL, "Gumroad products appear in Discover once they sell.", "Fee per sale"),
+    "beehiiv / Substack / Whop": ("assist", {"memberships_newsletters", "content_monetization"},
+                                  "Issues drafted; you publish (Brevo welcome series runs via n8n).", "Free tiers"),
+    # ---- services: drafts only, because these sites ban bots; you send
+    "Upwork / Fiverr / Freelancer / Contra / PeoplePerHour": ("drafts", {"freelance_gigs", "ai_services"},
+                                                              "Freelance desk finds jobs and drafts proposals; you send.",
+                                                              "Platform fee"),
+    "LinkedIn / local directories / procurement portals": ("drafts", {"service_arbitrage", "b2b_brokerage", "lead_gen"},
+                                                           "Outreach and bids drafted; you send.", "Free"),
+    "Google Business guides / lead marketplaces": ("assist", {"lead_gen"}, "Lead pages and lists prepared.", "Varies"),
+    # ---- upload sites with no API: prepared files + one daily task
+    "Adobe Stock / Envato / Freepik": ("assist", {"stock_assets"}, "Contributor accounts; assets + keywords prepared.",
+                                       "They pay a share"),
+    "Cults3D / Printables / Pond5": ("assist", {"printables_3d_audio"}, "Free accounts; files + listing prepared.",
+                                     "They pay a share"),
+    "PromptBase / n8n templates": ("assist", {"prompts_and_ai_tools"}, "Seller accounts; packs prepared.", "Fee per sale"),
+    "Udemy / Skillshare": ("assist", {"online_courses"}, "Instructor accounts; course files prepared.", "Revenue share"),
+    "Chrome Web Store / Product Hunt / AppSumo": ("assist", {"saas_micro_tools"}, "Developer accounts; listing prepared.",
+                                                  "$5 one-time (Chrome) / share"),
+    "Amazon storefront / LTK": ("assist", {"social_commerce_affiliate", "affiliate"},
+                                "Influencer storefront lists prepared from approved picks.", "Commission"),
 }
+
+ALIASES = {"Etsy (printable PDF)": "Etsy", "Facebook Shops": "Facebook & Instagram Shops", "Google Shopping (free)": "Google free listings",
+           "Amazon Merch": "Amazon Merch on Demand", "Redbubble": "Redbubble / TeePublic / Zazzle",
+           "TeePublic": "Redbubble / TeePublic / Zazzle", "Zazzle": "Redbubble / TeePublic / Zazzle",
+           "Spring": "Redbubble / TeePublic / Zazzle", "Gumroad": "Gumroad / Payhip", "Payhip": "Gumroad / Payhip",
+           "Creative Market": "Creative Fabrica / Creative Market", "Barnes & Noble Press": "Barnes & Noble Press",
+           "Draft2Digital": "Draft2Digital (Apple, Kobo, libraries)", "Lulu Bookstore": "Lulu", "Shopify (Lulu print)": "Lulu",
+           "Review site": "Blog / review site (WordPress)", "Blog": "Blog / review site (WordPress)",
+           "Pinterest": "Pinterest catalog", "TikTok": "TikTok / Reels / Facebook posts",
+           "beehiiv": "beehiiv / Substack / Whop", "Substack": "beehiiv / Substack / Whop", "Whop": "beehiiv / Substack / Whop",
+           "Own site": "Own site pages", "Local landing pages": "Own site pages",
+           "Fiverr": "Upwork / Fiverr / Freelancer / Contra / PeoplePerHour", "Upwork": "Upwork / Fiverr / Freelancer / Contra / PeoplePerHour",
+           "Contra": "Upwork / Fiverr / Freelancer / Contra / PeoplePerHour",
+           "PeoplePerHour": "Upwork / Fiverr / Freelancer / Contra / PeoplePerHour",
+           "LinkedIn": "LinkedIn / local directories / procurement portals",
+           "Local directories": "LinkedIn / local directories / procurement portals",
+           "Procurement portals": "LinkedIn / local directories / procurement portals",
+           "Google Business guides": "Google Business guides / lead marketplaces",
+           "Lead marketplaces": "Google Business guides / lead marketplaces",
+           "Adobe Stock": "Adobe Stock / Envato / Freepik", "Envato": "Adobe Stock / Envato / Freepik",
+           "Freepik": "Adobe Stock / Envato / Freepik", "Cults3D": "Cults3D / Printables / Pond5",
+           "Printables": "Cults3D / Printables / Pond5", "Pond5": "Cults3D / Printables / Pond5",
+           "PromptBase": "PromptBase / n8n templates", "n8n templates": "PromptBase / n8n templates",
+           "Udemy": "Udemy / Skillshare", "Skillshare": "Udemy / Skillshare",
+           "Chrome Web Store": "Chrome Web Store / Product Hunt / AppSumo",
+           "Product Hunt": "Chrome Web Store / Product Hunt / AppSumo", "AppSumo": "Chrome Web Store / Product Hunt / AppSumo",
+           "Amazon storefront": "Amazon storefront / LTK", "LTK": "Amazon storefront / LTK"}
+
+
+def route(name):
+    """The SITES entry a marketplace name from any line's list goes through (None = not wired)."""
+    return name if name in SITES else ALIASES.get(name)
 
 
 def plan(avenue):
@@ -112,6 +180,8 @@ def after_live(db, product, listing):
     sent = {"auto": [], "connect_batch": [], "assist": [], "ts": time.time()}
     for p in plan(av):
         site, how = p["site"], p["how"]
+        if how in ("home", "api", "n8n", "site"):            # handled by their own code paths already
+            continue
         if how == "printify":
             sent["auto"] += _printify_extra(product, listing)
         elif site not in on:
@@ -120,7 +190,7 @@ def after_live(db, product, listing):
             sent["auto"].append({"site": site, "via": "Shopify channel"})
         elif how == "marketplace_connect":
             sent["connect_batch"].append(site)
-        elif how == "assist":
+        elif how in ("assist", "drafts"):
             sent["assist"].append(site)
     if sent["connect_batch"] or sent["assist"]:
         q = db.get_setting("_syndicate_queue") or []
