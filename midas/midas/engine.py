@@ -213,6 +213,8 @@ class Engine:
                 g("wfs_restock", walmart_gaps.restock_check, db)   # our stock in Walmart's warehouse running low
                 from . import programs
                 g("programs", programs.daily, db)            # every marketplace program the moment we qualify
+                from . import realestate
+                g("real_estate", realestate.run, db)         # sourcing team + deal desk (owner approves + signs)
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily

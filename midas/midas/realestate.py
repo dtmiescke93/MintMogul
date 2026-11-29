@@ -1,0 +1,324 @@
+"""Real estate wholesaling, run by two teams of AI agents (they are software agents, never presented as licensed
+real estate agents to anyone).
+
+SOURCING TEAM (never stops: always finding the next house, seller and buyer)
+  MarketScout     picks markets from data (price spread, days on market, investor activity) in states where the
+                  owner may legally wholesale. No favorite city: every legal market is scored the same way.
+  ListBuilder     public-record leads: tax-delinquent, probate, code violations, vacant, pre-foreclosure notices,
+                  expired / FSBO listings. Property facts only.
+  SellerFinder    owner name + mailing address from public records only (no paid skip tracing unless funded).
+  BuyerScout      cash buyers from public deed records (LLC / cash purchases), REIA meetups, investor groups.
+
+DEAL DESK (works every live deal end to end)
+  Underwriter     comps -> ARV, repair estimate, max offer (70% rule and a margin check), confidence.
+  Acquisitions    the offer letter + purchase agreement with the state's wholesaler disclosure.
+  Compliance      state law (license / registration / disclosure / cancel windows), federal telemarketing rules
+                  (no robocalls or auto-texts, Do Not Call scrub), Fair Housing (never any protected trait).
+  Dispositions    assignment notice + deal sheet to matched cash buyers (state disclosure included).
+  Closer          title company, earnest money, deadlines, cancel windows; books the assignment fee.
+  BiasAuditor     independent second look at every deal: numbers vs. comps, fair price to the seller, every exit
+                  (assign, double close, refer to a licensed agent, pass), and no protected-trait reasoning anywhere.
+                  A deal the auditor flags does not reach the owner as "go".
+
+The owner approves every offer, signs every contract, and sends (or approves) every letter. MIDAS never auto-calls
+or auto-texts sellers. Contract text is a template for a local real estate attorney to review once per state.
+"""
+import json
+import re
+import time
+
+HOME_STATE = "WI"
+
+# Wholesaling rules by state (sources: state statutes + 2026 guides; re-checked by the daily scan, owner can override
+# with setting re_state_rules). license = needs a real estate license (or a licensed partner); registration = state
+# registration first; disclosure = legal for unlicensed wholesalers with written disclosure; general = no
+# wholesaling-specific statute (general license law still applies: buy with intent to close, market the contract).
+STATE_RULES = {
+    "WI": ("disclosure", "Wis. Stat. 710.13: tell the seller in writing, no later than signing, that you are a real "
+                         "property wholesaler; tell the assignee in writing that you are conveying your interest in the "
+                         "purchase agreement, not title. Late notice lets either side cancel before closing. Rights "
+                         "can't be waived. Market the contract, not the house, and be able to close yourself."),
+    "PA": ("license", "real estate license required to wholesale; contract must say it is a wholesale deal"),
+    "IL": ("license", "broker license once you do 2+ assignable-contract deals in 12 months"),
+    "OK": ("license", "license to publicly market a contract; disclosure, 2-day cancel, escrowed deposit"),
+    "KY": ("license", "publicly advertising an equitable interest counts as brokerage"),
+    "IA": ("license", "licensed or broker-represented, plus disclosure before signing"),
+    "VA": ("license", "license after more than one deal a year"),
+    "NE": ("license", "license can be required"),
+    "SC": ("license", "license can be required; licensed brokerages barred from wholesaling"),
+    "NC": ("license", "broker-license requirement for wholesaling activity"),
+    "DE": ("license", "license from about Feb 2027"),
+    "OR": ("registration", "register with the Real Estate Agency; disclosure to seller, buyer and in ads; 3-business-day cancel"),
+    "CT": ("registration", "register with Consumer Protection ($285); disclosure before signing; 3-day cancel; 90-day max close"),
+    "OH": ("disclosure", "separate signed bold disclosure before the contract (1-4 units) or the seller can cancel"),
+    "MO": ("disclosure", "separate signed disclosure at least 14 days before the contract"),
+    "MD": ("disclosure", "disclose the assignment and fee in writing"),
+    "TN": ("disclosure", "written disclosure required"), "ND": ("disclosure", "disclosure on all property types"),
+    "IN": ("disclosure", "written disclosure; non-disclosure is a deceptive act"), "TX": ("disclosure", "disclosure on the contract"),
+    "AZ": ("disclosure", "disclosure + advertising rules"), "LA": ("disclosure", "disclosure + cancellation rights"),
+    "NY": ("restricted", "heavily enforced: no public marketing of the property"),
+}
+ALL_STATES = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
+              "OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC").split()
+
+LEAD_TYPES = ("tax delinquent", "probate", "code violation", "vacant", "pre-foreclosure notice", "expired listing",
+              "for sale by owner", "inherited", "tired landlord")
+
+# Fair Housing: these never appear in targeting, scoring, wording or pricing.
+PROTECTED = ("race", "color", "religion", "national origin", "sex", "gender", "familial status", "children", "disability",
+             "handicap", "ethnic", "immigrant", "church", "mosque", "synagogue", "neighborhood demographics")
+
+
+def rules(db, state):
+    over = db.get_setting("re_state_rules") or {}
+    kind, note = over.get(state) or STATE_RULES.get(state, ("general", "no wholesaling-specific statute found; "
+                                                             "general license law applies"))
+    licensed = state in set(db.get_setting("re_licensed_states") or [])          # owner (or partner) licensed
+    registered = state in set(db.get_setting("re_registered_states") or [])
+    allowed = kind in ("disclosure", "general") or (kind == "license" and licensed) or \
+        (kind == "registration" and (registered or licensed)) or (kind == "restricted" and licensed)
+    return {"state": state, "kind": kind, "note": note, "allowed": allowed,
+            "fix": None if allowed else ("get licensed or partner with a licensed agent" if kind in ("license", "restricted")
+                                         else "register with the state first")}
+
+
+def legal_states(db):
+    return [s for s in ALL_STATES if rules(db, s)["allowed"]]
+
+
+def fair_housing_ok(text):
+    t = (text or "").lower()
+    return not any(re.search(rf"\b{re.escape(w)}\b", t) for w in PROTECTED)
+
+
+def _ask(prompt, default):
+    try:
+        from . import llm
+        return llm.ask_json(prompt, default=default)
+    except Exception:
+        return default
+
+
+def _search(q, n=8):
+    try:
+        from hq import browser
+        return browser.search(q, n)
+    except Exception:
+        return []
+
+
+def _pipe(db):
+    return db.get_setting("re_pipeline") or []
+
+
+def _save(db, p):
+    db.set_setting("re_pipeline", p[-500:])
+
+
+# ------------------------------------------------------------------------------------------- sourcing team
+class MarketScout:
+    def run(self, db, n=3):
+        states = legal_states(db)
+        home = [HOME_STATE] if HOME_STATE in states else []
+        res = []
+        for st in (home + [s for s in states if s != HOME_STATE])[:12]:
+            hits = _search(f"{st} cities median home price days on market investor demand 2026", 5)
+            res.append({"state": st, "evidence": [h.get("snippet", "")[:200] for h in hits[:3]]})
+        pick = _ask("Score these markets for wholesaling with the SAME criteria for each (price spread between distressed "
+                    "and retail, days on market, investor/cash-buyer activity, inventory). Never use demographics or "
+                    "any protected trait. Return {\"markets\": [{\"state\": \"XX\", \"city\": \"...\", \"score\": 0-1, "
+                    "\"why\": \"...\"}]} best first.\n" + json.dumps(res)[:6000], {"markets": []})
+        markets = [m for m in pick.get("markets", []) if m.get("state") in states and fair_housing_ok(m.get("why", ""))]
+        if not markets and home:
+            markets = [{"state": HOME_STATE, "city": "Milwaukee", "score": .5, "why": "home state default"}]
+        db.set_setting("re_markets", markets[:max(n, 1) * 2])
+        return markets[:n]
+
+
+class ListBuilder:
+    def run(self, db, market, per_type=3):
+        leads = []
+        for lt in LEAD_TYPES:
+            for h in _search(f"{market['city']} {market['state']} {lt} property list public record", per_type):
+                txt = f"{h.get('title', '')} {h.get('snippet', '')}"
+                if fair_housing_ok(txt):
+                    leads.append({"type": lt, "source": h.get("url", ""), "text": txt[:300]})
+        got = _ask("From these public-record search results, extract real properties (address if shown) with the lead "
+                   "type and source. Property facts only, never anything about the people's traits. Return "
+                   "{\"properties\": [{\"address\": \"...\", \"city\": \"...\", \"state\": \"XX\", \"type\": \"...\", "
+                   "\"source\": \"url\", \"facts\": \"...\"}]}.\n" + json.dumps(leads)[:7000], {"properties": []})
+        return [p for p in got.get("properties", []) if p.get("address") and fair_housing_ok(json.dumps(p))]
+
+
+class SellerFinder:
+    def run(self, db, prop):
+        hits = _search(f"\"{prop['address']}\" {prop.get('city', '')} {prop.get('state', '')} owner property record assessor", 5)
+        got = _ask("From these public property records, give the owner of record and their mailing address only if the "
+                   "records show it (else null). Return {\"owner\": ..., \"mailing_address\": ..., \"source\": ...}.\n"
+                   + json.dumps(hits)[:4000], {"owner": None})
+        return {k: got.get(k) for k in ("owner", "mailing_address", "source")}
+
+
+class BuyerScout:
+    def run(self, db, market):
+        hits = _search(f"{market['city']} {market['state']} cash buyers investors LLC recent purchases REIA real estate investors", 8)
+        got = _ask("List real cash buyers / investor groups from these results (company or group name, how to reach them "
+                   "publicly, what they buy). Return {\"buyers\": [{\"name\": ..., \"contact\": ..., \"buys\": ..., "
+                   "\"source\": ...}]}.\n" + json.dumps(hits)[:5000], {"buyers": []})
+        book = db.get_setting("re_buyers") or []
+        names = {b["name"] for b in book}
+        for b in got.get("buyers", []):
+            if b.get("name") and b["name"] not in names:
+                book.append(dict(b, market=f"{market['city']}, {market['state']}", ts=time.time()))
+        db.set_setting("re_buyers", book[-1000:])
+        return len(book)
+
+
+def source(db, markets=1, max_new=10):
+    """Sourcing team cycle: always adding the next houses, sellers and buyers to the pipeline."""
+    p = _pipe(db)
+    seen = {x["address"].lower() for x in p}
+    added = 0
+    for m in MarketScout().run(db, markets):
+        BuyerScout().run(db, m)
+        for prop in ListBuilder().run(db, m):
+            if added >= max_new or prop["address"].lower() in seen:
+                continue
+            st = (prop.get("state") or m["state"]).upper()
+            if not rules(db, st)["allowed"]:
+                continue
+            seen.add(prop["address"].lower())
+            p.append({"id": f"re{int(time.time())}{added}", **prop, "state": st, "seller": SellerFinder().run(db, prop),
+                      "stage": "lead", "ts": time.time()})
+            added += 1
+    _save(db, p)
+    return {"new_leads": added, "pipeline": len(p)}
+
+
+# ------------------------------------------------------------------------------------------------ deal desk
+class Underwriter:
+    def run(self, db, deal):
+        comps = _search(f"\"{deal['address']}\" OR {deal.get('city', '')} {deal['state']} recently sold homes comparable", 8)
+        u = _ask("Underwrite this property from the comps: after-repair value (ARV), repair estimate, max allowable offer "
+                 "(70% of ARV minus repairs minus our fee), a fair offer range for the seller, and confidence 0-1. Use "
+                 "property facts and comps only. Return {\"arv\": n, \"repairs\": n, \"fee\": n, \"mao\": n, \"offer_low\": "
+                 "n, \"offer_high\": n, \"confidence\": n, \"comps\": [..], \"notes\": \"...\"}.\n"
+                 + json.dumps({"deal": deal, "comps": comps})[:7000], {})
+        if u.get("arv"):
+            u["mao"] = round(min(float(u.get("mao") or 1e12), 0.7 * float(u["arv"]) - float(u.get("repairs") or 0)
+                                 - float(u.get("fee") or 10000)), 0)
+        return u
+
+
+class BiasAuditor:
+    """Independent second opinion. It doesn't see the Underwriter's reasoning first: it re-derives, then compares."""
+
+    def run(self, db, deal, u):
+        flags = []
+        if not fair_housing_ok(json.dumps(deal) + json.dumps(u)):
+            flags.append("fair housing: a protected trait appears in the deal file")
+        if not u.get("arv") or float(u.get("confidence") or 0) < 0.5 or len(u.get("comps") or []) < 3:
+            flags.append("thin evidence: under 3 comps or low confidence")
+        own = _ask("Independently estimate ARV and repairs for this property from public comps you would expect, and list "
+                   "every exit (assign, double close, refer to a licensed agent for a listing, novation, pass) with which "
+                   "is best for the SELLER and which for us. Return {\"arv\": n, \"repairs\": n, \"best_for_seller\": ..., "
+                   "\"exits\": [..]}.\n" + json.dumps(deal)[:3000], {})
+        if own.get("arv") and u.get("arv") and abs(float(own["arv"]) - float(u["arv"])) / float(u["arv"]) > 0.2:
+            flags.append(f"ARV disagreement: underwriter {u['arv']} vs auditor {own['arv']}")
+        if u.get("offer_high") and u.get("arv") and float(u["offer_high"]) < 0.45 * float(u["arv"]):
+            flags.append("offer looks predatory (<45% of ARV): seller may do better listing with an agent; say so")
+        return {"ok": not flags, "flags": flags, "second_opinion": own}
+
+
+class Acquisitions:
+    def run(self, db, deal, u):
+        r = rules(db, deal["state"])
+        disclosure = (f"WHOLESALER DISCLOSURE ({deal['state']}): The buyer is a real property wholesaler and intends to "
+                      "assign this purchase agreement to another buyer for a fee. The buyer is buying the contract "
+                      "rights, and may close the purchase or assign it. You may wish to consult a licensed real estate "
+                      "agent or attorney. " + r["note"])
+        letter = (f"Hello {deal.get('seller', {}).get('owner') or 'Property Owner'},\n\nI'm interested in buying "
+                  f"{deal['address']} as-is, for cash, on your timeline. Based on recent sales nearby I could offer "
+                  f"between ${u.get('offer_low', 0):,.0f} and ${u.get('offer_high', 0):,.0f}. There is no obligation, and "
+                  "you're welcome to compare this with listing through a real estate agent.\n\n" + disclosure +
+                  "\n\nReply STOP and I won't contact you again.")
+        return {"letter": letter, "disclosure": disclosure, "contract": "purchase agreement (state form) with assignment "
+                "clause + the disclosure above, signed BEFORE or AT signing; attorney-reviewed template"}
+
+
+class Compliance:
+    def run(self, db, deal, offer):
+        r = rules(db, deal["state"])
+        issues = [] if r["allowed"] else [f"{deal['state']}: {r['fix']}"]
+        if not fair_housing_ok(offer["letter"]):
+            issues.append("fair housing wording")
+        if "STOP" not in offer["letter"]:
+            issues.append("opt-out line missing")
+        return {"ok": not issues, "issues": issues, "rules": r,
+                "outreach": "mail letters only by default; phone calls by the owner after a Do Not Call scrub; never "
+                            "robocalls or automated texts without written consent"}
+
+
+class Dispositions:
+    def run(self, db, deal, u):
+        buyers = [b for b in (db.get_setting("re_buyers") or []) if deal["state"] in (b.get("market") or "")][:25]
+        notice = ("ASSIGNOR DISCLOSURE: The assignor is a real property wholesaler holding an equitable interest as buyer "
+                  "and is conveying the assignor's interest in the purchase agreement, not title.")
+        sheet = (f"{deal['address']} | ARV ~${u.get('arv', 0):,.0f} | repairs ~${u.get('repairs', 0):,.0f} | "
+                 f"contract assignment available. " + notice)
+        return {"buyers": [b["name"] for b in buyers], "deal_sheet": sheet, "notice": notice}
+
+
+def work(db, max_deals=5):
+    """Deal desk cycle: every lead moves one stage; anything that needs a human stops at the owner's yes."""
+    p = _pipe(db)
+    from .board import Board
+    b = Board(db)
+    moved = 0
+    for d in p:
+        if moved >= max_deals:
+            break
+        if d["stage"] == "lead":
+            u = Underwriter().run(db, d)
+            a = BiasAuditor().run(db, d, u)
+            d.update(underwriting=u, audit=a, stage="underwritten" if a["ok"] else "flagged")
+            moved += 1
+        elif d["stage"] == "underwritten":
+            offer = Acquisitions().run(db, d, d["underwriting"])
+            c = Compliance().run(db, d, offer)
+            d.update(offer=offer, compliance=c, stage="offer_needs_yes" if c["ok"] else "blocked")
+            if c["ok"]:
+                b.add_human_task("re_offer", f"Real estate: review offer for {d['address'][:40]} "
+                                 f"(${d['underwriting'].get('offer_low', 0):,.0f}-{d['underwriting'].get('offer_high', 0):,.0f})")
+            moved += 1
+        elif d["stage"] == "under_contract" and not d.get("dispo"):
+            d["dispo"] = Dispositions().run(db, d, d["underwriting"])
+            b.add_human_task("re_dispo", f"Real estate: send deal sheet for {d['address'][:40]} to {len(d['dispo']['buyers'])} buyers")
+            moved += 1
+    _save(db, p)
+    return {"moved": moved}
+
+
+def decide(db, deal_id, action, amount=0):
+    """Owner steps: approve_offer (letter goes out by the owner), signed (under contract), assigned (fee), pass."""
+    p = _pipe(db)
+    for d in p:
+        if d["id"] == deal_id:
+            if action == "approve_offer" and d["stage"] == "offer_needs_yes":
+                d["stage"] = "offer_sent"
+            elif action == "signed" and d["stage"] in ("offer_sent", "offer_needs_yes"):
+                d["stage"] = "under_contract"
+            elif action == "assigned" and d["stage"] == "under_contract":
+                d["stage"], d["fee"] = "closed", float(amount)
+                from . import sales_sync
+                sales_sync.record_sale(db, f"Assignment: {d['address']}", float(amount), 1, "real_estate", sale_id=deal_id)
+            elif action == "pass":
+                d["stage"] = "passed"
+            _save(db, p)
+            return d
+    return {"error": "no such deal"}
+
+
+def run(db):
+    """Both teams, every day: sourcing never stops; the deal desk moves every deal forward."""
+    return {"sourcing": source(db), "deal_desk": work(db)}

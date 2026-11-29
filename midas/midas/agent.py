@@ -528,6 +528,23 @@ def t_marketplace_sale(product_id, amount, site="facebook", ship_to=None, qty=1)
     return out
 
 
+def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_state=""):
+    """Real estate teams. action: list | run | approve_offer | signed | assigned (amount=fee) | pass | rules.
+    licensed_state / registered_state: add a state where you (or a partner) are licensed / registered."""
+    from . import realestate
+    db = get_db()
+    for key, val in (("re_licensed_states", licensed_state), ("re_registered_states", registered_state)):
+        if val:
+            db.set_setting(key, sorted(set(db.get_setting(key) or []) | {val.upper()}))
+    if action == "run":
+        return realestate.run(db)
+    if action == "rules":
+        return {"legal_now": realestate.legal_states(db), "home": realestate.rules(db, "WI")}
+    if action in ("approve_offer", "signed", "assigned", "pass"):
+        return realestate.decide(db, str(id), action, float(amount or 0))
+    return [{k: d.get(k) for k in ("id", "address", "state", "stage", "type")} for d in realestate._pipe(db)][-40:]
+
+
 def t_walmart_gaps(action="list", id="", approve=True):
     """Walmart gaps: items shoppers want that are out of stock, sourced from wholesale. action: list | scan | decide."""
     from . import walmart_gaps
@@ -619,6 +636,9 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "real_estate": (t_real_estate, "real estate wholesaling teams: list/run deals, approve offers, mark signed/assigned, "
+                    "state rules", {"action": "list|run|approve_offer|signed|assigned|pass|rules", "id": "deal id",
+                    "amount": "fee", "licensed_state": "XX", "registered_state": "XX"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),

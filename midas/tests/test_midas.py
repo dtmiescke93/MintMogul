@@ -1445,3 +1445,32 @@ def test_facebook_catalog_and_marketplace_sale_with_printify_draft(tmp_path, mon
     monkeypatch.setattr(agent, "get_db", lambda: db)
     r = agent.t_marketplace_sale(pid, 6.5, "facebook", {"first_name": "A", "country": "US"})
     assert r["sale"]["ok"] and r["printify_order"]["id"] == "ord1"
+
+
+def test_real_estate_teams_source_underwrite_audit_and_respect_state_law(tmp_path, monkeypatch):
+    from midas import realestate as R
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert R.rules(db, "WI")["allowed"] and not R.rules(db, "PA")["allowed"]
+    db.set_setting("re_licensed_states", ["PA"])
+    assert R.rules(db, "PA")["allowed"] and "PA" in R.legal_states(db)
+    assert not R.fair_housing_ok("great area, no families with children") and R.fair_housing_ok("3 bed vacant ranch")
+    answers = {"Score": {"markets": [{"state": "WI", "city": "Milwaukee", "score": .8, "why": "price spread"}]},
+               "From these public-record": {"properties": [{"address": "12 Oak St", "city": "Milwaukee", "state": "WI",
+                                                            "type": "vacant", "source": "x", "facts": "vacant 3 bed"}]},
+               "From these public property": {"owner": "J. Doe", "mailing_address": "PO Box 1"},
+               "List real cash buyers": {"buyers": [{"name": "Lake Capital LLC", "contact": "site", "buys": "rehabs"}]},
+               "Underwrite": {"arv": 200000, "repairs": 30000, "fee": 10000, "mao": 99999999, "offer_low": 95000,
+                              "offer_high": 100000, "confidence": .7, "comps": [1, 2, 3]},
+               "Independently": {"arv": 195000, "repairs": 32000, "best_for_seller": "assign", "exits": []}}
+    monkeypatch.setattr(R, "_ask", lambda prompt, default: next((v for k, v in answers.items() if prompt.startswith(k)), default))
+    monkeypatch.setattr(R, "_search", lambda q, n=8: [{"title": "t", "snippet": "s", "url": "u"}])
+    assert R.source(db)["new_leads"] == 1
+    R.work(db); R.work(db)
+    d = R._pipe(db)[0]
+    assert d["underwriting"]["mao"] == 0.7 * 200000 - 30000 - 10000 and d["audit"]["ok"]
+    assert d["stage"] == "offer_needs_yes" and "710.13" in d["offer"]["disclosure"] and "STOP" in d["offer"]["letter"]
+    R.decide(db, d["id"], "signed"); R.work(db)
+    assert "Lake Capital LLC" in R._pipe(db)[0]["dispo"]["buyers"]
+    R.decide(db, d["id"], "assigned", 8000)
+    assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 8000
