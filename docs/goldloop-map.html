@@ -186,6 +186,34 @@
   <div class="card"><b>Assistant tools</b><span>Ask MIDAS's assistant to browse, search, scan, find tools, show lessons, list markets, make a video, approve a video, record a sale, change budgets.</span></div>
 </div>
 
+<h2 id="lines">Every product line, end to end</h2>
+<p>Each line runs the same loop: <b>scout</b> finds a demand signal, <b>Board</b> scores it, the <b>maker</b> builds it, <b>you say yes</b>, it is <b>listed</b>, a <b>sale is booked once</b> in the ledger, and the <b>feeder learns</b> what sold so tomorrow's scan aims there.</p>
+<div style="overflow-x:auto"><table>
+  <thead><tr><th>Line</th><th>What it sells</th><th>Where it's listed</th><th>Who delivers</th><th>How the sale gets back</th></tr></thead>
+  <tbody>
+    <tr><td><b>Digital products</b></td><td>Planners, coloring PDFs, templates, printables</td><td>Gumroad / Shopify / Etsy (draft)</td><td>Instant download</td><td>Auto sync</td></tr>
+    <tr><td><b>Print on demand</b></td><td>Shirts, mugs, posters, totes</td><td>Printify into Shopify/Etsy</td><td>Printify prints &amp; ships</td><td>Auto sync</td></tr>
+    <tr><td><b>Print books (KDP, Wigglebee Books)</b></td><td>Coloring, activity, kids and faith books, 30 Days with Jesus</td><td>KDP (you upload, 12 min), IngramSpark</td><td>Amazon / Lulu print</td><td>KDP report or email</td></tr>
+    <tr><td><b>Affiliate</b></td><td>Best Buy Creator, Amazon, ClickBank links in content</td><td>Your channels and posts</td><td>The brand ships</td><td>Report or email</td></tr>
+    <tr><td><b>Social commerce affiliate</b></td><td>TikTok Shop showcase (Nex, Samsung, Skullcandy-type high-ticket items)</td><td>TikTok Shop affiliate</td><td>The brand ships</td><td>Report or email</td></tr>
+    <tr><td><b>Dropshipping</b></td><td>Trending gadgets from CJ</td><td>Shopify, after you link the item in CJ's app</td><td>CJ ships automatically</td><td>Auto sync</td></tr>
+    <tr><td><b>White label (new)</b></td><td>Own-brand coffee, supplements without health claims, candles</td><td>Shopify with Supliful/Dripshipper, opens only after real sales</td><td>The supplier ships</td><td>Auto sync</td></tr>
+    <tr><td><b>Content monetization</b></td><td>4 documentary channels + Shorts + kids/calm channels</td><td>YouTube via n8n at 4pm (after your yes)</td><td>N/A</td><td>Payouts, links in descriptions</td></tr>
+    <tr><td><b>Courses &amp; guides</b></td><td>Short courses, how-to guides</td><td>Gumroad / Payhip</td><td>Download</td><td>Auto or email</td></tr>
+    <tr><td><b>Newsletters &amp; memberships</b></td><td>Niche newsletters, paid tiers</td><td>beehiiv / Gumroad</td><td>Email</td><td>Email</td></tr>
+    <tr><td><b>Prompts &amp; AI workflows</b></td><td>Prompt packs, n8n templates</td><td>Gumroad / Etsy</td><td>Download</td><td>Auto sync</td></tr>
+    <tr><td><b>Stock &amp; design assets</b></td><td>Clipart, patterns, mockups</td><td>Etsy / Creative markets</td><td>Download</td><td>Auto or report</td></tr>
+    <tr><td><b>3D, audio &amp; specialty</b></td><td>Printable 3D files, loops (RouteNote music)</td><td>Marketplaces, RouteNote</td><td>Download / streams</td><td>Report</td></tr>
+    <tr><td><b>Micro-SaaS / tools</b></td><td>Small calculators, Chrome tools</td><td>Own page + Gumroad</td><td>Access link</td><td>Auto sync</td></tr>
+    <tr><td><b>AI services</b></td><td>Done-for-you writing, design, video edits</td><td>MintMogul storefront</td><td>AI delivers, you check</td><td>MintMogul ledger</td></tr>
+    <tr><td><b>Freelance gigs</b></td><td>Jobs found on feeds, proposals drafted</td><td>You send (no bots)</td><td>AI drafts, you deliver</td><td>Recorded sale</td></tr>
+    <tr><td><b>Service arbitrage</b></td><td>Resell a done-for-you service at markup</td><td>MintMogul / outreach drafts</td><td>Partner delivers</td><td>Recorded sale</td></tr>
+    <tr><td><b>Lead gen &amp; brokerage</b></td><td>Local leads sold to businesses</td><td>Outreach drafts (your yes)</td><td>Lead list</td><td>Recorded sale</td></tr>
+    <tr><td><b>B2B brokerage &amp; sourcing</b></td><td>Sourcing deals and gov-style bids</td><td>Drafted bids (your yes)</td><td>Supplier</td><td>Recorded sale</td></tr>
+  </tbody>
+</table></div>
+<p><b>Loops closed in this audit:</b> dropship and white-label items can't go live until you link the item in the supplier's app, so nothing sells that can't ship. White label opens only after the first real sales, because those suppliers charge monthly. Etsy sales now reach the ledger automatically. A faith book with placeholder pictures can't be approved.</p>
+
 <h2 id="money">How money flows</h2>
 <ol>
   <li><b>Free first.</b> Products are listed and promoted with free channels (marketplaces, SEO, social, email, own AI channels). No ad money is spent before a real sale (except your optional starter money, capped and off by default).</li>
@@ -198,7 +226,7 @@
 
 <h2 id="day">A day in the life</h2>
 <ul>
-  <li><b>5:17</b> GitHub runs all 18 line scouts: each scans its line and sends its ideas to MIDAS; then trend seeds, 3 new videos learned, weekly tool hunt. Everything saved to the vault.</li>
+  <li><b>Once a day (after 11:00 UTC)</b> the server runs all 19 line scouts and the trend hunters (rising views, few creators, high-ticket shops), then learns from queued videos. Everything is saved to the server vault. No GitHub schedule.</li>
   <li><b>All day</b> every 5 minutes: books, sales, ads, feeder, lesson sync; channels render the day's videos in the background.</li>
   <li><b>7:00</b> your morning page.</li>
   <li><b>When you have a minute</b> approve videos and listings from your phone; n8n posts the approved ones at 4pm.</li>
