@@ -136,7 +136,7 @@ Signals:
 Think across EVERYTHING sellable online: physical goods (dropship / print-on-demand), digital files, books,
 stock assets, prompts, courses, newsletters, software, freelance services, service arbitrage, B2B sourcing
 commissions, affiliate and social-commerce commissions, lead generation.
-Rules: legal only, no trademarked brands/characters, no health claims, no regulated goods, no children's physical products.
+Rules: legal only. Never another company's brand or character on a product we make; genuine branded goods are fine to resell. No health or income claims. Regulated goods are OK if legal (they get a compliance step).
 Prefer fast-to-launch, high-margin, proven-demand items in specific niches.
 Return JSON: {{"ideas":[{{"title":"...","avenue":"<one of allowed>","niche":"...","price":<usd number>,
 "unit_cost":<usd number>,"competition":<0-1>,"why":"one sentence on demand evidence"}}]}}"""

@@ -79,7 +79,10 @@ def _rules(line):
     if line == "white_label":       # supplier-made goods under our own brand
         return (base + " No other company's brand or logo (our own brand only). Food, coffee and tea only from "
                 "compliant US suppliers, with no health claims; no supplements or kids' goods.")
-    return base + " No brands, no physical kids or food goods."
+    if line in ("dropshipping", "b2b_brokerage", "service_arbitrage"):   # reselling genuine goods: any legal brand
+        return (base + " Any legal product and any brand is OK when it's the genuine item from an authorized or "
+                "legit wholesale source (never counterfeit). Regulated goods are OK if legal; say what they need.")
+    return base + " Never another company's brand or character on our own product. Regulated goods only if legal (say what they need)."
 
 
 def hunter_name(line, kind):

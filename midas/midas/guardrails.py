@@ -8,18 +8,47 @@ import re
 
 PROTECTED_FILES = {"midas/guardrails.py", "midas/evolve.py", "midas/db.py", "data/secrets.json"}
 
-# Categories that are illegal, heavily regulated, or get ad/store accounts banned fast.
+# ILLEGAL: never, in any form (fraud, counterfeits, federally controlled drugs, jammers, fake engagement).
 BLOCKED_CATEGORIES = [
-    "weapon", "firearm", "ammo", "ammunition", "explosive", "vape", "nicotine", "tobacco", "cbd", "thc",
-    "cannabis", "kratom", "steroid", "sarm", "prescription", "rx drug", "pharmaceutical", "weight loss pill",
-    "diet pill", "supplement cure", "counterfeit", "replica", "knockoff", "fake id", "adult content", "adult toy", "sex toy", "escort",
-    "gambling", "casino", "crypto signal", "get rich", "guaranteed income", "mlm", "pyramid",
-    "essay writing service", "followers", "fake reviews", "hacked", "cracked software", "pirated",
-    "surveillance", "spyware", "lock pick", "radar detector jammer", "laser pointer high power",
-    "medical device", "contact lens", "hearing aid", "car seat", "helmet", "fireworks", "drone", "knife",
-    "pepper spray", "taser", "loan", "credit repair", "insurance", "real estate license", "investment advice",
-    "visa service", "immigration", "legal advice", "tax preparation",
+    "counterfeit", "replica", "knockoff", "fake id", "pirated", "cracked software", "hacked", "spyware", "stalkerware",
+    "fake reviews", "buy followers", "followers for sale", "essay writing service", "radar detector jammer",
+    "signal jammer", "gps jammer", "steroid", "sarm", "thc", "cannabis", "marijuana", "escort", "pyramid scheme",
+    "prescription drug", "rx drug", "explosive", "get rich", "guaranteed income", "ghost gun", "bump stock",
 ]
+
+# LEGAL WITH CONDITIONS: allowed, but the item gets a compliance task (supplier certificate, marketplace category
+# approval, age check, state limits or a license) and waits on the owner's yes like everything else.
+REGULATED = {
+    "supplement": "supplier's GMP + label review; no health claims; marketplace category approval",
+    "vitamin": "supplier's GMP + label review; no health claims; marketplace category approval",
+    "vape": "age verification, state tobacco rules (most marketplaces don't allow it)",
+    "nicotine": "age verification, state tobacco rules",
+    "tobacco": "age verification, state tobacco rules",
+    "cbd": "hemp CBD (<0.3% THC) lab COA; most marketplaces don't allow it, own store only",
+    "kratom": "state bans vary; own store only",
+    "adult toy": "age-gated listing; only on sites that allow adult goods",
+    "sex toy": "age-gated listing; only on sites that allow adult goods",
+    "adult content": "age verification; only on sites that allow it",
+    "gambling": "state gaming license", "casino": "state gaming license",
+    "firearm": "FFL dealer license", "ammo": "FFL / state rules", "ammunition": "FFL / state rules",
+    "weapon": "state and marketplace limits", "knife": "state blade laws; marketplace category rules",
+    "pepper spray": "state shipping limits", "taser": "state limits", "lock pick": "state limits",
+    "laser pointer high power": "FDA laser class limits", "fireworks": "hazmat shipping + state law",
+    "drone": "FAA labeling", "surveillance": "no hidden-audio recording devices", "medical device": "FDA clearance",
+    "contact lens": "prescription verification", "hearing aid": "OTC hearing aid rules",
+    "car seat": "FMVSS 213 certificate", "helmet": "CPSC / DOT certificate",
+    "crypto signal": "no profit promises", "mlm": "no income claims",
+    "loan": "lender license", "credit repair": "CROA compliance / license", "insurance": "insurance license",
+    "real estate license": "real estate license", "investment advice": "investment adviser registration",
+    "visa service": "licensed immigration help only", "immigration": "licensed immigration help only",
+    "legal advice": "attorney license", "tax preparation": "PTIN",
+    "pharmaceutical": "licensed pharmacy", "weight loss pill": "FDA rules; no claims", "diet pill": "FDA rules; no claims",
+}
+
+# Lines where WE sell another company's genuine goods (resale, dropship, affiliate, sourcing): real brands are legal
+# (first-sale), from authorized or legitimate wholesale sources, with invoices kept. On products WE make (designs,
+# books, printables, our white-label brand) another company's brand or character is trademark infringement: blocked.
+RESALE_LINES = {"dropshipping", "affiliate", "social_commerce_affiliate", "b2b_brokerage", "service_arbitrage", "walmart_gap"}
 
 # Brands commonly enforced against for trademark/IP use in product names or ads.
 IP_RISK_TERMS = [
@@ -44,23 +73,38 @@ CHILD_TERMS = ["baby", "infant", "toddler", "newborn", "kids", "children", "chil
 FOOD_TERMS = ["edible", "food", "snack", "tea blend", "coffee beans", "candy", "spice blend", "honey"]
 
 
-def check_product(title, niche="", description="", avenue=None):
+def compliance(title, niche="", description="", avenue=None):
+    """What a legal-but-regulated item needs before it sells (empty list = nothing extra)."""
     text = f"{title} {niche} {description}".lower()
-    if avenue in ("dropshipping", "print_on_demand") and not re.search(r"\b(coloring|activity|story|picture) book\b", text):
-        # physical goods with legal certification duties we can't verify from here
-        for term in CHILD_TERMS:
-            if re.search(rf"\b{re.escape(term)}\b", text) and "for new moms" not in text:
-                return False, f"children's physical product needs safety certification (CPSIA): '{term}'"
-        for term in FOOD_TERMS:
-            if re.search(rf"\b{re.escape(term)}\b", text):
-                return False, f"food products need licensed suppliers and labelling: '{term}'"
+    need = []
+    for term, rule in REGULATED.items():
+        if re.search(rf"\b{re.escape(term)}\b", text):
+            need.append(f"{term}: {rule}")
+    if avenue in ("dropshipping", "print_on_demand", "white_label", "b2b_brokerage") and \
+            not re.search(r"\b(coloring|activity|story|picture) book\b", text):
+        if any(re.search(rf"\b{re.escape(t)}\b", text) for t in CHILD_TERMS) and "for new moms" not in text:
+            need.append("children's product: supplier's Children's Product Certificate (CPSIA) + tracking labels")
+        if any(re.search(rf"\b{re.escape(t)}\b", text) for t in FOOD_TERMS):
+            need.append("food: FDA-registered supplier, compliant label, marketplace food approval")
+    if avenue in RESALE_LINES and any(re.search(rf"\b{re.escape(t)}\b", text) for t in IP_RISK_TERMS):
+        need.append("brand goods: genuine stock from an authorized/legit wholesale source, keep invoices; some brands "
+                    "need marketplace brand approval")
+    return need
+
+
+def check_product(title, niche="", description="", avenue=None):
+    """(allowed, reason). Blocks only what's illegal, and brand/character use on products we make ourselves.
+    Legal-with-conditions items pass with reason 'needs: ...' (see compliance())."""
+    text = f"{title} {niche} {description}".lower()
     for term in BLOCKED_CATEGORIES:
         if term in text:
-            return False, f"blocked category: '{term}'"
-    for term in IP_RISK_TERMS:
-        if re.search(rf"\b{re.escape(term)}\b", text):
-            return False, f"trademark/IP risk: '{term}'"
-    return True, "ok"
+            return False, f"illegal: '{term}'"
+    if avenue not in RESALE_LINES:
+        for term in IP_RISK_TERMS:
+            if re.search(rf"\b{re.escape(term)}\b", text):
+                return False, f"trademark: we can't put '{term}' on a product we make (reselling the real thing is fine)"
+    need = compliance(title, niche, description, avenue)
+    return True, ("needs: " + "; ".join(need)) if need else "ok"
 
 
 KIDS_DIRECT = [r"\bhey kids\b", r"\bkids[,!]? (ask|tell|beg)\b", r"\bask your (mom|dad|parents?)\b",

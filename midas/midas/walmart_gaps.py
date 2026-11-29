@@ -22,8 +22,6 @@ RETAILERS = ("amazon.", "target.com", "ebay.", "bestbuy.", "walmart.", "aliexpre
              "lowes.", "kohls.", "macys.", "shein.", "wish.com", "etsy.")
 WHOLESALE_HINTS = ("wholesale", "distributor", "distribution", "supply", "b2b", "faire.com", "tundra", "dollardays",
                    "kole", "bulk", "authorized")
-BLOCKED = ("supplement", "vitamin", "medicine", "drug", "infant formula", "baby formula", "car seat", "crib", "firearm",
-           "ammunition", "knife", "vape", "cbd", "pesticide", "battery pack")     # needs certification / restricted
 REFERRAL = 0.15
 MIN_MARGIN = 0.18
 WFS_TEST_UNITS = 10          # first WFS order is small; restock follows Walmart's own suggested units
@@ -72,8 +70,11 @@ def normalize(rec):
 
 
 def allowed(gap):
-    t = (gap["title"] + " " + gap["category"]).lower()
-    return gap["title"] and gap["price"] >= 12 and not any(b in t for b in BLOCKED)
+    """Any legal item, any brand (genuine resale). Illegal items are skipped; regulated ones carry their needs."""
+    from . import guardrails
+    ok, _ = guardrails.check_product(gap["title"], gap["category"], avenue="walmart_gap")
+    gap["compliance"] = guardrails.compliance(gap["title"], gap["category"], avenue="walmart_gap")
+    return bool(gap["title"]) and gap["price"] >= 12 and ok
 
 
 def _is_retailer(url):
@@ -200,6 +201,8 @@ def decide(db, gap_id, approve):
                                 data={"walmart_gap": i, "supplier": s["source"]})
                 i["product_id"] = pid
                 b = Board(db)
+                for need in i.get("compliance") or []:
+                    b.add_human_task("compliance", f"Walmart item needs {need[:60]}")
                 b.add_human_task("walmart_offer", f"Walmart: add offer by match GTIN {i['gtin'] or '?'} at ${i['price']:.2f}")
                 if s.get("mode") == "wfs":
                     b.add_human_task("supplier_link", f"Buy {i['units']} units (${i['stock_cost']:.0f}) from {s['source'][:30]}"

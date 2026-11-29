@@ -490,6 +490,12 @@ def t_marketplaces(avenue="", switch_on=""):
     return {"on": db.get_setting("marketplaces_on") or [], "plan": syndicate.plan(avenue) if avenue else list(syndicate.SITES)}
 
 
+def t_compliance_done(product_id):
+    """Owner got the certificate / approval / license for a regulated item: let it continue."""
+    from .engine import compliance_done
+    return compliance_done(get_db(), int(product_id))
+
+
 def t_walmart_gaps(action="list", id="", approve=True):
     """Walmart gaps: items shoppers want that are out of stock, sourced from wholesale. action: list | scan | decide."""
     from . import walmart_gaps
@@ -574,6 +580,8 @@ TOOLS = {
                         {"product_id": "id", "url": "store url (optional)"}),
     "marketplaces": (t_marketplaces, "Amazon/Walmart/eBay/Target/TikTok etc.: where a line sells; switch sites on after setup",
                      {"avenue": "line (optional)", "switch_on": "comma list of sites (optional)"}),
+    "compliance_done": (t_compliance_done, "certificate/approval/license is in hand for a regulated product; continue",
+                        {"product_id": "id"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),

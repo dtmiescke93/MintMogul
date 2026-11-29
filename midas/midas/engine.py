@@ -310,6 +310,15 @@ class Engine:
         channel = "simulated"
         d = jd(product)
         d["listing"] = listing
+        need = guardrails.compliance(opp["title"], opp.get("niche") or "", "", opp["avenue"])
+        if need and s["mode"] == "live" and not self.lab:
+            # legal, with conditions: certificate / category approval / license first, then it can sell
+            d["compliance"] = need
+            db.update("products", pid, channel="awaiting-compliance", data=d)
+            from .board import Board
+            Board(db).add_human_task("compliance", f"'{opp['title'][:35]}' needs: {need[0][:45]}")
+            db.log("info", "launcher", f"#{pid} waits for compliance: {need}")
+            return pid
         if opp["avenue"] in SUPPLIER_LINES and s["mode"] == "live" and not self.lab:
             # Never sell what can't ship: dropship / white-label products go live only after the owner links them in
             # the supplier's Shopify app (CJ, Supliful, Dripshipper...), which forwards every order automatically.
@@ -935,6 +944,21 @@ _engine = None
 
 
 SUPPLIER_LINES = {"dropshipping": "CJ Dropshipping", "white_label": "Supliful or Dripshipper"}
+
+
+def compliance_done(db, pid):
+    """Owner has the certificate / approval / license: the product continues to its supplier link or goes live."""
+    p = db.one("SELECT * FROM products WHERE id=?", (pid,))
+    if not p or p["channel"] != "awaiting-compliance":
+        return {"error": "not waiting for compliance"}
+    d = jd(p)
+    d["compliance_ok"] = time.time()
+    nxt = "awaiting-supplier" if p["avenue"] in SUPPLIER_LINES else "store"
+    db.update("products", pid, channel=nxt, data=d)
+    if nxt == "awaiting-supplier":
+        from .board import Board
+        Board(db).add_human_task("supplier_link", f"Link '{p['name'][:40]}' in {SUPPLIER_LINES[p['avenue']]}")
+    return {"ok": True, "product": pid, "next": nxt}
 
 
 def supplier_linked(db, pid, url=""):

@@ -25,7 +25,9 @@ def fresh(seed=1, **ov):
 
 class Guardrails(unittest.TestCase):
     def test_blocks_regulated_and_ip(self):
-        self.assertFalse(guardrails.check_product("CBD gummies for sleep")[0])
+        self.assertTrue(guardrails.check_product("CBD gummies for sleep")[1].startswith("needs"))
+        self.assertFalse(guardrails.check_product("Replica Rolex watch")[0])
+        self.assertTrue(guardrails.check_product("LEGO Star Wars set", avenue="dropshipping")[0])
         self.assertFalse(guardrails.check_product("Disney princess planner")[0])
         self.assertTrue(guardrails.check_product("Apple pie recipe ebook")[0])
         self.assertTrue(guardrails.check_product("Adult coloring book for nurses")[0])
@@ -322,10 +324,10 @@ class Reach(unittest.TestCase):
             self.assertTrue(v["fit"] and v["marketplaces"], k)
 
     def test_new_compliance(self):
-        self.assertFalse(guardrails.check_product("Baby Teether Set", avenue="dropshipping")[0])
-        self.assertFalse(guardrails.check_product("Organic Tea Blend Gift Box", avenue="print_on_demand")[0])
+        self.assertIn("CPSIA", guardrails.check_product("Baby Teether Set", avenue="dropshipping")[1])
+        self.assertIn("food", guardrails.check_product("Organic Tea Blend Gift Box", avenue="print_on_demand")[1])
         self.assertTrue(guardrails.check_product("Baby Shower Planner Printable", avenue="digital_products")[0])
-        self.assertFalse(guardrails.check_product("Credit repair guide service")[0])
+        self.assertIn("license", guardrails.check_product("Credit repair guide service")[1])
 
     def test_organic_plan_respects_capacity_and_limits(self):
         from midas import organic
@@ -1371,3 +1373,16 @@ def test_walmart_gap_uses_walmart_warehouse_only_within_stock_budget(tmp_path):
     r = W.restock_check(db, wm=WM())
     rq = [i for i in db.get_setting("walmart_gaps") if i.get("restock_of")]
     assert r["restock_proposals"] == 1 and rq[0]["stock_cost"] <= W.wfs_budget(db) + 0.01
+
+
+def test_anything_legal_goes_to_big_marketplaces_unless_their_rules_refuse(tmp_path):
+    from midas import syndicate
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("marketplaces_on", ["Amazon", "Walmart", "eBay"])
+    a = db.insert("products", name="LEGO Classic Brick Box", avenue="dropshipping", niche="", status="testing")
+    b = db.insert("products", name="Hemp CBD Balm", avenue="dropshipping", niche="", status="testing")
+    sa = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (a,)), {})
+    sb = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (b,)), {})
+    assert set(sa["connect_batch"]) == {"Amazon", "Walmart", "eBay"} and sb["connect_batch"] == []
+    assert "Amazon" in {p["site"] for p in syndicate.plan("kdp_books")}

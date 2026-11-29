@@ -18,7 +18,7 @@ Nothing public happens without the owner's yes; every site is opt-in once (setup
 import json
 import time
 
-PHYSICAL = {"print_on_demand", "dropshipping", "white_label"}
+PHYSICAL = {"print_on_demand", "dropshipping", "white_label", "b2b_brokerage", "kdp_books"}   # anything legal that ships
 BOOKS = {"kdp_books"}
 DIGITAL = {"digital_products", "prompts_and_ai_tools", "online_courses", "stock_assets", "printables_3d_audio",
            "saas_micro_tools"}
@@ -125,6 +125,24 @@ def route(name):
     return name if name in SITES else ALIASES.get(name)
 
 
+# Legal goods some marketplaces still refuse by their own rules: those stay on our own store (and sites that allow them).
+MARKETPLACE_REFUSES = {"Amazon": ("cbd", "vape", "nicotine", "tobacco", "kratom", "firearm", "ammo", "ammunition", "gambling",
+                                  "adult content", "fireworks"),
+                       "Walmart": ("cbd", "vape", "nicotine", "tobacco", "kratom", "firearm", "ammo", "ammunition", "gambling",
+                                   "adult toy", "sex toy", "adult content", "fireworks"),
+                       "eBay": ("vape", "nicotine", "tobacco", "kratom", "firearm", "ammo", "ammunition", "adult content",
+                                "fireworks", "cbd"),
+                       "Target Plus": ("cbd", "vape", "nicotine", "tobacco", "kratom", "firearm", "ammo", "ammunition",
+                                       "adult toy", "sex toy", "adult content", "gambling", "fireworks"),
+                       "TikTok Shop": ("cbd", "vape", "nicotine", "tobacco", "kratom", "firearm", "ammo", "knife", "adult toy",
+                                       "sex toy", "adult content", "gambling", "fireworks", "supplement")}
+
+
+def allowed_on(site, text):
+    t = (text or "").lower()
+    return not any(w in t for w in MARKETPLACE_REFUSES.get(site, ()))
+
+
 def plan(avenue):
     """Every site a product of this line can be sold on, with how it gets there."""
     return [{"site": s, "how": v[0], "setup": v[2], "fees": v[3]} for s, v in SITES.items() if avenue in v[1]]
@@ -182,6 +200,8 @@ def after_live(db, product, listing):
         site, how = p["site"], p["how"]
         if how in ("home", "api", "n8n", "site"):            # handled by their own code paths already
             continue
+        if not allowed_on(site, f"{product.get('name', '')} {product.get('niche', '')}"):
+            continue                                         # legal, but this site's rules refuse it
         if how == "printify":
             sent["auto"] += _printify_extra(product, listing)
         elif site not in on:
