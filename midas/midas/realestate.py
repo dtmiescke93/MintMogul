@@ -7,7 +7,8 @@ SOURCING TEAM (never stops: always finding the next house, seller and buyer)
   ListBuilder     public-record leads: tax-delinquent, probate, code violations, vacant, pre-foreclosure notices,
                   expired / FSBO listings. Property facts only.
   SellerFinder    owner name + mailing address from public records only (no paid skip tracing unless funded).
-  BuyerScout      cash buyers from public deed records (LLC / cash purchases), REIA meetups, investor groups.
+  BuyerScout      buyers of every kind: companies in recorded sales, landlords, investor groups, end buyers who
+                  join the list. Every buyer sees every deal (no filtering by type or place).
 
 DEAL DESK (works every live deal end to end)
   Underwriter     comps -> ARV, repair estimate, max offer (70% rule and a margin check), confidence.
@@ -250,7 +251,7 @@ class BuyerScout:
             names = {b["name"] for b in book}
             book += [dict(b, contact="mailing address on the deed record", buys="recent purchases", ts=time.time())
                      for b in found if b["name"] not in names]
-            db.set_setting("re_buyers", book[-1000:])
+            db.set_setting("re_buyers", book[-5000:])
             return len(book)
         hits = _search(f"{market['city']} {market['state']} cash buyers investors LLC recent purchases REIA real estate investors", 8)
         got = _ask("List real cash buyers / investor groups from these results (company or group name, how to reach them "
@@ -258,10 +259,10 @@ class BuyerScout:
                    "\"source\": ...}]}.\n" + json.dumps(hits)[:5000], {"buyers": []})
         book = db.get_setting("re_buyers") or []
         names = {b["name"] for b in book}
-        for b in got.get("buyers", []):
+        for b in got.get("buyers", []):  # anyone buying, any kind of property
             if b.get("name") and b["name"] not in names:
                 book.append(dict(b, market=f"{market['city']}, {market['state']}", ts=time.time()))
-        db.set_setting("re_buyers", book[-1000:])
+        db.set_setting("re_buyers", book[-5000:])
         return len(book)
 
 
@@ -370,12 +371,19 @@ class Compliance:
                             "robocalls or automated texts without written consent"}
 
 
+def add_buyer(db, name, contact, note="", source="owner"):
+    """Anyone who wants to buy (investor, landlord, first-time buyer, out-of-state, company or person) joins the list."""
+    book = db.get_setting("re_buyers") or []
+    if name and not any(b["name"].lower() == name.lower() for b in book):
+        book.append({"name": name, "contact": contact, "buys": note or "any property", "source": source, "ts": time.time()})
+        db.set_setting("re_buyers", book[-5000:])
+    return len(book)
+
+
 class Dispositions:
     def run(self, db, deal, u):
         kind = deal.get("ptype") or property_type(deal)
-        pool = [b for b in (db.get_setting("re_buyers") or []) if deal["state"] in (b.get("market") or "")]
-        typed = [b for b in pool if kind in (b.get("types") or [])]
-        buyers = (typed + [b for b in pool if b not in typed])[:25]
+        buyers = db.get_setting("re_buyers") or []       # every buyer gets every deal: any type, any state, no ranking
         notice = ("ASSIGNOR DISCLOSURE: The assignor is a real property wholesaler holding an equitable interest as buyer "
                   "and is conveying the assignor's interest in the purchase agreement, not title.")
         sheet = (f"{deal['address']} | ARV ~${u.get('arv', 0):,.0f} | repairs ~${u.get('repairs', 0):,.0f} | "
@@ -407,7 +415,7 @@ def work(db, max_deals=5):
             moved += 1
         elif d["stage"] == "under_contract" and not d.get("dispo"):
             d["dispo"] = Dispositions().run(db, d, d["underwriting"])
-            b.add_human_task("re_dispo", f"Real estate: send deal sheet for {d['address'][:40]} to {len(d['dispo']['buyers'])} buyers")
+            b.add_human_task("re_dispo", f"Real estate: send deal sheet for {d['address'][:40]} to all {len(d['dispo']['buyers'])} buyers")
             moved += 1
     _save(db, p)
     return {"moved": moved}

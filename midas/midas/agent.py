@@ -528,7 +528,7 @@ def t_marketplace_sale(product_id, amount, site="facebook", ship_to=None, qty=1)
     return out
 
 
-def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_state=""):
+def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_state="", buyer_name="", buyer_contact=""):
     """Real estate teams. action: list | run | approve_offer | signed | assigned (amount=fee) | pass | rules.
     licensed_state / registered_state: add a state where you (or a partner) are licensed / registered."""
     from . import realestate
@@ -536,6 +536,8 @@ def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_
     for key, val in (("re_licensed_states", licensed_state), ("re_registered_states", registered_state)):
         if val:
             db.set_setting(key, sorted(set(db.get_setting(key) or []) | {val.upper()}))
+    if buyer_name:
+        return {"buyers": realestate.add_buyer(db, buyer_name, buyer_contact)}
     if action == "run":
         return realestate.run(db)
     if action == "rules":

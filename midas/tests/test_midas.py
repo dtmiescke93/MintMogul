@@ -1531,3 +1531,14 @@ def test_real_estate_handles_every_property_type(tmp_path, monkeypatch):
     assert u["mao"] == 0.5 * 100000 - 5000 and R.BiasAuditor().run(db, land, u)["ok"]        # 30% fine for land
     house = {"address": "1 Main St", "state": "WI", "ptype": "single_family"}
     assert not R.BiasAuditor().run(db, house, dict(u, ptype="single_family"))["ok"]          # 30% unfair for a house
+
+
+def test_every_buyer_gets_every_deal(tmp_path):
+    from midas import realestate as R
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    R.add_buyer(db, "Lake Capital LLC", "mail")
+    R.add_buyer(db, "First-time buyer Sam", "email")
+    db.set_setting("re_buyers", db.get_setting("re_buyers") + [{"name": "Texas Land Co", "market": "Austin, TX"}])
+    d = R.Dispositions().run(db, {"address": "Lot 4", "state": "WI", "ptype": "land"}, {"arv": 50000, "repairs": 0})
+    assert set(d["buyers"]) == {"Lake Capital LLC", "First-time buyer Sam", "Texas Land Co"}
