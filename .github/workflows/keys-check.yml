@@ -89,5 +89,6 @@ jobs:
           GR: ${{ secrets.GUMROAD_TOKEN }}
         run: |
           [ -n "$GR" ] || { echo "SKIP GUMROAD (not saved)"; exit 0; }
-          ok=$(curl -s "https://api.gumroad.com/v2/user" -H "Authorization: Bearer $GR" | jq -r '.success')
-          [ "$ok" = true ] && echo "WORKS GUMROAD" || echo "FAILS GUMROAD"
+          r1=$(curl -s "https://api.gumroad.com/v2/user" -H "Authorization: Bearer $GR")
+          r2=$(curl -s -G "https://api.gumroad.com/v2/user" --data-urlencode "access_token=$GR")
+          if echo "$r1$r2" | grep -q '"success":true'; then echo "WORKS GUMROAD"; else echo "FAILS GUMROAD: $(echo "$r2" | jq -r '.message // .error // "no message"' 2>/dev/null | head -c 150)"; fi
