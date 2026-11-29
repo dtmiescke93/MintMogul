@@ -27,7 +27,7 @@ import json
 import re
 import time
 
-HOME_STATE = "WI"
+HOME_STATE = "WI"          # where the owner lives (used for nothing but the default rules check)
 
 # Wholesaling rules by state (sources: state statutes + 2026 guides; re-checked by the daily scan, owner can override
 # with setting re_state_rules). license = needs a real estate license (or a licensed partner); registration = state
@@ -117,22 +117,31 @@ def _save(db, p):
 
 # ------------------------------------------------------------------------------------------- sourcing team
 class MarketScout:
+    """Every legal state, equally. Each run scores the next batch of states (rotating, so all ~50 get covered every
+    few days); scores are kept per state and the best markets anywhere win. Home state gets no head start."""
+    BATCH = 12
+
     def run(self, db, n=3):
         states = legal_states(db)
-        home = [HOME_STATE] if HOME_STATE in states else []
+        cur = int(db.get_setting("re_scout_cursor") or 0) % max(len(states), 1)
+        batch = (states[cur:] + states[:cur])[:self.BATCH]
+        db.set_setting("re_scout_cursor", cur + len(batch))
         res = []
-        for st in (home + [s for s in states if s != HOME_STATE])[:12]:
+        for st in batch:
             hits = _search(f"{st} cities median home price days on market investor demand 2026", 5)
             res.append({"state": st, "evidence": [h.get("snippet", "")[:200] for h in hits[:3]]})
         pick = _ask("Score these markets for wholesaling with the SAME criteria for each (price spread between distressed "
                     "and retail, days on market, investor/cash-buyer activity, inventory). Never use demographics or "
                     "any protected trait. Return {\"markets\": [{\"state\": \"XX\", \"city\": \"...\", \"score\": 0-1, "
                     "\"why\": \"...\"}]} best first.\n" + json.dumps(res)[:6000], {"markets": []})
-        markets = [m for m in pick.get("markets", []) if m.get("state") in states and fair_housing_ok(m.get("why", ""))]
-        if not markets and home:
-            markets = [{"state": HOME_STATE, "city": "Milwaukee", "score": .5, "why": "home state default"}]
-        db.set_setting("re_markets", markets[:max(n, 1) * 2])
-        return markets[:n]
+        board = {f"{m['state']}|{m.get('city')}": m for m in (db.get_setting("re_markets") or [])
+                 if m.get("state") in states}                               # drop states no longer legal
+        for m in pick.get("markets", []):
+            if m.get("state") in states and m.get("city") and fair_housing_ok(m.get("why", "")):
+                board[f"{m['state']}|{m['city']}"] = dict(m, ts=time.time())
+        ranked = sorted(board.values(), key=lambda m: -float(m.get("score") or 0))
+        db.set_setting("re_markets", ranked[:60])
+        return ranked[:n]
 
 
 class ListBuilder:

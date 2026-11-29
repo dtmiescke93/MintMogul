@@ -1474,3 +1474,17 @@ def test_real_estate_teams_source_underwrite_audit_and_respect_state_law(tmp_pat
     assert "Lake Capital LLC" in R._pipe(db)[0]["dispo"]["buyers"]
     R.decide(db, d["id"], "assigned", 8000)
     assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 8000
+
+
+def test_real_estate_scout_covers_every_legal_state_equally(tmp_path, monkeypatch):
+    from midas import realestate as R
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    asked = []
+    monkeypatch.setattr(R, "_search", lambda q, n=8: asked.append(q.split()[0]) or [])
+    monkeypatch.setattr(R, "_ask", lambda prompt, default: {"markets": [{"state": "TN", "city": "Memphis", "score": .9, "why": "spread"}]})
+    for _ in range(6):
+        R.MarketScout().run(db)
+    legal = R.legal_states(db)
+    assert set(asked) == set(legal) and "PA" not in asked           # all legal states scanned, none favored
+    assert R.MarketScout().run(db)[0]["city"] == "Memphis"
