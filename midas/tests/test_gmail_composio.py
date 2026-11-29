@@ -13,7 +13,7 @@ class _Resp(io.BytesIO):
 
 
 def test_not_ready_without_keys(monkeypatch):
-    for k in ("COMPOSIO_API_KEY", "COMPOSIO_USER_ID", "COMPOSIO_GMAIL_ACCOUNT_ID"):
+    for k in ("COMPOSIO_API_KEY", "COMPOSIO_USER_ID", "COMPOSIO_GMAIL_ACCOUNT_ID", "COMPOSIO_CONNECT_KEY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(gmail_composio.config, "load_secrets", lambda: {})
     assert not gmail_composio.ready()
@@ -22,6 +22,7 @@ def test_not_ready_without_keys(monkeypatch):
 
 def test_send_builds_request(monkeypatch):
     monkeypatch.setattr(gmail_composio.config, "load_secrets", lambda: {})
+    monkeypatch.delenv("COMPOSIO_CONNECT_KEY", raising=False)
     monkeypatch.setenv("COMPOSIO_API_KEY", "k")
     monkeypatch.setenv("COMPOSIO_USER_ID", "u1")
     seen = {}
@@ -36,3 +37,31 @@ def test_send_builds_request(monkeypatch):
     assert seen["key"] == "k"
     assert seen["body"]["user_id"] == "u1"
     assert seen["body"]["arguments"]["recipient_email"] == "buyer@x.com"
+
+
+class _MResp(_Resp):
+    def __init__(self, payload, sid="s1"):
+        super().__init__(json.dumps(payload).encode() if payload is not None else b"")
+        self.headers = {"Mcp-Session-Id": sid, "Content-Type": "application/json"}
+
+
+def test_connect_key_uses_mcp(monkeypatch):
+    monkeypatch.setattr(gmail_composio.config, "load_secrets", lambda: {})
+    monkeypatch.setenv("COMPOSIO_CONNECT_KEY", "ck_test")
+    calls = []
+
+    def opener(req, timeout=0):
+        m = json.loads(req.data)
+        calls.append((m.get("method"), req.headers.get("X-consumer-api-key")))
+        if m.get("method") == "tools/call":
+            assert m["params"]["arguments"]["tools"][0]["tool_slug"] == "GMAIL_SEND_EMAIL"
+            inner = {"successful": True, "data": {"results": [{"successful": True}]}}
+            return _MResp({"jsonrpc": "2.0", "id": m["id"], "result": {"content": [{"type": "text", "text": json.dumps(inner)}]}})
+        if "id" not in m:
+            return _MResp(None)
+        return _MResp({"jsonrpc": "2.0", "id": m["id"], "result": {}})
+
+    ok, why = gmail_composio.send("buyer@x.com", "Deal", "Hi", opener=opener)
+    assert ok, why
+    assert [c[0] for c in calls] == ["initialize", "notifications/initialized", "tools/call"]
+    assert all(c[1] == "ck_test" for c in calls)
