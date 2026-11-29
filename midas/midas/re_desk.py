@@ -99,7 +99,9 @@ def value_report(db, deal, cfg):
               f"<b>Properties around it:</b> {av.get('n') or 0} parcels, typical assessed value {_money(av.get('median'))} "
               f"(middle half {_money(av.get('p25'))} to {_money(av.get('p75'))}).",
               f"<b>Market now:</b> {mk.get('region', '-')}: median sale price {_money(mk.get('median_sale_price'))}, "
-              f"days on market {mk.get('days_on_market', '-')}, price drops {mk.get('price_drops', '-')}.",
+              f"homes take about {mk.get('days_on_market', '-')} days to sell, and "
+              + (f"{float(mk['price_drops']) * 100:.0f}% of listings cut their price." if isinstance(mk.get('price_drops'), (int, float))
+                 else "price-cut data isn't available."),
               f"<b>Our numbers:</b> value {_money(u.get('arv'))}, repairs {_money(u.get('repairs'))}, max offer {_money(u.get('mao'))}, "
               f"offer range {_money(u.get('offer_low'))} to {_money(u.get('offer_high'))}, confidence {u.get('confidence', '-')}.",
               "<b>Independent check:</b> " + ("passed" if (deal.get("audit") or {}).get("ok") else
