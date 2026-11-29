@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       app:
-        description: "Composio app to connect (gmail, googledrive, ...)"
+        description: "Composio app(s) to connect, comma separated (gmail, pinterest, instagram, ...)"
         default: "gmail"
 permissions:
   contents: read
@@ -37,11 +37,12 @@ jobs:
           post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "midas", "version": "1"}}})
           try: post({"jsonrpc": "2.0", "method": "notifications/initialized"})
           except Exception: pass
-          r = post({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "COMPOSIO_MANAGE_CONNECTIONS",
-                    "arguments": {"toolkits": [{"name": os.environ["APP"], "action": "add", "alias": "midas"}]}}})
-          text = " ".join(c.get("text", "") for c in (r.get("result") or {}).get("content", []))
-          links = sorted(set(re.findall(r"https://connect\.composio\.dev/link/[A-Za-z0-9_\-]+", text)))
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write("### Tap to connect (expires in ~10 min)\n" + "\n".join(f"- {l}" for l in links) + "\n" if links else "No link: " + text[:300])
-          print("LINK " + (links[0] if links else "none: " + text[:300]))
+          for i, app in enumerate(a.strip() for a in os.environ["APP"].split(",") if a.strip()):
+              r = post({"jsonrpc": "2.0", "id": 2 + i, "method": "tools/call", "params": {"name": "COMPOSIO_MANAGE_CONNECTIONS",
+                        "arguments": {"toolkits": [{"name": app, "action": "add", "alias": "midas"}]}}})
+              text = " ".join(c.get("text", "") for c in (r.get("result") or {}).get("content", []))
+              links = sorted(set(re.findall(r"https://connect\.composio\.dev/link/[A-Za-z0-9_\-]+", text)))
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+                  f.write(f"- {app}: " + (links[0] if links else "no link: " + text[:200]) + "\n")
+              print(f"LINK {app} " + (links[0] if links else "none: " + text[:200]))
           PY
