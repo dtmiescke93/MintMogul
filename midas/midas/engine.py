@@ -216,7 +216,8 @@ class Engine:
                 from . import realestate
                 g("real_estate", realestate.run, db)         # sourcing team + deal desk (owner approves + signs)
                 from . import replica
-                g("replica", replica.scout, db)              # apps users hate -> rebuild clean-room + fix (Replica skill)
+                g("replica", replica.scout, db)              # what buyers hate in each line -> products that fix it
+                g("replica_learn", replica.learn, db)        # fixes that sold get weighted up
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily
@@ -292,6 +293,9 @@ class Engine:
                         niche=opp["niche"], price=price, unit_cost=unit_cost, status="testing",
                         daily_budget=0, data={"score": opp["score"], "launched_cycle": self.cycle})
         db.update("opportunities", opp["id"], status="launched")
+        fb = (json.loads(opp.get("data") or "{}") if isinstance(opp.get("data"), str) else (opp.get("data") or {})).get("fix_brief")
+        if fb:                                           # Replica: what buyers hate about this category, to fix in ours
+            db.update("products", pid, data={"score": opp["score"], "launched_cycle": self.cycle, "fix_brief": fb})
         product = db.one("SELECT * FROM products WHERE id=?", (pid,))
         listing = creative.listing_copy(product, offline=self.offline)
         od = jd(opp)

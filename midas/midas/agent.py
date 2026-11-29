@@ -579,6 +579,11 @@ def t_replica(action="list", id="", path="", avoid=""):
         return replica.scout(db)
     if action == "build":
         return replica.build_task(db, int(id))
+    if action == "own_reviews":
+        r = replica.own_reviews(db, path)
+        return {"themes": [{k: t[k] for k in ("label", "count", "sources", "thin")} for t in r["themes"]][:5]}
+    if action == "learn":
+        return replica.learn(db)
     if action == "preflight":
         ok, hits = replica.preflight(path or ".", [a.strip() for a in avoid.split(",")])
         return {"clean": ok, "hits": hits}
@@ -680,7 +685,8 @@ TOOLS = {
                     "rules|seller_reply (id, buyer_contact=their message)|buyer_offer (id, buyer_name, amount)|setup "
                     "(licensed_state=company name, registered_state=your name)", {"action": "list|run|approve_offer|signed|assigned|pass|rules", "id": "deal id",
                     "amount": "fee", "licensed_state": "XX", "registered_state": "XX"}),
-    "replica": (t_replica, "Replica skill (Jake Schincariol, MIT): apps users hate -> rebuild + fix. list|scout|build|preflight",
+    "replica": (t_replica, "Replica (Jake Schincariol, MIT): what buyers hate in every line -> products that fix it. "
+                "list|scout|learn|own_reviews (path=CSV text)|build (app clones, after $1k revenue)|preflight",
                 {"action": "list|scout|build|preflight", "id": "opportunity id", "path": "code folder", "avoid": "original names"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),

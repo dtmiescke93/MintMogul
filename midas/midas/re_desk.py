@@ -124,6 +124,8 @@ def offer_letter(db, deal, cfg):
               f"and {_money(u.get('offer_high'))}. The enclosed value report shows the sales I used, so you can check my numbers.",
               "You are welcome to compare this with listing through a real estate agent. If this isn't the right time, "
               "just let me know and I won't take more of your time.",
+              "What you can expect from us: one clear offer backed by the sales above, no pressure, no repeated calls, and "
+              "if anything about the price ever needs to change after an inspection, we'll show you why in writing first.",
               (o.get("disclosure") or ""),
               f"Sincerely,<br/>{cfg['signer']}<br/>{cfg['company']}<br/>{cfg['email']} {cfg['phone']}",
               "<font size=8>To stop letters, reply STOP or email us and you'll be removed.</font>"]
@@ -285,9 +287,11 @@ class Negotiator:
             price, decision, words = None, "nurture", "thank them, no pressure, and ask if we may check back in a few months"
         else:
             price, decision, words = None, "answer", "answer their question honestly and helpfully: " + str(intent.get("concerns", ""))
+        pains = ", ".join(list((db.get_setting("re_seller_pains") or {}).keys())[:5]) or "lowballing, pressure, ghosting"
         msg = _ask(f"Write a short, warm, professional reply from {cfg['signer']} of {cfg['company']} to a property seller. "
                    f"Goal: {words}. Address their concerns: {intent.get('concerns', '')}. Never pressure, never invent facts, "
-                   "and never mention our maximum. Return {\"subject\": \"...\", \"body\": \"...\"}.\n"
+                   "and never mention our maximum. Sellers' most common complaints about cash buyers, which we must never "
+                   f"do: {pains}. " + 'Return {"subject": "...", "body": "..."}.\n'
                    f"Past notes: {history(db, self._who(deal))[-5:]}\nTheir message: {text[:1500]}",
                    {"subject": f"Re: {deal['address']}", "body": ""})
         files = []

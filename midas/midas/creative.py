@@ -87,6 +87,11 @@ def listing_copy(product, offline=False):
     d = None
     prompt = f"""Write a store listing for "{product['name']}" for {product.get('niche')}. Avenue: {product['avenue']}.
 Return JSON {{"title":"<=80 chars, SEO","description":"benefit-led, 120-200 words, honest","tags":["13 tags"]}}"""
+    try:
+        from .replica import listing_lines
+        prompt += listing_lines(product)
+    except Exception:
+        pass
     if not offline:
         d = llm.ask_json(prompt, default=None)
     if isinstance(d, dict) and d.get("title"):

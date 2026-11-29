@@ -1662,24 +1662,33 @@ def test_no_auctions_or_bidding_only_wholesale_houses():
     assert [l["address"] for l in leads] == ["200 Oak Ave"]
 
 
-def test_replica_scout_turns_real_complaints_into_rebuild_opportunities(tmp_path):
-    from midas import replica as RP
+def test_replica_engine_mines_every_line_and_feeds_makers(tmp_path):
+    from midas import replica as RP, realestate as R, creative
     from midas.db import DB
     db = DB(tmp_path / "m.db", quiet=True)
-    texts = ["Way too expensive for what you get, the price keeps going up.", "Customer support never answered my ticket for weeks.",
-             "The pricing doubled this year, too expensive now.", "Support is slow and unhelpful, no response at all.",
-             "Expensive and the export is buggy, crashes constantly.", "It crashes every time I export, so buggy.",
-             "Overpriced subscription, canceled.", "No customer support, terrible service."]
+    texts = {"coloring": ["The paper is thin and markers bleed through every page.", "Ink bleeds through, thin paper, ruined the back side.",
+                          "Designs are too detailed, tiny spaces impossible to color.", "Way too intricate, tiny spaces everywhere.",
+                          "Thin paper, my markers bleed through.", "Too detailed for relaxing, tiny spaces."],
+             "we buy": ["They lowballed me and then dropped their offer after inspection.", "Bait and switch, insulting offer.",
+                        "Pushy, kept calling and texting nonstop.", "Spam texts every day, so much pressure.",
+                        "Lowball offer, then changed the price at closing.", "Harassing calls, very pushy people."]}
     def search(q, n=6):
+        key = "we buy" if "we buy" in q else "coloring"
         site = q.split()[0].replace("site:", "")
-        return [{"url": f"https://{site}/r/{i}", "snippet": f"{t} ({site})"} for i, t in enumerate(texts[:4] if "g2" in site or "reddit" in site else texts[4:])]
+        return [{"url": f"https://{site}/r/{i}", "snippet": f"{t} ({site} review)"} for i, t in enumerate(texts[key])]
+    assert all(p[0] != "saas_micro_tools" for p in RP._pairs(db))                   # app clones locked before revenue
+    db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("kdp_books", "coloring book for adults")))
     r = RP.scout(db, per_run=1, search=search)
-    assert r["opportunities"], "a well-sourced complaint theme should create an opportunity"
     o = db.one("SELECT * FROM opportunities WHERE id=?", (r["opportunities"][0],))
-    assert o["avenue"] == "saas_micro_tools" and "Propwire" not in o["title"]          # never the original's name
-    ev = json.loads(o["data"])["replica"]["evidence"][0]
-    assert ev["quotes"][0]["url"].startswith("https://")                              # every claim linked
-    ok, hits = RP.preflight(str(tmp_path), ["Propwire"])
+    b = json.loads(o["data"])["fix_brief"]
+    assert o["avenue"] == "kdp_books" and "Thin paper, ink bleeds through" in b["fixes"] and b["evidence"][0]["quotes"][0]["url"].startswith("https://")
+    prod = {"name": o["title"], "niche": o["niche"], "avenue": o["avenue"], "data": json.dumps({"fix_brief": b})}
+    assert "bleeds through" in RP.listing_lines(prod)
+    db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("real_estate", "we buy houses company")))
+    RP.scout(db, per_run=1, search=search)
+    pains = db.get_setting("re_seller_pains")
+    assert "Lowball offers, bait and switch" in pains and "Pushy, spam calls and texts" in pains
+    ok, _ = RP.preflight(str(tmp_path), ["Propwire"])
     (tmp_path / "app.js").write_text("const PropwireExport = 1")
-    ok2, hits2 = RP.preflight(str(tmp_path), ["Propwire"])
-    assert ok and not ok2 and hits2[0]["file"] == "app.js"
+    assert ok and not RP.preflight(str(tmp_path), ["Propwire"])[0]
+
