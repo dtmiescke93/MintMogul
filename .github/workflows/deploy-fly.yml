@@ -88,6 +88,9 @@ jobs:
           AMAZON_SELLER_ID: ${{ secrets.AMAZON_SELLER_ID }}
           META_CATALOG_ID: ${{ secrets.META_CATALOG_ID }}
           BRAND_NAME: ${{ secrets.BRAND_NAME }}
+          RE_PHONE: ${{ secrets.RE_PHONE }}
+          RE_COMPANY: ${{ secrets.RE_COMPANY }}
+          RE_SIGNER: ${{ secrets.RE_SIGNER }}
           OMNIROUTE_URL: ${{ secrets.OMNIROUTE_URL }}
           OMNIROUTE_API_KEY: ${{ secrets.OMNIROUTE_API_KEY }}
           OPENROUTER_DAILY: ${{ vars.OPENROUTER_DAILY }}
