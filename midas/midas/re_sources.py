@@ -22,7 +22,10 @@ import urllib.request
 UA = {"User-Agent": "MIDAS-research/1.0 (public records)"}
 LEAD_QUERIES = {"code violation": "code violations", "vacant": "vacant buildings", "tax delinquent": "tax delinquent",
                 "pre-foreclosure notice": "foreclosure", "tax foreclosure": "tax foreclosure", "sheriff sale": "sheriff sale",
-                "probate": "probate", "condemned": "unsafe buildings demolition"}
+                "probate": "probate", "condemned": "unsafe buildings demolition",
+                "tax forfeited land": "tax forfeited land", "land bank": "land bank properties",
+                "surplus property": "surplus property for sale", "vacant commercial building": "vacant commercial",
+                "commercial code violation": "commercial building violations", "apartment code violations": "rental inspections"}
 
 
 def _get(url, timeout=30, raw=False):

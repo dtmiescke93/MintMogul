@@ -1512,3 +1512,22 @@ def test_real_estate_sources_read_open_data(monkeypatch):
     assert S.comps({"zip": "53204"}, {"city": "Milwaukee", "state": "WI"}, get=get)[0]["price"] == 120000
     assert S.score_market({"median_sale_price": 180000, "days_on_market": 60, "price_drops": .3, "homes_sold": 2000}) > \
         S.score_market({"median_sale_price": 900000, "days_on_market": 10, "price_drops": .02, "homes_sold": 50})
+
+
+def test_real_estate_handles_every_property_type(tmp_path, monkeypatch):
+    from midas import realestate as R
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    assert R.property_type({"facts": "2.5 acre vacant land, road access"}) == "land"
+    assert R.property_type({"facts": "24 unit apartment complex"}) == "multifamily"
+    assert R.property_type({"facts": "vacant retail storefront"}) == "commercial"
+    assert R.property_type({"facts": "fourplex"}) == "small_multifamily"
+    monkeypatch.setattr(R, "_search", lambda q, n=8: [])
+    monkeypatch.setattr(R, "_ask", lambda prompt, default: {"arv": 100000, "repairs": 0, "fee": 5000, "offer_low": 25000,
+                                                            "offer_high": 30000, "confidence": .8, "comps": [1, 2, 3]}
+                        if prompt.startswith("Underwrite") else {"arv": 98000})
+    land = {"address": "Lot 4 County Rd", "state": "WI", "ptype": "land"}
+    u = R.Underwriter().run(db, land)
+    assert u["mao"] == 0.5 * 100000 - 5000 and R.BiasAuditor().run(db, land, u)["ok"]        # 30% fine for land
+    house = {"address": "1 Main St", "state": "WI", "ptype": "single_family"}
+    assert not R.BiasAuditor().run(db, house, dict(u, ptype="single_family"))["ok"]          # 30% unfair for a house

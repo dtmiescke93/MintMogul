@@ -61,8 +61,42 @@ STATE_RULES = {
 ALL_STATES = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH "
               "OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC").split()
 
+# Every property type: how it's valued, who buys it, how low an offer can go before the auditor calls it unfair.
+PROPERTY_TYPES = {
+    "single_family": {"method": "arv_70", "buyers": "rehabbers, landlords", "floor": .45,
+                      "words": ("single family", "house", "residential", "ranch", "bungalow", "duplex", "1-4")},
+    "small_multifamily": {"method": "arv_70", "buyers": "landlords, BRRRR investors", "floor": .45,
+                          "words": ("duplex", "triplex", "fourplex", "two-family", "three-family")},
+    "multifamily": {"method": "income", "buyers": "apartment investors, syndicators", "floor": .5,
+                    "words": ("apartment", "multifamily", "multi-family", "units", "complex")},
+    "commercial": {"method": "income", "buyers": "commercial investors, owner-users", "floor": .5,
+                   "words": ("commercial", "retail", "office", "storefront", "strip", "restaurant", "warehouse",
+                             "industrial", "mixed use", "mixed-use", "hotel", "motel", "self storage")},
+    "land": {"method": "land_ppa", "buyers": "builders, land flippers, neighbors, farmers", "floor": .2,
+             "words": ("vacant land", "vacant lot", "lot", "acre", "acreage", "parcel", "land", "farmland", "timber")},
+    "mobile_home": {"method": "arv_70", "buyers": "park owners, landlords", "floor": .4,
+                    "words": ("mobile home", "manufactured home", "trailer")},
+}
+
+
+def property_type(prop):
+    t = json.dumps(prop).lower()
+    m = re.search(r"\b(\d+)[- ]?(?:unit|units|family|plex)\b", t)
+    if m:
+        n = int(m.group(1))
+        if n >= 5:
+            return "multifamily"
+        if n >= 2:
+            return "small_multifamily"
+    for k in ("small_multifamily", "mobile_home", "multifamily", "commercial", "land", "single_family"):
+        if any(w in t for w in PROPERTY_TYPES[k]["words"]):
+            return k
+    return "single_family"
+
+
 LEAD_TYPES = ("tax delinquent", "probate", "code violation", "vacant", "pre-foreclosure notice", "expired listing",
-              "for sale by owner", "inherited", "tired landlord")
+              "for sale by owner", "inherited", "tired landlord", "tax forfeited land", "vacant lots", "land bank",
+              "surplus property", "commercial code violation", "vacant commercial building", "apartment code violations")
 
 # Fair Housing: these never appear in targeting, scoring, wording or pricing.
 PROTECTED = ("race", "color", "religion", "national origin", "sex", "gender", "familial status", "children", "disability",
@@ -246,7 +280,7 @@ def source(db, markets=1, max_new=10):
                 continue
             seen.add(prop["address"].lower())
             p.append({"id": f"re{int(time.time())}{added}", **{k: v for k, v in prop.items() if k not in ("owner", "mailing_address")},
-                      "state": st, "seller": SellerFinder().run(db, prop),
+                      "state": st, "ptype": property_type(prop), "seller": SellerFinder().run(db, prop),
                       "stage": "lead", "ts": time.time()})
             added += 1
     _save(db, p)
@@ -262,13 +296,21 @@ class Underwriter:
         except Exception:
             comps = []
         comps = comps or _search(f"\"{deal['address']}\" OR {deal.get('city', '')} {deal['state']} recently sold homes comparable", 8)
-        u = _ask("Underwrite this property from the comps: after-repair value (ARV), repair estimate, max allowable offer "
-                 "(70% of ARV minus repairs minus our fee), a fair offer range for the seller, and confidence 0-1. Use "
-                 "property facts and comps only. Return {\"arv\": n, \"repairs\": n, \"fee\": n, \"mao\": n, \"offer_low\": "
-                 "n, \"offer_high\": n, \"confidence\": n, \"comps\": [..], \"notes\": \"...\"}.\n"
-                 + json.dumps({"deal": deal, "comps": comps})[:7000], {})
+        kind = deal.get("ptype") or property_type(deal)
+        how = {"arv_70": "after-repair value (ARV) from sold comps, repair estimate, max allowable offer = 70% of ARV "
+                         "minus repairs minus our fee",
+               "income": "market rent per unit/sq ft, vacancy, expenses -> NOI; market cap rate from comps; value = "
+                         "NOI / cap rate; max offer = 80% of value minus repairs minus our fee (put value in 'arv')",
+               "land_ppa": "price per acre from sold land comps (same zoning, road access, utilities); market value "
+                           "(put it in 'arv'); max offer 25-50% of value depending on demand; repairs 0"}[PROPERTY_TYPES[kind]["method"]]
+        u = _ask(f"Underwrite this {kind.replace('_', ' ')} property from the comps: {how}. Also a fair offer range "
+                 "for the seller and confidence 0-1. Use property facts and comps only. Return {\"arv\": n, \"repairs\": "
+                 "n, \"fee\": n, \"mao\": n, \"offer_low\": n, \"offer_high\": n, \"confidence\": n, \"comps\": [..], "
+                 "\"notes\": \"...\"}.\n" + json.dumps({"deal": deal, "comps": comps})[:7000], {})
+        u["ptype"] = kind
         if u.get("arv"):
-            u["mao"] = round(min(float(u.get("mao") or 1e12), 0.7 * float(u["arv"]) - float(u.get("repairs") or 0)
+            cap = {"arv_70": .7, "income": .8, "land_ppa": .5}[PROPERTY_TYPES[kind]["method"]]
+            u["mao"] = round(min(float(u.get("mao") or 1e12), cap * float(u["arv"]) - float(u.get("repairs") or 0)
                                  - float(u.get("fee") or 10000)), 0)
         return u
 
@@ -288,8 +330,10 @@ class BiasAuditor:
                    "\"exits\": [..]}.\n" + json.dumps(deal)[:3000], {})
         if own.get("arv") and u.get("arv") and abs(float(own["arv"]) - float(u["arv"])) / float(u["arv"]) > 0.2:
             flags.append(f"ARV disagreement: underwriter {u['arv']} vs auditor {own['arv']}")
-        if u.get("offer_high") and u.get("arv") and float(u["offer_high"]) < 0.45 * float(u["arv"]):
-            flags.append("offer looks predatory (<45% of ARV): seller may do better listing with an agent; say so")
+        floor = PROPERTY_TYPES.get(u.get("ptype") or property_type(deal), PROPERTY_TYPES["single_family"])["floor"]
+        if u.get("offer_high") and u.get("arv") and float(u["offer_high"]) < floor * float(u["arv"]):
+            flags.append(f"offer looks unfair (<{int(floor * 100)}% of value for this property type): seller may do "
+                         "better listing with an agent; say so")
         return {"ok": not flags, "flags": flags, "second_opinion": own}
 
 
@@ -313,6 +357,10 @@ class Compliance:
     def run(self, db, deal, offer):
         r = rules(db, deal["state"])
         issues = [] if r["allowed"] else [f"{deal['state']}: {r['fix']}"]
+        kind = deal.get("ptype") or property_type(deal)
+        if kind == "mobile_home":
+            issues_note = "mobile home: if titled as a vehicle (not on owned land), it's a title transfer, and some states need a dealer license"
+            offer.setdefault("notes", []).append(issues_note)
         if not fair_housing_ok(offer["letter"]):
             issues.append("fair housing wording")
         if "STOP" not in offer["letter"]:
@@ -324,12 +372,15 @@ class Compliance:
 
 class Dispositions:
     def run(self, db, deal, u):
-        buyers = [b for b in (db.get_setting("re_buyers") or []) if deal["state"] in (b.get("market") or "")][:25]
+        kind = deal.get("ptype") or property_type(deal)
+        pool = [b for b in (db.get_setting("re_buyers") or []) if deal["state"] in (b.get("market") or "")]
+        typed = [b for b in pool if kind in (b.get("types") or [])]
+        buyers = (typed + [b for b in pool if b not in typed])[:25]
         notice = ("ASSIGNOR DISCLOSURE: The assignor is a real property wholesaler holding an equitable interest as buyer "
                   "and is conveying the assignor's interest in the purchase agreement, not title.")
         sheet = (f"{deal['address']} | ARV ~${u.get('arv', 0):,.0f} | repairs ~${u.get('repairs', 0):,.0f} | "
                  f"contract assignment available. " + notice)
-        return {"buyers": [b["name"] for b in buyers], "deal_sheet": sheet, "notice": notice}
+        return {"buyers": [b["name"] for b in buyers], "deal_sheet": f"[{kind.replace('_', ' ')}] " + sheet, "notice": notice}
 
 
 def work(db, max_deals=5):
