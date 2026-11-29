@@ -571,6 +571,20 @@ def t_real_estate(action="list", id="", amount=0, licensed_state="", registered_
     return [{k: d.get(k) for k in ("id", "address", "state", "stage", "type")} for d in realestate._pipe(db)][-40:]
 
 
+def t_replica(action="list", id="", path="", avoid=""):
+    """Replica skill: list | scout | build (id: opportunity) | preflight (path, avoid='Original Name')."""
+    from . import replica
+    db = get_db()
+    if action == "scout":
+        return replica.scout(db)
+    if action == "build":
+        return replica.build_task(db, int(id))
+    if action == "preflight":
+        ok, hits = replica.preflight(path or ".", [a.strip() for a in avoid.split(",")])
+        return {"clean": ok, "hits": hits}
+    return [dict(r) for r in db.q("SELECT id, title, status, score FROM opportunities WHERE source='replica' ORDER BY id DESC LIMIT 20")]
+
+
 def t_walmart_gaps(action="list", id="", approve=True):
     """Walmart gaps: items shoppers want that are out of stock, sourced from wholesale. action: list | scan | decide."""
     from . import walmart_gaps
@@ -666,6 +680,8 @@ TOOLS = {
                     "rules|seller_reply (id, buyer_contact=their message)|buyer_offer (id, buyer_name, amount)|setup "
                     "(licensed_state=company name, registered_state=your name)", {"action": "list|run|approve_offer|signed|assigned|pass|rules", "id": "deal id",
                     "amount": "fee", "licensed_state": "XX", "registered_state": "XX"}),
+    "replica": (t_replica, "Replica skill (Jake Schincariol, MIT): apps users hate -> rebuild + fix. list|scout|build|preflight",
+                {"action": "list|scout|build|preflight", "id": "opportunity id", "path": "code folder", "avoid": "original names"}),
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),

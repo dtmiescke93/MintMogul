@@ -215,6 +215,8 @@ class Engine:
                 g("programs", programs.daily, db)            # every marketplace program the moment we qualify
                 from . import realestate
                 g("real_estate", realestate.run, db)         # sourcing team + deal desk (owner approves + signs)
+                from . import replica
+                g("replica", replica.scout, db)              # apps users hate -> rebuild clean-room + fix (Replica skill)
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily

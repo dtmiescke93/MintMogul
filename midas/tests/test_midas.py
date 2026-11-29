@@ -1660,3 +1660,26 @@ def test_no_auctions_or_bidding_only_wholesale_houses():
                        search=lambda q, n=8: [{"title": "100 Main St, Memphis, TN", "snippet": "Foreclosure auction, bid now", "url": "a"},
                                               {"title": "200 Oak Ave, Memphis, TN", "snippet": "For sale by owner, as-is $60,000", "url": "b"}])
     assert [l["address"] for l in leads] == ["200 Oak Ave"]
+
+
+def test_replica_scout_turns_real_complaints_into_rebuild_opportunities(tmp_path):
+    from midas import replica as RP
+    from midas.db import DB
+    db = DB(tmp_path / "m.db", quiet=True)
+    texts = ["Way too expensive for what you get, the price keeps going up.", "Customer support never answered my ticket for weeks.",
+             "The pricing doubled this year, too expensive now.", "Support is slow and unhelpful, no response at all.",
+             "Expensive and the export is buggy, crashes constantly.", "It crashes every time I export, so buggy.",
+             "Overpriced subscription, canceled.", "No customer support, terrible service."]
+    def search(q, n=6):
+        site = q.split()[0].replace("site:", "")
+        return [{"url": f"https://{site}/r/{i}", "snippet": f"{t} ({site})"} for i, t in enumerate(texts[:4] if "g2" in site or "reddit" in site else texts[4:])]
+    r = RP.scout(db, per_run=1, search=search)
+    assert r["opportunities"], "a well-sourced complaint theme should create an opportunity"
+    o = db.one("SELECT * FROM opportunities WHERE id=?", (r["opportunities"][0],))
+    assert o["avenue"] == "saas_micro_tools" and "Propwire" not in o["title"]          # never the original's name
+    ev = json.loads(o["data"])["replica"]["evidence"][0]
+    assert ev["quotes"][0]["url"].startswith("https://")                              # every claim linked
+    ok, hits = RP.preflight(str(tmp_path), ["Propwire"])
+    (tmp_path / "app.js").write_text("const PropwireExport = 1")
+    ok2, hits2 = RP.preflight(str(tmp_path), ["Propwire"])
+    assert ok and not ok2 and hits2[0]["file"] == "app.js"
