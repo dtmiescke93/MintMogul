@@ -1,0 +1,89 @@
+name: deploy-oracle
+# MANUAL deploy to your own Oracle Cloud "Always Free" server (works from the GitHub phone app):
+#   Actions -> deploy-oracle -> Run workflow.
+# Needs three repo secrets:
+#   ORACLE_HOST      the server's Public IP address (Oracle console -> Compute -> Instances)
+#   ORACLE_SSH_KEY   the full text of the PRIVATE key Oracle let you download when you made the server
+#   ORACLE_USER      optional; "ubuntu" for Ubuntu images (default), "opc" for Oracle Linux
+# Every other repo secret (AI keys, email, marketplaces...) is copied to the server automatically,
+# so adding a new key = add the secret, run this again.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HOST: ${{ secrets.ORACLE_HOST }}
+      USER_NAME: ${{ secrets.ORACLE_USER || 'ubuntu' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check server secrets
+        env:
+          KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          missing=""
+          [ -n "$HOST" ] || missing="$missing ORACLE_HOST"
+          [ -n "$KEY" ] || missing="$missing ORACLE_SSH_KEY"
+          if [ -n "$missing" ]; then echo "::error::Add these repo secrets first:$missing"; exit 1; fi
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/oracle && chmod 600 ~/.ssh/oracle
+
+      - name: Build the settings file from every repo secret
+        env:
+          ALL: ${{ toJSON(secrets) }}
+        run: |
+          # Skip the deploy-only secrets and any value with line breaks (env files can't hold those).
+          echo "$ALL" | jq -r 'to_entries[]
+            | select(.key | test("^(ORACLE_|FLY_API_TOKEN$|GITHUB_TOKEN$|github_token$)") | not)
+            | select(.value | test("\n") | not)
+            | "\(.key)=\(.value)"' > app.env
+          grep -q '^MINTMOGUL_PUBLIC_URL=' app.env || echo "MINTMOGUL_PUBLIC_URL=http://$HOST" >> app.env
+          grep -q '^MIDAS_PUBLIC_URL=' app.env || echo "MIDAS_PUBLIC_URL=http://$HOST:8787" >> app.env
+          echo "$(wc -l < app.env) settings ready (values hidden)"
+
+      - name: Ship code and settings to the server
+        run: |
+          S="ssh -i ~/.ssh/oracle -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 $USER_NAME@$HOST"
+          git archive --format=tar HEAD | $S 'rm -rf ~/mintmogul.new && mkdir -p ~/mintmogul.new && tar -x -C ~/mintmogul.new && rm -rf ~/mintmogul && mv ~/mintmogul.new ~/mintmogul'
+          $S 'umask 077 && cat > ~/.mintmogul.env' < app.env
+          rm -f app.env
+
+      - name: Install Docker, open ports, start MIDAS
+        run: |
+          ssh -i ~/.ssh/oracle -o StrictHostKeyChecking=accept-new $USER_NAME@$HOST 'bash -s' <<'REMOTE'
+          set -e
+          if ! command -v docker >/dev/null; then curl -fsSL https://get.docker.com | sudo sh; fi
+          # Oracle images block web ports in the server's own firewall; open 80 and 8787.
+          for p in 80 8787; do
+            sudo iptables -C INPUT -p tcp --dport $p -j ACCEPT 2>/dev/null || sudo iptables -I INPUT 5 -p tcp --dport $p -j ACCEPT
+          done
+          (command -v netfilter-persistent >/dev/null && sudo netfilter-persistent save) || true
+          (command -v firewall-cmd >/dev/null && sudo firewall-cmd --permanent --add-port=80/tcp --add-port=8787/tcp && sudo firewall-cmd --reload) || true
+          cd ~/mintmogul
+          sudo docker build -t mintmogul .
+          sudo docker rm -f mintmogul 2>/dev/null || true
+          sudo docker run -d --name mintmogul --restart unless-stopped \
+            --env-file ~/.mintmogul.env -v mintmogul_data:/data \
+            -p 80:8080 -p 8787:8787 mintmogul
+          for i in $(seq 1 30); do
+            curl -fs http://localhost/health >/dev/null && { echo "MIDAS is up"; exit 0; }
+            sleep 5
+          done
+          echo "::error::Started but /health did not answer; last logs:"; sudo docker logs --tail 60 mintmogul; exit 1
+          REMOTE
+
+      - name: Where to find it
+        run: |
+          echo "Storefront: http://$HOST"
+          echo "MIDAS dashboard: http://$HOST:8787"
+          echo "If those don't open from your phone, add ingress rules for ports 80 and 8787 in the Oracle console (Networking -> VCN -> Security List)."
