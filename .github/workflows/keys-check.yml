@@ -23,6 +23,8 @@ jobs:
           OR: ${{ secrets.OPENROUTER_API_KEY }}
           GM: ${{ secrets.GEMINI_API_KEY }}
           GQ: ${{ secrets.GROQ_API_KEY }}
+          CB: ${{ secrets.CEREBRAS_API_KEY }}
+          MI: ${{ secrets.MISTRAL_API_KEY }}
         run: |
           t() { [ -z "$2" ] && { echo "SKIP $1 (not saved)"; return; }; code=$(eval "$3"); [ "$code" = 200 ] && echo "WORKS $1" || echo "FAILS $1 (HTTP $code)"; }
           t OPENROUTER "$OR" 'curl -s -o /dev/null -w "%{http_code}" https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OR"'
