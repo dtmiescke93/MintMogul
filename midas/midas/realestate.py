@@ -107,6 +107,9 @@ def _search(q, n=8):
         return []
 
 
+_REDFIN = {}
+
+
 def _pipe(db):
     return db.get_setting("re_pipeline") or []
 
@@ -123,6 +126,25 @@ class MarketScout:
 
     def run(self, db, n=3):
         states = legal_states(db)
+        try:                                           # real numbers first: Redfin metro tracker, one formula for all
+            from . import re_sources
+            rows = re_sources.redfin_markets(cache=_REDFIN)
+            board = []
+            for m in rows:
+                st = (m.get("state") or "").upper()
+                if st in states and m.get("region"):
+                    board.append({"state": st, "city": m["region"].split(",")[0].replace(" metro area", ""),
+                                  "score": re_sources.score_market(m), "why": "Redfin: DOM %s, price drops %s, sold %s" % (
+                                      m.get("days_on_market"), m.get("price_drops"), m.get("homes_sold")), "ts": time.time()})
+            if board:
+                ranked = sorted(board, key=lambda m: -m["score"])
+                db.set_setting("re_markets", ranked[:60])
+                cur = int(db.get_setting("re_scout_cursor") or 0)        # rotate among the top markets so all get worked
+                db.set_setting("re_scout_cursor", cur + n)
+                top = ranked[:30]
+                return [top[(cur + i) % len(top)] for i in range(min(n, len(top)))]
+        except Exception:
+            pass
         cur = int(db.get_setting("re_scout_cursor") or 0) % max(len(states), 1)
         batch = (states[cur:] + states[:cur])[:self.BATCH]
         db.set_setting("re_scout_cursor", cur + len(batch))
@@ -146,6 +168,13 @@ class MarketScout:
 
 class ListBuilder:
     def run(self, db, market, per_type=3):
+        try:                                            # open data first (Socrata + county ArcGIS), facts only
+            from . import re_sources
+            got = [p for p in re_sources.leads(market) if fair_housing_ok(json.dumps(p))]
+            if got:
+                return got
+        except Exception:
+            pass
         leads = []
         for lt in LEAD_TYPES:
             for h in _search(f"{market['city']} {market['state']} {lt} property list public record", per_type):
@@ -161,6 +190,13 @@ class ListBuilder:
 
 class SellerFinder:
     def run(self, db, prop):
+        try:
+            from . import re_sources
+            o = re_sources.owner_of_record(prop)
+            if o.get("owner"):
+                return o
+        except Exception:
+            pass
         hits = _search(f"\"{prop['address']}\" {prop.get('city', '')} {prop.get('state', '')} owner property record assessor", 5)
         got = _ask("From these public property records, give the owner of record and their mailing address only if the "
                    "records show it (else null). Return {\"owner\": ..., \"mailing_address\": ..., \"source\": ...}.\n"
@@ -170,6 +206,18 @@ class SellerFinder:
 
 class BuyerScout:
     def run(self, db, market):
+        try:                                            # companies that bought here recently, from recorded sales
+            from . import re_sources
+            found = re_sources.cash_buyers(market)
+        except Exception:
+            found = []
+        if found:
+            book = db.get_setting("re_buyers") or []
+            names = {b["name"] for b in book}
+            book += [dict(b, contact="mailing address on the deed record", buys="recent purchases", ts=time.time())
+                     for b in found if b["name"] not in names]
+            db.set_setting("re_buyers", book[-1000:])
+            return len(book)
         hits = _search(f"{market['city']} {market['state']} cash buyers investors LLC recent purchases REIA real estate investors", 8)
         got = _ask("List real cash buyers / investor groups from these results (company or group name, how to reach them "
                    "publicly, what they buy). Return {\"buyers\": [{\"name\": ..., \"contact\": ..., \"buys\": ..., "
@@ -197,7 +245,8 @@ def source(db, markets=1, max_new=10):
             if not rules(db, st)["allowed"]:
                 continue
             seen.add(prop["address"].lower())
-            p.append({"id": f"re{int(time.time())}{added}", **prop, "state": st, "seller": SellerFinder().run(db, prop),
+            p.append({"id": f"re{int(time.time())}{added}", **{k: v for k, v in prop.items() if k not in ("owner", "mailing_address")},
+                      "state": st, "seller": SellerFinder().run(db, prop),
                       "stage": "lead", "ts": time.time()})
             added += 1
     _save(db, p)
@@ -207,7 +256,12 @@ def source(db, markets=1, max_new=10):
 # ------------------------------------------------------------------------------------------------ deal desk
 class Underwriter:
     def run(self, db, deal):
-        comps = _search(f"\"{deal['address']}\" OR {deal.get('city', '')} {deal['state']} recently sold homes comparable", 8)
+        try:
+            from . import re_sources
+            comps = re_sources.comps(deal, {"city": deal.get("city"), "state": deal["state"]})
+        except Exception:
+            comps = []
+        comps = comps or _search(f"\"{deal['address']}\" OR {deal.get('city', '')} {deal['state']} recently sold homes comparable", 8)
         u = _ask("Underwrite this property from the comps: after-repair value (ARV), repair estimate, max allowable offer "
                  "(70% of ARV minus repairs minus our fee), a fair offer range for the seller, and confidence 0-1. Use "
                  "property facts and comps only. Return {\"arv\": n, \"repairs\": n, \"fee\": n, \"mao\": n, \"offer_low\": "

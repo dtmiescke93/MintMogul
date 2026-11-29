@@ -1,5 +1,6 @@
 """MIDAS test suite.  Run:  python3 -m unittest discover -s tests -v"""
 import json
+import urllib.parse
 import random
 import sys
 import threading
@@ -1488,3 +1489,26 @@ def test_real_estate_scout_covers_every_legal_state_equally(tmp_path, monkeypatc
     legal = R.legal_states(db)
     assert set(asked) == set(legal) and "PA" not in asked           # all legal states scanned, none favored
     assert R.MarketScout().run(db)[0]["city"] == "Memphis"
+
+
+def test_real_estate_sources_read_open_data(monkeypatch):
+    from midas import re_sources as S
+    def get(url, timeout=30, raw=False):
+        if "socrata.com/api/catalog" in url:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["q"][0]
+            return {"results": [{"metadata": {"domain": "data.city.gov"}, "resource": {"id": "sale-1" if "sales" in q or "deed" in q else "abcd-1234", "name": q}}]}
+        if "data.city.gov/resource/sale-1" in url:
+            return [{"address": "5 Elm St", "grantee": "Lake Capital LLC", "sale_price": "120000", "zip": "53204", "date": "2026-10-01"},
+                    {"address": "9 Elm St", "grantee": "Lake Capital LLC", "sale_price": "98000", "zip": "53204", "date": "2026-09-01"}]
+        if "data.city.gov/resource/abcd-1234" in url:
+            return [{"violation_address": "12 Oak St", "owner_name": "J DOE", "owner_mailing_address": "PO BOX 1", "zip": "53204"}]
+        if "hub.arcgis.com" in url:
+            return {"features": []}
+        raise AssertionError(url)
+    leads = S.leads({"city": "Milwaukee", "state": "WI"}, get=get)
+    assert leads[0]["address"] == "12 Oak St" and leads[0]["owner"] == "J DOE" and leads[0]["mailing_address"] == "PO BOX 1"
+    buyers = S.cash_buyers({"city": "Milwaukee", "state": "WI"}, get=get)
+    assert buyers[0]["name"] == "Lake Capital Llc" and buyers[0]["deals"] >= 2
+    assert S.comps({"zip": "53204"}, {"city": "Milwaukee", "state": "WI"}, get=get)[0]["price"] == 120000
+    assert S.score_market({"median_sale_price": 180000, "days_on_market": 60, "price_drops": .3, "homes_sold": 2000}) > \
+        S.score_market({"median_sale_price": 900000, "days_on_market": 10, "price_drops": .02, "homes_sold": 50})
