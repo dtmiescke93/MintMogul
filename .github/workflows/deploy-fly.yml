@@ -15,6 +15,10 @@ on:
         description: "Fly app name (becomes https://<name>.fly.dev; must be unique on Fly)"
         required: true
         default: "mintmogul-dt"
+      org:
+        description: "Fly organization slug the app lives in"
+        required: true
+        default: "dtmiescke93-gmail-com"
       mainnet:
         description: "Use Base mainnet with the CDP facilitator (needs CDP keys). false = Base Sepolia test network"
         type: boolean
@@ -34,6 +38,7 @@ jobs:
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       APP: ${{ inputs.app }}
+      ORG: ${{ inputs.org }}
     steps:
       - uses: actions/checkout@v4
       - name: Check required secrets
@@ -50,7 +55,7 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@master
       - name: Create app and volume if they don't exist
         run: |
-          flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org personal
+          flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org "$ORG"
           flyctl volumes list -a "$APP" --json | grep -qi '"name": *"mintmogul_data"' || \
             flyctl volumes create mintmogul_data --size 1 --region iad -a "$APP" --yes
       - name: Set settings (stored as Fly secrets, never in the repo)
