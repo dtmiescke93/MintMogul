@@ -146,7 +146,9 @@ def studio_payload():
 
 def programs_payload():
     rows = programs.status(get_db())
-    return {"programs": rows, "summary": {"total": len(rows), "qualified": sum(1 for p in rows if p["qualifies"]), "owner_tasks_queued": sum(1 for p in rows if p["asked"])} }\n\ndef products(status=None):
+    return {"programs": rows, "summary": {"total": len(rows), "qualified": sum(1 for p in rows if p["qualifies"]), "owner_tasks_queued": sum(1 for p in rows if p["asked"])} }
+
+def products(status=None):
     db = get_db()
     if status and status != "all":
         rows = db.q("SELECT * FROM products WHERE status=? ORDER BY revenue DESC", (status,))
