@@ -149,7 +149,7 @@ def high_ticket_supplier(db, cid, **overrides):
 
 
 def test_high_ticket_intake_requires_premium_price_sales_scarcity_and_three_domains(db):
-    with pytest.raises(ValueError, match=r"at least \\$500"):
+    with pytest.raises(ValueError, match=r"at least \$500"):
         high_ticket_candidate(db, sale_price=499)
     with pytest.raises(ValueError, match="at least 5"):
         high_ticket_candidate(db, sold_30d=4)
