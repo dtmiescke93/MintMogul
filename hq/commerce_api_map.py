@@ -38,6 +38,8 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     "sovrn": {"name": "Sovrn Commerce APIs", "auth": "publisher credentials", "access": "publisher approval", "cost": "commission share", "tier": "owner_enrollment"},
     "printify": {"name": "Printify API", "auth": "Bearer token", "access": "merchant account and shop authorization", "cost": "production and shipping charged per order", "tier": "owner_credentials"},
     "lulu": {"name": "Lulu Direct API", "auth": "OAuth 2.0", "access": "Lulu account and API credentials", "cost": "print and shipping costs per order", "tier": "owner_credentials"},
+    "google_merchant": {"name": "Google Merchant API", "auth": "Google OAuth 2.0 / service account where supported", "access": "Merchant Center account and API access", "cost": "API access; advertising spend separate", "tier": "owner_credentials"},
+    "pinterest_catalog": {"name": "Pinterest API / Catalogs", "auth": "OAuth 2.0", "access": "Pinterest business account and app permissions", "cost": "API access; ad spend separate", "tier": "owner_credentials"},
 }
 
 SITE_PROVIDER = {
@@ -69,6 +71,13 @@ def _provider_for(site: str, program: str, default: str | None) -> str | None:
     return default
 
 
+def _additional_providers(site: str, program: str) -> list[str]:
+    name = program.lower()
+    if site == "Shopify" and "free sales channels" in name:
+        return ["tiktok_shop", "meta_graph", "google_merchant", "pinterest_catalog"]
+    return []
+
+
 def build_target_map() -> dict[str, Any]:
     from hq.commerce_targets import snapshot
     catalog = snapshot()
@@ -91,10 +100,13 @@ def build_target_map() -> dict[str, Any]:
                 or "product opportunity explorer" in target["name"].lower()
             )
             mode = "api_backed_program" if key and is_api_program else "program_enrollment_only"
+        provider_keys_for_target = list(dict.fromkeys(([key] if key else []) + _additional_providers(target["platform"], target["name"])))
         provider = PROVIDERS.get(key) if key else None
         mapped.append({
             **target,
             "provider_key": key,
+            "provider_keys": provider_keys_for_target,
+            "provider_names": [PROVIDERS[p]["name"] for p in provider_keys_for_target],
             "provider_name": provider["name"] if provider else None,
             "integration_mode": mode,
             "auth_method": provider["auth"] if provider else "none",
@@ -105,14 +117,14 @@ def build_target_map() -> dict[str, Any]:
             "enabled": False,
             "write_access": False,
         })
-    provider_keys = sorted({row["provider_key"] for row in mapped if row["provider_key"]})
+    provider_keys = sorted({key for row in mapped for key in row["provider_keys"]})
     return {
         "target_count": len(mapped),
         "program_count": sum(r["kind"] == "program" for r in mapped),
         "platform_adapter_count": sum(r["kind"] == "platform_adapter" for r in mapped),
         "provider_api_family_count": len(provider_keys),
         "mapped_api_target_count": sum(r["integration_mode"] in {"platform_api", "api_backed_program"} for r in mapped),
-        "provider_mapped_target_count": sum(bool(r["provider_key"]) for r in mapped),
+        "provider_mapped_target_count": sum(bool(r["provider_keys"]) for r in mapped),
         "program_only_count": sum(r["integration_mode"] == "program_enrollment_only" for r in mapped),
         "enabled_count": 0,
         "write_enabled_count": 0,
