@@ -14,6 +14,13 @@ MARKETPLACES = ("amazon", "walmart", "ebay")
 MIN_MARGIN = 0.18
 MIN_EVIDENCE = 2
 CAPTURE_RATE = 0.20
+HIGH_TICKET_PREFIX = "HIGH-TICKET | "
+HIGH_TICKET_MIN_PRICE = 500.0
+HIGH_TICKET_MIN_PROFIT = 150.0
+HIGH_TICKET_MIN_MARGIN = 0.25
+HIGH_TICKET_MIN_ROI = 0.35
+HIGH_TICKET_MIN_EVIDENCE = 3
+HIGH_TICKET_MAX_START_UNITS = 5
 RESTRICTED = (
     "firearm", "ammunition", "weapon", "knife", "switchblade", "pepper spray",
     "vape", "cigarette", "nicotine", "alcohol", "prescription drug", "controlled substance",
@@ -35,6 +42,22 @@ AGENTS = [
         "amazon": [("Distributor Hunter", "Identify legitimate distributors and wholesalers"), ("Inventory Verifier", "Verify exact-match stock, MOQ and lead time"), ("Unit Economics Analyst", "Calculate fees, landed cost, revenue and ROI")],
         "walmart": [("Distributor Hunter", "Identify legitimate distributors and wholesalers"), ("Inventory Verifier", "Verify exact-match stock, MOQ and lead time"), ("Unit Economics Analyst", "Calculate fees, landed cost, revenue and ROI")],
         "ebay": [("Wholesale Hunter", "Identify legitimate wholesalers and liquidators"), ("Inventory Verifier", "Verify exact-match stock, MOQ and lead time"), ("Unit Economics Analyst", "Calculate fees, landed cost, revenue and ROI")],
+    }.items() for i, (n, j) in enumerate(names, 1)
+] + [
+    {"id": f"{m}-high-discover-{i}", "marketplace": m, "stage": "high_ticket_discovery",
+     "name": n, "job": j}
+    for m, names in {
+        "amazon": [("Premium Stockout Scout", "Find scarce premium products and exact ASINs"), ("High-Value Demand Analyst", "Verify completed sales, pricing and buyer demand"), ("Premium Competition Auditor", "Audit seller depth, price volatility and authenticity risks")],
+        "walmart": [("Commercial Availability Scout", "Find premium and commercial assortment gaps"), ("High-Value Demand Analyst", "Verify commercial demand and price stability"), ("Premium Competition Auditor", "Audit offer depth, seller quality and warranty risks")],
+        "ebay": [("Specialty Scarcity Scout", "Find scarce professional and specialist listings"), ("High-Value Sell-Through Analyst", "Verify completed sales and realized price ranges"), ("Premium Competition Auditor", "Audit condition, returns and counterfeit exposure")],
+    }.items() for i, (n, j) in enumerate(names, 1)
+] + [
+    {"id": f"{m}-high-source-{i}", "marketplace": m, "stage": "high_ticket_sourcing",
+     "name": n, "job": j}
+    for m, names in {
+        "amazon": [("Authorized Distributor Hunter", "Find brand-authorized wholesale channels"), ("Serial / Warranty Verifier", "Verify exact SKU, serials, warranty and stock"), ("Capital Risk Analyst", "Model landed cost, cash exposure, ROI and downside")],
+        "walmart": [("Commercial Distributor Hunter", "Find legitimate commercial distributors"), ("Inventory / Warranty Verifier", "Verify exact model, stock, lead time and warranty"), ("Capital Risk Analyst", "Model landed cost, fees, margin and downside")],
+        "ebay": [("Specialist Wholesaler Hunter", "Find legitimate specialist wholesalers and liquidators"), ("Condition / Provenance Verifier", "Verify provenance, condition, serials and stock"), ("Capital Risk Analyst", "Model realized resale, fees, returns and capital exposure")],
     }.items() for i, (n, j) in enumerate(names, 1)
 ] + [
     {"id": "central-opportunity-manager", "marketplace": "all", "stage": "orchestration", "name": "Opportunity Manager", "job": "Deduplicate, rank and route qualified opportunities"},
@@ -130,9 +153,22 @@ def add_candidate(db, data):
     if market not in MARKETPLACES:
         raise ValueError("marketplace must be amazon, walmart or ebay")
     title = _clean(data.get("title"), 180)
+    high_ticket = str(data.get("segment") or "").lower() == "high_ticket" or str(data.get("category") or "").startswith(HIGH_TICKET_PREFIX)
+    category = _clean(data.get("category"),100)
+    if high_ticket:
+        if float(data.get("sale_price") or 0) < HIGH_TICKET_MIN_PRICE:
+            raise ValueError("high-ticket lane requires a verified selling price of at least $500")
+        if int(data.get("sold_30d") or 0) < 5:
+            raise ValueError("high-ticket lane requires at least 5 verified completed sales in the last 30 days")
+        if int(data.get("stockout_days") or 0) < 7:
+            raise ValueError("high-ticket lane requires at least 7 verified days of scarcity / stockout")
+        independent = {urlparse(x).netloc.lower() for x in (data.get("evidence_urls") or []) if _url(x)}
+        if len(independent) < HIGH_TICKET_MIN_EVIDENCE:
+            raise ValueError("high-ticket lane requires evidence from at least 3 independent domains")
+        category = HIGH_TICKET_PREFIX + category.removeprefix(HIGH_TICKET_PREFIX)
     if len(title) < 3:
         raise ValueError("product title is required")
-    bad = _restricted(title, _clean(data.get("category"), 100))
+    bad = _restricted(title, category)
     if bad:
         raise ValueError(f"restricted product category flagged: {bad}")
     product_url = _url(data.get("product_url"))
@@ -145,7 +181,7 @@ def add_candidate(db, data):
     evidence = list(dict.fromkeys(_url(x) for x in (data.get("evidence_urls") or [])[:8]))
     evidence = [x for x in evidence if x]
     now = time.time()
-    vals = (market, title, _clean(data.get("category"),100), product_url,
+    vals = (market, title, category, product_url,
             _url(data.get("image_url")), max(0,float(data.get("sale_price") or 0)),
             max(0,int(data.get("sold_30d") or 0)), max(0,int(data.get("stockout_days") or 0)),
             max(0,int(data.get("seller_count") or 0)), float(data.get("price_trend_pct") or 0),
@@ -185,6 +221,8 @@ def add_supplier(db, data):
     return {"ok": True, "supplier": _row(db.one("SELECT * FROM retail_suppliers WHERE id=?", (sid,)))}
 
 def _capture_rate(db, candidate):
+    if str(candidate["category"] or "").startswith(HIGH_TICKET_PREFIX):
+        return 0.10
     row = db.one("SELECT planned_units,units_sold FROM retail_learning WHERE marketplace=? AND category=?", (candidate["marketplace"], candidate["category"] or ""))
     if not row or int(row["planned_units"] or 0) <= 0:
         return CAPTURE_RATE
@@ -204,6 +242,9 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     profit = float(c["sale_price"]) - landed - fee - fulfillment - returns
     margin = profit / float(c["sale_price"]) if c["sale_price"] else -1
     expected_units = min(qty, max(0, int(c["sold_30d"] * capture_rate)))
+    if str(c["category"] or "").startswith(HIGH_TICKET_PREFIX):
+        qty = min(qty, HIGH_TICKET_MAX_START_UNITS)
+        expected_units = min(expected_units, HIGH_TICKET_MAX_START_UNITS)
     revenue = expected_units * float(c["sale_price"])
     expected_profit = expected_units * profit
     roi = profit / landed if landed else -1
@@ -217,6 +258,12 @@ def _analyse_supplier(db, c, s):
     proof_urls = json.loads(c["evidence_urls"] or "[]") + ([s["evidence_url"]] if s["evidence_url"] else [])
     proof_count = len({urlparse(x).netloc.lower() for x in proof_urls if _url(x)})
     flags = []
+    high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
+    if high_ticket:
+        if float(c["sale_price"] or 0) < HIGH_TICKET_MIN_PRICE: flags.append("high-ticket price below $500")
+        if int(c["sold_30d"] or 0) < 5: flags.append("high-ticket completed sales below 5 in 30 days")
+        if int(c["stockout_days"] or 0) < 7: flags.append("high-ticket scarcity evidence below 7 days")
+        if proof_count < HIGH_TICKET_MIN_EVIDENCE: flags.append("high-ticket lane requires 3 independent evidence domains")
     if float(s["unit_cost"] or 0) <= 0: flags.append("supplier unit cost missing")
     if not s["verified"]: flags.append("supplier legitimacy and stock not owner-verified")
     if not s["exact_match"]: flags.append("exact product match not confirmed")
@@ -226,7 +273,12 @@ def _analyse_supplier(db, c, s):
     if int(c["sold_30d"]) <= 0: flags.append("no completed-sales volume supplied")
     if proof_count < MIN_EVIDENCE: flags.append("insufficient independent evidence")
     if e["expected_units_30d"] < 1: flags.append("forecast demand below one unit")
-    if e["margin"] < MIN_MARGIN: flags.append("margin below 18% screening floor")
+    if e["margin"] < (HIGH_TICKET_MIN_MARGIN if high_ticket else MIN_MARGIN):
+        flags.append(f"margin below {int((HIGH_TICKET_MIN_MARGIN if high_ticket else MIN_MARGIN)*100)}% screening floor")
+    if high_ticket and e["profit_unit"] < HIGH_TICKET_MIN_PROFIT:
+        flags.append("high-ticket net profit below $150 per unit")
+    if high_ticket and e["roi"] < HIGH_TICKET_MIN_ROI:
+        flags.append("high-ticket ROI below 35% screening floor")
     status = "qualified" if not flags else "needs_review"
     db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,status=?,updated=?
             WHERE id=?""",
