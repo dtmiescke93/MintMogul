@@ -81,3 +81,24 @@ def test_program_registry_publishes_idempotent_goldloop_events(monkeypatch, tmp_
     assert second >= 180  # stable event keys are submitted again but deduplicated by the outbox
     assert outbox.stats()["pending"] == stats["pending"]
     db.close()
+
+
+def test_retail_candidate_events_enter_goldloop_outbox(monkeypatch, tmp_path):
+    from hq import outbox
+    from midas import retail_ops
+
+    monkeypatch.setattr(outbox, "DEFAULT_DB", tmp_path / "retail-events.sqlite3")
+    db = DB(":memory:", quiet=True)
+    retail_ops.add_candidate(db, {
+        "marketplace": "amazon",
+        "title": "Evidence Test Widget",
+        "product_url": "https://www.amazon.com/dp/B000000001",
+        "sale_price": 49.99,
+        "sold_30d": 4,
+        "stockout_days": 3,
+        "evidence_urls": [],
+    })
+    result = commerce_loop.sourcing_tick(db, external_scan=False)
+    assert result["events_attempted"] >= 3
+    assert outbox.stats()["pending"] >= 3
+    db.close()
