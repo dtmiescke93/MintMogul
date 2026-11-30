@@ -148,6 +148,14 @@ Use stable IDs and explicit event names when linking modules. Never infer a down
 
 Each event should retain source lineage, timestamps, external IDs, confidence, status, evidence references and a dedupe key. A source listing, bestseller badge, estimated sales figure, or supplier search result is not a completed sale, stock confirmation or authorization.
 
+
+
+### Canonical event contract implementation
+
+`hq/events.py` now defines the allow-listed event vocabulary and a shared `publish_event()` entry point for demand, qualification, build/QA, supplier, owner approval, listing, order, payment, fulfillment, delivery, sale, refund, commission, payout, learning and circuit-breaker facts. Unsupported event names and non-object payloads are rejected. `hq/bus.py` is a compatibility facade over this contract. The dispatcher forwards canonical event names plus stable event IDs/keys to n8n; verified sale events additionally trigger the existing phone notification.
+
+**Wiring boundary:** this creates the shared contract and relay, not automatic publishers in every business module. MintMogul and MIDAS real-sale paths are wired; the other event families remain available for lane-specific source instrumentation. The outbox is not transactionally atomic with each engine's SQLite ledger, and delivery remains at-least-once. A crash between external delivery and acknowledgement can repeat a notification, so external consumers must deduplicate on `event_key`. Do not treat an event's presence as payment verification or owner approval unless the source event itself contains the required evidence.
+
 ## 6. Canonical product/opportunity record
 
 Every opportunity should carry:
