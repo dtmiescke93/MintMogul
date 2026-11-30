@@ -65,7 +65,18 @@ Do not mix gross margin with net margin. Do not count sales tax collected for a 
 - Show expected profit, per-unit profit, net margin, ROI, break-even price, forecast units, total landed capital and downside scenarios before owner review.
 - Stress-test a lower selling price, higher freight, higher returns and slower sell-through. If the opportunity fails a reasonable downside case, label it fragile rather than qualified.
 
-## 6. Required downside checks before any manual purchase
+## 6. Automated screening stress test
+
+The calculator now reports a break-even sale price and a per-unit downside estimate. The built-in downside case assumes:
+
+- Selling price is 10% below the observed price.
+- Inbound freight is 20% higher.
+- The return/refund reserve doubles from 5% to 10% of the downside sale price.
+- Marketplace percentage fees remain at the current placeholder rate.
+
+Offers with non-positive downside unit profit are blocked from qualification. The dashboard displays the downside profit next to base-case profit. This stress test does not include a product-specific fulfillment quote, outbound shipping, advertising, warranty exposure or account-specific fee schedule; those remain manual inputs to verify before any purchase.
+
+## 7. Required downside checks before any manual purchase
 
 At minimum, recalculate:
 1. Selling price 10% below the observed price.
@@ -76,7 +87,7 @@ At minimum, recalculate:
 
 A strong base case does not offset a negative downside case. Flag the exposure explicitly.
 
-## 7. Safety and execution boundaries
+## 8. Safety and execution boundaries
 
 - This division is research and owner-review only.
 - No supplier contact, purchase order, inventory purchase, payment, marketplace listing publication or policy change is automated by these controls.
@@ -84,6 +95,6 @@ A strong base case does not offset a negative downside case. Flag the exposure e
 - Do not recommend counterfeit, restricted or unsafe products.
 - Every listing remains a draft until separately reviewed against current marketplace rules and product claims.
 
-## 8. Known limitation
+## 9. Known limitation
 
-The current fee rates and return reserve in the screening calculator are placeholders. This enhancement adds a 72-hour owner-verification freshness gate; it does not turn search results into verified supplier inventory, does not independently validate a supplier's legal identity, and does not replace a complete landed-cost quote. Manual evidence review remains mandatory.
+The current fee rates and return reserve in the screening calculator are placeholders. These enhancements add a 72-hour owner-verification freshness gate and a limited downside screening calculation; it does not turn search results into verified supplier inventory, does not independently validate a supplier's legal identity, and does not replace a complete landed-cost quote. Manual evidence review remains mandatory.
