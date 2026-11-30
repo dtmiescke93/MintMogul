@@ -54,8 +54,10 @@ class AdapterSpec:
     version: str
     required_env: tuple[str, ...] = ()
     required_scopes: tuple[str, ...] = ()
+    read_operations: tuple[str, ...] = ()
     read_only: bool = True
     terms_reviewed: bool = False
+    approved_read_only: bool = False
     rate_limit_per_minute: int = 60
     policy: RetryPolicy = field(default_factory=RetryPolicy)
 
@@ -64,6 +66,8 @@ class AdapterSpec:
             raise ValueError("adapter key and version are required")
         if not self.read_only:
             raise ValueError("integration adapters must be read-only")
+        if any(not op or op.lower().startswith(("write", "create", "delete", "update", "publish", "purchase")) for op in self.read_operations):
+            raise ValueError("read_operations must contain explicit read-only operation names")
         if not 1 <= self.rate_limit_per_minute <= 600:
             raise ValueError("rate_limit_per_minute must be between 1 and 600")
 
@@ -179,8 +183,12 @@ class AdapterRuntime:
     ) -> AdapterResult:
         """Explicitly run one read operation; never performs writes or auto-discovers."""
         spec = adapter.spec
-        if not operation or operation.startswith(("write", "create", "delete", "update", "publish", "purchase")):
-            raise PermanentIntegrationError("only explicitly named read operations are allowed")
+        if not spec.approved_read_only or not spec.terms_reviewed:
+            raise PermanentIntegrationError("adapter requires terms review and explicit read-only approval")
+        if spec.required_env and not self.configured(spec):
+            raise PermanentIntegrationError("required credentials are not configured")
+        if not operation or operation not in spec.read_operations:
+            raise PermanentIntegrationError("operation is not on this adapter read allowlist")
         args = dict(params or {})
         self._reserve(spec)
         started = self.clock()
