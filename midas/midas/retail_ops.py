@@ -374,6 +374,7 @@ def snapshot(db):
     suppliers = [_row(r) for r in db.q("SELECT * FROM retail_suppliers ORDER BY updated DESC LIMIT 100")]
     handoffs = [_row(r) for r in db.q("SELECT * FROM retail_handoffs ORDER BY updated DESC LIMIT 100")]
     runs = [_row(r) for r in db.q("SELECT * FROM retail_runs ORDER BY id DESC LIMIT 10")]
+    learning = db.q("SELECT *, ROUND(CASE WHEN planned_units>0 THEN CAST(units_sold AS REAL)/planned_units ELSE 0 END,4) sell_through FROM retail_learning ORDER BY profit DESC")
     try:
         from . import connectors, config
         wm = connectors.get("walmart")
@@ -390,7 +391,7 @@ def snapshot(db):
         connections = {}
     walmart_gaps = db.get_setting("walmart_gaps") or []
     return {"counts":counts,"candidates":candidates,"suppliers":suppliers,"handoffs":handoffs,
-            "agents":AGENTS,"runs":runs,"connections":connections,"walmart_gaps":walmart_gaps[-50:],
+            "agents":AGENTS,"runs":runs,"learning":learning,"connections":connections,"walmart_gaps":walmart_gaps[-50:],
             "policy":{"zero_spend":True,"live_buying":False,"publishing":False,
             "marketplace_api_connections":sum(1 for v in connections.values() if v),
             "supplier_stock_requires_owner_evidence":True}}
