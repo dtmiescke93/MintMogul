@@ -431,3 +431,5 @@ Without a Meta key the team hands you a ready-to-paste kit (Marketing → Ad tea
 - Parents-only (18+, consent) sign-up for new-book emails starts the n8n welcome series.
 - **The loop closes in n8n**: Search Console queries (workflow 9) and parents' email replies (workflow 12) become book
   ideas; `/hook/status` and `/hook/adteam` let Claude run Goldloop through n8n's MCP server (workflows 10a/10b).
+
+The Retail Ops page also includes a dedicated High-Ticket / High-Reward research division with 18 additional marketplace specialists and stricter evidence, profit, ROI and pilot-capital gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md).
