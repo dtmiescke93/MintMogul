@@ -235,10 +235,83 @@ def _external_walmart_scan(db):
         return {"skipped": "Walmart Seller Center API credentials not configured"}
     return walmart_gaps.scan(db, wm=wm, limit=25)
 
+def _external_marketplace_discovery(db):
+    """Find search-result leads on all three stores; every result remains unverified."""
+    try:
+        from hq import browser
+    except Exception as exc:
+        return {'skipped': 'free web search unavailable: ' + type(exc).__name__}
+    queries = {
+        'amazon': 'site:amazon.com/dp OR site:amazon.com/gp/product currently unavailable out of stock popular product',
+        'walmart': 'site:walmart.com/ip out of stock popular high demand product',
+        'ebay': 'site:ebay.com/itm sold out out of stock popular product listing',
+    }
+    added = checked = 0
+    for market, query in queries.items():
+        try:
+            results = browser.search(query)[:12]
+        except Exception:
+            continue
+        for item in results:
+            url = _url(item.get('url') or item.get('link'))
+            title = _clean(item.get('title'), 180)
+            host = urlparse(url).netloc.lower() if url else ''
+            if not url or len(title) < 8:
+                continue
+            valid = (market == 'amazon' and ('amazon.com' in host) and ('/dp/' in url or '/gp/product/' in url)) or (
+                market == 'walmart' and 'walmart.com' in host and '/ip/' in url) or (
+                market == 'ebay' and 'ebay.com' in host and '/itm/' in url)
+            if not valid:
+                continue
+            checked += 1
+            try:
+                add_candidate(db, {'marketplace': market, 'title': title, 'product_url': url,
+                    'evidence_urls': [url], 'notes': 'Free web-search discovery lead. Stockout status, sales volume, exact model and current price are NOT verified. Search query: ' + query})
+                added += 1
+            except ValueError:
+                pass
+    return {'search_results_checked': checked, 'unverified_product_leads_added': added}
+
+def _external_supplier_hunt(db):
+    """Search wholesale-only supplier leads for each store; never treat search presence as stock proof."""
+    try:
+        from hq import browser
+        from . import connectors, walmart_gaps
+    except Exception as exc:
+        return {'skipped': 'supplier search unavailable: ' + type(exc).__name__}
+    cj = connectors.get('cj_dropshipping')
+    cj = cj if cj and cj.configured() else None
+    candidates = db.q("SELECT * FROM retail_candidates WHERE status IN ('new','needs_evidence','sourcing') ORDER BY updated DESC LIMIT 6")
+    checked = added = 0
+    for c in candidates:
+        try:
+            sources = walmart_gaps.find_sources({'title': c['title'], 'brand': ''}, search=browser.search, cj=cj)
+        except Exception:
+            continue
+        for src in sources[:3]:
+            checked += 1
+            name = _clean(src.get('source') or 'Wholesale search lead', 160)
+            source_url = _url(src.get('url'))
+            marker = source_url or _clean(src.get('url'), 160)
+            if db.one('SELECT id FROM retail_suppliers WHERE candidate_id=? AND supplier_name=? AND notes LIKE ?',
+                      (c['id'], name, '%' + marker + '%')):
+                continue
+            try:
+                add_supplier(db, {'candidate_id': c['id'], 'supplier_name': name, 'supplier_url': source_url,
+                    'unit_cost': src.get('cost') or 0, 'shipping_total': src.get('ship') or 0,
+                    'stock_qty': 0, 'moq': 1, 'verified': False, 'exact_match': False,
+                    'notes': 'Unverified wholesale search lead. URL/reference: ' + marker +
+                        '. Confirm legal supplier identity, exact model, live stock, MOQ, landed shipping and authorization before qualification.'})
+                added += 1
+            except ValueError:
+                pass
+    return {'candidates_checked': len(candidates), 'supplier_search_results_checked': checked,
+            'unverified_supplier_leads_added': added}
+
 def run_cycle(db, external_scan=False):
     ensure(db)
     started = time.time()
-    external = _external_walmart_scan(db) if external_scan else {"not_run": True}
+     external = {"walmart_assortment_growth": _external_walmart_scan(db), "marketplace_search": _external_marketplace_discovery(db), "supplier_search": _external_supplier_hunt(db)} if external_scan else {"not_run": True}
     candidates = db.q("SELECT * FROM retail_candidates WHERE status NOT IN ('rejected','closed') ORDER BY created DESC LIMIT 500")
     qualified = suppliers_checked = handoffs = 0
     for c in candidates:
