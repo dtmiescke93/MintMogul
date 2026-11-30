@@ -10,7 +10,7 @@ from hq.adapter_contract import (
 
 class FakeAdapter:
     def __init__(self, failures=0):
-        self.spec = AdapterSpec("fake", "1", rate_limit_per_minute=600,
+        self.spec = AdapterSpec("fake", "1", read_operations=("search",), terms_reviewed=True,\n                                approved_read_only=True, rate_limit_per_minute=600,
                                 policy=RetryPolicy(max_attempts=3, base_delay_seconds=0,
                                                    max_delay_seconds=0, timeout_seconds=2))
         self.failures = failures
@@ -64,3 +64,22 @@ def test_credentials_are_presence_only():
     spec = AdapterSpec("x", "1", required_env=("TOKEN",))
     assert AdapterRuntime.configured(spec, {"TOKEN": "secret"})
     assert not AdapterRuntime.configured(spec, {})
+
+
+
+def test_unapproved_adapter_cannot_make_read_calls(tmp_path):
+    runtime = AdapterRuntime(tmp_path / "runtime.sqlite3", sleeper=lambda _: None)
+    adapter = FakeAdapter()
+    adapter.spec = AdapterSpec("unapproved", "1", read_operations=("search",), terms_reviewed=True)
+    with pytest.raises(PermanentIntegrationError):
+        runtime.run_read(adapter, "search", {})
+    assert adapter.calls == 0
+
+
+def test_unreviewed_terms_cannot_make_read_calls(tmp_path):
+    runtime = AdapterRuntime(tmp_path / "runtime.sqlite3", sleeper=lambda _: None)
+    adapter = FakeAdapter()
+    adapter.spec = AdapterSpec("unreviewed", "1", read_operations=("search",), approved_read_only=True)
+    with pytest.raises(PermanentIntegrationError):
+        runtime.run_read(adapter, "search", {})
+    assert adapter.calls == 0
