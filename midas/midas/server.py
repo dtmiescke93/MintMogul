@@ -521,7 +521,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "add_supplier":
                 return retail_ops.add_supplier(db, b)
             if action == "run":
-                return retail_ops.run_cycle(db)
+                return retail_ops.run_cycle(db, external_scan=True)
             if action == "decide":
                 return retail_ops.decide_handoff(db, b)
             if action == "outcome":
