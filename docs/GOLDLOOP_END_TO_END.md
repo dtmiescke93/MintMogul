@@ -12,7 +12,7 @@ This repository is not only the Walmart / eBay / Amazon retail scout. It contain
 - **Freelance / service desk** — external service opportunities and bounties; proposals and deliveries remain approval-gated.
 - **Real-estate desks** — separate property and referral research pipelines; not product inventory and not merged into retail economics.
 - **n8n workflows** — event-driven integrations for sales email, social publishing, alerts, welcome email, trend research, backups, search-console ideas, Goldloop MCP and error alarms.
-- **Catalog and vendor assets** — reusable products, open-source playbooks, skills and reference tools. These are not automatically running agents or connected services merely because their files are in the repository.
+- **Catalog and vendor assets** — reusable products (including Chain Lens, security/data utilities, x402 tools and 3D/NFT-ready assets), open-source playbooks, skills and reference tools. Flashloop and other specialist product lines are separate ventures, not one generic retail SKU. These files are not automatically running agents or connected services merely because they are in the repository.
 
 The runtime supervisor in ops/run_all.py starts the business processes and restarts failures. hq/loop.py is the company-level review and treasury cycle. MintMogul and MIDAS keep separate databases and accounting; HQ combines their verified real results without mixing simulated revenue into real profit.
 
@@ -102,6 +102,17 @@ These are separate opportunity types with their own evidence, legal and fulfillm
 8. Persist one status document for dashboard/alerts.
 
 The Goldloop layer is the coordinator and reviewer, not a replacement for each lane's specialized transaction engine.
+
+## 4. Automation and infrastructure layer
+
+- `ops/run_all.py` is the process supervisor for the app processes.
+- `.github/workflows/` contains CI, deployment, operating, scouting, video-learning, key-check and integration workflows (including Fly, n8n, Oracle and Composio-related workflows). Workflow files existing in GitHub do not prove a workflow ran successfully or that a host is deployed.
+- `midas/n8n/workflows/` holds event workflows for sales from email, social posting, alerts, welcome sequences, trend scouting, watchdog checks, backups, Search Console and Goldloop MCP.
+- `hq/bridges.py` can discover and invoke configured Zapier, Composio and custom MCP servers. Read-only tools may run directly; actions that send, buy, publish, delete or modify are queued for owner approval.
+- `hq/freebrain.py`, `hq/browser.py`, `hq/toolhunt.py` and `hq/learn.py` provide model routing, read-only web research, tool discovery and video-to-lesson learning. A provider key or catalog entry is not proof of a working live connection.
+- `knowledge/` is the shared lesson and action vault; `vendor/` contains third-party skill/playbook repositories; `catalog/` contains MintMogul product packages; `docs/` contains operating guides and research.
+
+These are shared capabilities used by the business lanes, not additional commerce checkouts. Keep secrets in deployment secret stores, not repository files.
 
 ## 4. New MIDAS commerce coordinator in this change
 
