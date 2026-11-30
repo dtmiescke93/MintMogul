@@ -6,6 +6,7 @@
 <title>MIDAS · Market Intelligence, Design & Autonomous Selling</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="research.css">
+<link rel="stylesheet" href="image-studio.css">
 </head>
 <body>
 <div class="app">
@@ -147,6 +148,24 @@
             <div class="research-evidence"><b class="ev-mid">PARTIAL</b><span>One source missing, or resale value is only an active asking price.</span></div>
             <div class="research-evidence"><b class="ev-low">ESTIMATE</b><span>Modelled price or margin without source evidence. Never treat as proven profit.</span></div>
           </div>
+        </div>
+      </div>
+
+      <div class="card mt" id="r-image-studio">
+        <div class="card-head"><div><h3>Retail Product Image Studio</h3><div class="sub">Create clean, store-ready product images locally in this browser. Original photo is never overwritten.</div></div><span class="pill info">ZERO COST</span></div>
+        <div class="studio-grid">
+          <div class="studio-controls">
+            <label>Upload original product photo<input class="in" id="rs-file" type="file" accept="image/*"></label>
+            <div class="studio-note">Best result: upload a transparent PNG cutout. If your photo has a background, remove it first with <a href="https://bg0.dev/" target="_blank" rel="noopener">BG0 (free, runs in your browser)</a>, then upload its transparent PNG here. Image stays on this device.</div>
+            <label>Retail image format<select class="in" id="rs-format"><option value="square">Amazon / Walmart main image · 1:1</option><option value="portrait">Retail gallery · 4:5</option><option value="landscape">Wide detail / banner · 16:9</option></select></label>
+            <label>Background style<select class="in" id="rs-background"><option value="white">Pure white · marketplace hero</option><option value="warm">Warm neutral studio</option><option value="cool">Cool light-gray studio</option><option value="dark">Premium dark studio</option></select></label>
+            <label>Product scale <input class="in" id="rs-scale" type="range" min="45" max="88" value="72"></label>
+            <label>Product title (optional)<input class="in" id="rs-title" maxlength="70" placeholder="Accurate product name"></label>
+            <label>Feature line (secondary graphic only)<input class="in" id="rs-feature" maxlength="90" placeholder="e.g. Adjustable brightness · USB-C charging"></label>
+            <div class="studio-actions"><button class="btn primary" id="rs-download">Export retail image</button><button class="btn" id="rs-download-detail">Export feature graphic</button></div>
+            <div class="studio-note" id="rs-status" role="status">Upload a photo to begin. Exports are generated on-device; nothing is uploaded.</div>
+          </div>
+          <div class="studio-preview-wrap"><div class="studio-preview-label">LIVE PREVIEW</div><canvas id="rs-canvas" width="1200" height="1200" aria-label="Product image preview"></canvas><div class="studio-note">The clean hero export contains no added claims or promotional text. Feature graphics use only the text you enter. Check the final crop and product accuracy before listing.</div></div>
         </div>
       </div>
       <div class="card mt">
@@ -346,5 +365,6 @@
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="research.js"></script>
+<script src="image-studio.js"></script>
 </body>
 </html>
