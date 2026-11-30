@@ -22,7 +22,7 @@ def test_all_targets_default_disabled_and_read_only():
 def test_retail_source_universe_is_separate_and_excludes_auctions():
     data = commerce_targets.snapshot()
     keys = {row["key"] for row in data["sources"]}
-    assert data["source_count"] > 0
+    assert data["source_count"] >= 65
     assert "whatnot" not in keys
     assert not data["auction_sources_included"]
 
