@@ -23,8 +23,12 @@ MARKETPLACE_DOMAINS = {
     "staples": ("staples.com",), "officedepot": ("officedepot.com",),
     "menards": ("menards.com",), "harbor_freight": ("harborfreight.com",),
     "tractor_supply": ("tractorsupply.com",), "chewy": ("chewy.com",),
-    "autozone": ("autozone.com",), "advance_auto": (" shop.advanceautoparts.com", "advanceautoparts.com"),
-    "gamestop": ("gamestop.com",), "ikea": ("ikea.com",),
+    "autozone": ("autozone.com",), "advance_auto": ("shop.advanceautoparts.com", "advanceautoparts.com"),
+    "gamestop": ("gamestop.com",), "ikea": ("ikea.com",), "nordstrom": ("nordstrom.com",),
+    "dicks_sporting_goods": ("dickssportinggoods.com",), "academy": ("academy.com",),
+    "rei": ("rei.com",), "bass_pro": ("basspro.com",), "cabelas": ("cabelas.com",),
+    "petco": ("petco.com",), "walgreens": ("walgreens.com",), "cvs": ("cvs.com",),
+    "ulta": ("ulta.com",), "sephora": ("sephora.com",),
     "etsy": ("etsy.com",), "temu": ("temu.com",),
     "aliexpress": ("aliexpress.com",), "alibaba": ("alibaba.com",),
     "mercari": ("mercari.com",), "poshmark": ("poshmark.com",),
@@ -38,6 +42,12 @@ MARKETPLACE_DOMAINS = {
     "govdeals": ("govdeals.com",), "public_surplus": ("publicsurplus.com",),
     "hibid": ("hibid.com",), "shopgoodwill": ("shopgoodwill.com",),
     "via_trading": ("viatrading.com",), "shopify": ("myshopify.com",),
+    "amazon_renewed": ("amazon.com",), "amazon_outlet": ("amazon.com",),
+    "walmart_restored": ("walmart.com",), "target_clearance": ("target.com",),
+    "bestbuy_outlet": ("bestbuy.com",), "bestbuy_open_box": ("bestbuy.com",),
+    "ebay_refurbished": ("ebay.com",), "homedepot_clearance": ("homedepot.com",),
+    "lowes_clearance": ("lowes.com",), "costco_clearance": ("costco.com",),
+    "macys_backstage": ("macys.com",),
 }
 MARKETPLACES = tuple(MARKETPLACE_DOMAINS)
 
@@ -398,33 +408,38 @@ def _external_marketplace_discovery(db):
     # Run the same evidence lenses across the complete registered source universe.
     # Different source types need different language: resale/auction venues emphasize sold/completed;
     # retail catalogs emphasize bestsellers, recent purchases, clearance and availability.
-    discovery_queries = {
-        market: [
-            ("bestseller", f"site:{domains[0]} best sellers popular products top selling"),
-            ("velocity", f"site:{domains[0]} bought recently sold multiple times trending demand"),
-            ("scarcity", f"site:{domains[0]} out of stock unavailable low stock hard to find"),
-            ("price_power", f"site:{domains[0]} price history price increase clearance discount"),
-        ]
-        for market, domains in MARKETPLACE_DOMAINS.items()
+    resale_channels = {
+        "ebay", "mercari", "poshmark", "depop", "offerup", "facebook_marketplace",
+        "craigslist", "stockx", "goat", "reverb", "whatnot", "grailed", "hibid",
+        "b_stock", "liquidation_com", "direct_liquidation", "bulq", "govdeals",
+        "public_surplus", "shopgoodwill",
     }
-    for market in ("ebay", "mercari", "poshmark", "depop", "offerup", "facebook_marketplace",
-                   "craigslist", "stockx", "goat", "reverb", "whatnot", "grailed", "hibid",
-                   "b_stock", "liquidation_com", "direct_liquidation", "bulq", "govdeals",
-                   "public_surplus", "shopgoodwill"):
-        domain = MARKETPLACE_DOMAINS[market][0]
-        discovery_queries[market] = [
-            ("completed_sales", f"site:{domain} sold completed listings recent sales"),
-            ("sell_through", f"site:{domain} sold multiple times high demand resale"),
-            ("scarcity", f"site:{domain} rare hard to find limited supply"),
-            ("price_power", f"site:{domain} sold prices auction results market value"),
-        ]
+    # Two focused searches per source keep a broad scan practical under polite rate limits.
+    discovery_queries = {}
+    for market, domains in MARKETPLACE_DOMAINS.items():
+        domain = domains[0]
+        if market in resale_channels:
+            discovery_queries[market] = [
+                ("completed_sales", f"site:{domain} sold completed listings recent sales high sell through"),
+                ("price_scarcity", f"site:{domain} sold prices rare hard to find limited supply auction results"),
+            ]
+        else:
+            discovery_queries[market] = [
+                ("demand_velocity", f"site:{domain} best sellers bought in past month popular products trending"),
+                ("price_scarcity", f"site:{domain} out of stock unavailable clearance price history discount"),
+            ]
+    premium_channels = {
+        "amazon", "walmart", "ebay", "target", "best_buy", "home_depot", "lowes",
+        "costco", "sams_club", "newegg", "bh_photo", "menards", "harbor_freight",
+        "tractor_supply", "alibaba", "b_stock", "liquidation_com", "direct_liquidation",
+        "govdeals", "public_surplus", "hibid", "via_trading",
+    }
     premium_queries = {
         market: [
-            ("premium_demand", f"site:{domains[0]} professional commercial equipment premium products best seller"),
-            ("premium_velocity", f"site:{domains[0]} industrial equipment bought recently sold multiple times"),
-            ("premium_scarcity", f"site:{domains[0]} specialist equipment unavailable scarce high value"),
+            ("premium_demand", f"site:{MARKETPLACE_DOMAINS[market][0]} professional commercial equipment premium best sellers"),
+            ("premium_scarcity", f"site:{MARKETPLACE_DOMAINS[market][0]} industrial equipment high value scarce unavailable"),
         ]
-        for market, domains in MARKETPLACE_DOMAINS.items()
+        for market in premium_channels
     }
     added = checked = repeat_sightings = 0
     for market, intents in discovery_queries.items():
