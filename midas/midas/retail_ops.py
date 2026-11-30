@@ -261,7 +261,7 @@ def run_cycle(db, external_scan=False):
             if not exists:
                 db.x("""INSERT INTO retail_handoffs(candidate_id,supplier_id,marketplace,quantity,
                     expected_revenue,expected_profit,status,listing_draft,created,updated)
-                    VALUES(?,?,?,?,?,?,"owner_review_required",?,?,?)""",
+                    VALUES(?,?,?,?,?,?,'owner_review_required',?,?,?)""",
                     (c["id"],s["id"],c["marketplace"],result["quantity"],result["expected_revenue"],
                      result["expected_profit"],json.dumps(draft),now,now))
                 handoffs += 1
