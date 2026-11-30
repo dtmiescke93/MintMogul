@@ -191,13 +191,13 @@
     <!-- RETAIL SOURCING LOOP -->
     <section class="page" id="p-retail">
       <div class="retail-hero">
-        <div><div class="retail-eyebrow">MINTMOGUL · 23 SPECIALISTS · EVIDENCE-FIRST</div><h2>Retail Sourcing Command Center</h2>
-        <p>Amazon, Walmart and eBay demand research → supplier verification → unit economics → restock and listing drafts → outcome learning.</p></div>
+        <div><div class="retail-eyebrow">MINTMOGUL · 41 SPECIALISTS · TWO RESEARCH DIVISIONS</div><h2>Retail Sourcing Command Center</h2>
+        <p>Standard retail plus high-ticket sourcing across Amazon, Walmart and eBay. Demand research → supplier verification → risk-adjusted economics → owner-reviewed restock and listing drafts.</p></div>
         <div class="retail-safety"><b>$0 · PAPER / DRAFT ONLY</b><span>No orders, purchases or live publishing</span></div>
       </div>
       <div class="grid g-4" id="rt-kpis"></div>
       <div class="retail-agent-groups card mt">
-        <div class="card-head"><div><h3>Agent teams</h3><div class="sub">Three discovery specialists and three sourcing specialists per marketplace, plus central handoff and audit roles.</div></div><span class="pill info">23 roles</span></div>
+        <div class="card-head"><div><h3>Agent teams</h3><div class="sub">Three discovery specialists and three sourcing specialists per marketplace, plus central handoff and audit roles.</div></div><span class="pill info">41 specialist roles</span></div>
         <div id="rt-agents"></div>
       </div>
       <div class="card mt">
@@ -215,6 +215,8 @@
             <label>Marketplace<select class="in" id="rt-market"><option value="amazon">Amazon</option><option value="walmart">Walmart</option><option value="ebay">eBay</option></select></label>
             <label>Product name<input class="in" id="rt-title" placeholder="Exact product / model / UPC"></label>
             <label>Category<input class="in" id="rt-category" placeholder="e.g. home, electronics"></label>
+            <label class="retail-check"><input id="rt-high-ticket" type="checkbox"> Route to High-Ticket / High-Reward team (products $500+)</label>
+            <div class="retail-run-note">High-ticket gate: $500+ selling price, 5+ completed sales in 30 days, 7+ scarcity days, 3 independent evidence domains, 25%+ margin, $150+ net profit per unit and 35%+ ROI. Initial pilot proposal capped at $2,500 and 3 units. This is a research limit, not permission to spend.</div>
             <label>Marketplace listing URL<input class="in" id="rt-product-url" type="url" placeholder="https://..."></label>
             <label>Product image URL<input class="in" id="rt-image-url" type="url" placeholder="https://..."></label>
             <div class="research-two">
@@ -227,7 +229,7 @@
             <label>Evidence URLs (one per line, at least 2 independent domains)<textarea class="in" id="rt-evidence" rows="3" placeholder="Link to completed sales / stockout proof / price history"></textarea></label>
             <label>Research notes<textarea class="in" id="rt-notes" rows="2" placeholder="Exact model, condition, UPC, date checked, source details"></textarea></label>
             <button class="btn primary" onclick="retailAddCandidate()">Add product to discovery team</button>
-            <div class="sub" id="rt-candidate-note">Discovery requires completed-sale volume, stockout evidence and at least two independent evidence domains. Search results alone never qualify.</div>
+            <div class="sub" id="rt-candidate-note">Standard lane: 2 independent evidence domains. High-ticket lane: 3 independent domains and stricter demand, margin, profit, ROI and capital-risk gates. Search results alone never qualify.</div>
           </div>
         </div>
         <div class="card">
@@ -261,6 +263,10 @@
       <div class="card mt">
         <div class="card-head"><div><h3>Discovery pipeline</h3><div class="sub">Candidates ranked by demand and scarcity evidence</div></div><button class="btn sm ghost" onclick="retailLoad()">Refresh</button></div>
         <div class="table-wrap"><table class="tbl" id="rt-candidates"></table></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>High-Ticket / High-Reward discovery queue</h3><div class="sub">Premium and commercial product leads, separately ranked. Search leads remain unverified until evidence is supplied.</div></div><span class="pill info">18 dedicated specialists</span></div>
+        <div class="table-wrap"><table class="tbl" id="rt-high-ticket-candidates"></table></div>
       </div>
       <div class="card mt">
         <div class="card-head"><div><h3>Supplier inventory and unit economics</h3><div class="sub">Offers are owner-entered evidence, not independently authenticated by this app.</div></div></div>
