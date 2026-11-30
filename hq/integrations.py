@@ -99,6 +99,8 @@ SPECS = (
     IntegrationSpec("partnerstack", "affiliate_network", ("PARTNERSTACK_API_KEY",), None, "api_key", notes="Partner approval required; exact API scopes depend on account."),
     IntegrationSpec("skimlinks", "affiliate_network", ("SKIMLINKS_PUBLISHER_ID", "SKIMLINKS_API_KEY"), None, "api_key", notes="Publisher approval required."),
     IntegrationSpec("sovrn", "affiliate_network", ("SOVRN_API_KEY", "SOVRN_PUBLISHER_ID"), None, "api_key", notes="Publisher approval required."),
+    IntegrationSpec("google_merchant", "commerce_channel", ("GOOGLE_MERCHANT_CLIENT_ID", "GOOGLE_MERCHANT_CLIENT_SECRET", "GOOGLE_MERCHANT_REFRESH_TOKEN", "GOOGLE_MERCHANT_ACCOUNT_ID"), None, "oauth", notes="Google Merchant Center account and OAuth authorization required."),
+    IntegrationSpec("pinterest_catalog", "commerce_channel", ("PINTEREST_ACCESS_TOKEN", "PINTEREST_BUSINESS_ID"), None, "oauth", notes="Pinterest business account and catalog permissions required."),
 )
 
 
