@@ -109,7 +109,7 @@
       <div class="research-links card">
         <div><b>Live marketplace research</b><span class="sub">Search the actual listings and compare supplier offers with resale evidence.</span></div>
         <div class="research-shortcuts">
-          <a id="rs-google" target="_blank" rel="noopener">Google Shopping</a><a id="rs-ebay" target="_blank" rel="noopener">eBay</a><a id="rs-amazon" target="_blank" rel="noopener">Amazon</a><a id="rs-aliexpress" target="_blank" rel="noopener">AliExpress</a><a id="rs-cj" target="_blank" rel="noopener">CJ Dropshipping</a>
+          <a id="rs-google" target="_blank" rel="noopener">Google Shopping</a><a id="rs-images" target="_blank" rel="noopener">Google Images</a><a id="rs-ebay" target="_blank" rel="noopener">eBay listings</a><a id="rs-ebay-sold" target="_blank" rel="noopener">eBay sold comps</a><a id="rs-amazon" target="_blank" rel="noopener">Amazon</a><a id="rs-aliexpress" target="_blank" rel="noopener">AliExpress</a><a id="rs-cj" target="_blank" rel="noopener">CJ Dropshipping</a>
         </div>
       </div>
       <div class="research-grid">
@@ -130,7 +130,7 @@
           <label>Product image URL <span class="sub">Paste the image address from the actual listing</span><input class="in" id="r-image" type="url" placeholder="https://..."></label>
           <label>Supplier listing URL<input class="in" id="r-supplier-url" type="url" placeholder="https://..."></label>
           <label>Resale evidence URL<input class="in" id="r-resale-url" type="url" placeholder="Link to sold comps or marketplace listing"></label>
-          <label>Resale price evidence<select class="in" id="r-evidence"><option value="estimate">Estimate only</option><option value="asking">Active asking price</option><option value="sold">Verified sold/completed listing</option></select></label>
+          <label>Resale price evidence<select class="in" id="r-evidence"><option value="estimate">Estimate only</option><option value="asking">Active asking price</option><option value="sold">Sold/completed — I checked this listing</option></select></label>
           <label>Research notes<textarea class="in" id="r-notes" rows="3" placeholder="Condition, sales volume, supplier rating, delivery time, competition..."></textarea></label>
           <div class="research-actions"><button class="btn primary" id="r-save">Save product case</button><button class="btn ghost" id="r-clear">Clear form</button></div>
           <div class="sub" id="r-form-note">A sold listing is stronger evidence than an active asking price. Verify shipping, condition and fees before trusting the margin.</div>
@@ -181,7 +181,7 @@
         </div>
       </div>
       <div class="card mt">
-        <div class="card-head research-saved-head"><div><h3>Saved product cases</h3><div class="sub" id="r-count">Stored on this device only · no backend required</div></div><div class="research-saved-tools"><input class="in research-search" id="r-search" placeholder="Filter saved products..."><select class="in research-sort" id="r-sort" aria-label="Sort saved products"><option value="newest">Newest first</option><option value="profit">Highest profit</option><option value="margin">Highest margin</option><option value="roi">Highest ROI</option><option value="name">Name A–Z</option></select><button class="btn sm" id="r-export">Export CSV</button></div></div><div class="research-summary" id="r-summary"></div>
+        <div class="card-head research-saved-head"><div><h3>Saved product cases</h3><div class="sub" id="r-count">Stored on this device only · no backend required</div></div><div class="research-saved-tools"><input class="in research-search" id="r-search" placeholder="Filter saved products..."><select class="in research-sort" id="r-sort" aria-label="Sort saved products"><option value="newest">Newest first</option><option value="profit">Highest profit</option><option value="margin">Highest margin</option><option value="roi">Highest ROI</option><option value="name">Name A–Z</option></select><button class="btn sm" id="r-export">Export CSV</button><button class="btn sm" id="r-backup">Backup JSON</button><button class="btn sm" id="r-import-trigger">Restore backup</button><input id="r-import-file" type="file" accept="application/json,.json" hidden></div></div><div class="research-summary" id="r-summary"></div>
         <div id="r-saved" class="research-saved"><div class="empty">No researched products saved yet.</div></div>
       </div>
     </section>
