@@ -12,7 +12,7 @@ import time
 from urllib.parse import quote_plus, urlparse
 
 MARKETPLACES = ("amazon", "walmart", "ebay")
-MIN_MARGIN = 0.15
+MIN_MARGIN = 0.18
 MIN_EVIDENCE = 2
 CAPTURE_RATE = 0.20
 RESTRICTED = (
@@ -139,6 +139,10 @@ def add_candidate(db, data):
     product_url = _url(data.get("product_url"))
     if not product_url:
         raise ValueError("a direct marketplace product or listing URL is required")
+    host = urlparse(product_url).netloc.lower()
+    expected_host = {"amazon": "amazon.com", "walmart": "walmart.com", "ebay": "ebay.com"}[market]
+    if not host.endswith(expected_host):
+        raise ValueError("product URL must belong to the selected marketplace")
     evidence = list(dict.fromkeys(_url(x) for x in (data.get("evidence_urls") or [])[:8]))
     evidence = [x for x in evidence if x]
     now = time.time()
@@ -222,7 +226,8 @@ def _analyse_supplier(db, c, s):
     if not s["supplier_url"] or not s["evidence_url"]: flags.append("supplier evidence links incomplete")
     if int(c["sold_30d"]) <= 0: flags.append("no completed-sales volume supplied")
     if proof_count < MIN_EVIDENCE: flags.append("insufficient independent evidence")
-    if e["margin"] < MIN_MARGIN: flags.append("margin below 15% screening floor")
+    if e["expected_units_30d"] < 1: flags.append("forecast demand below one unit")
+    if e["margin"] < MIN_MARGIN: flags.append("margin below 18% screening floor")
     status = "qualified" if not flags else "needs_review"
     db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,status=?,updated=?
             WHERE id=?""",
@@ -304,7 +309,7 @@ def _external_supplier_hunt(db):
             checked += 1
             name = _clean(src.get('source') or 'Wholesale search lead', 160)
             source_url = _url(src.get('url'))
-            marker = source_url or _clean(src.get('url'), 160)
+            marker = source_url or _clean(src.get('url') or src.get('source') or name, 160)
             if db.one('SELECT id FROM retail_suppliers WHERE candidate_id=? AND supplier_name=? AND notes LIKE ?',
                       (c['id'], name, '%' + marker + '%')):
                 continue
