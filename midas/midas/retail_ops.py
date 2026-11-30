@@ -409,6 +409,8 @@ def decide_handoff(db, data):
         raise ValueError("allowed actions: approve_for_manual_review or reject")
     row = db.one("SELECT * FROM retail_handoffs WHERE id=?",(hid,))
     if not row: raise ValueError("handoff not found")
+    if row["status"] not in ("owner_review_required", "approved_for_manual_review"):
+        raise ValueError("handoff is no longer awaiting owner review")
     status = "approved_for_manual_review" if action == "approve_for_manual_review" else "rejected"
     db.x("UPDATE retail_handoffs SET status=?,updated=? WHERE id=?",(status,time.time(),hid))
     # This approval only releases a prepared checklist; it never places an order or publishes.
@@ -419,6 +421,8 @@ def record_outcome(db, data):
     hid = int(data.get("handoff_id") or 0)
     row = db.one("SELECT * FROM retail_handoffs WHERE id=?",(hid,))
     if not row: raise ValueError("handoff not found")
+    if row["status"] == "outcome_recorded":
+        raise ValueError("actual outcome has already been recorded for this handoff")
     outcome = {"units_sold":max(0,int(data.get("units_sold") or 0)),
                "actual_revenue":max(0,float(data.get("actual_revenue") or 0)),
                "actual_cost":max(0,float(data.get("actual_cost") or 0)),
