@@ -20,13 +20,13 @@ async function retailLoad(){
     ["Supplier offers",s.length,"Stock and identity need evidence"],
     ["Owner-review handoffs",h.filter(x=>["owner_review_required","approved_for_manual_review"].includes(x.status)).length,"No orders are placed"]
   ].map(x=>'<div class="card kpi"><div class="label">'+x[0]+'</div><div class="value">'+x[1]+'</div><div class="foot">'+x[2]+'</div></div>').join("");
-  const groups=["amazon","walmart","ebay"];
+  const groups=[...new Set((DATA.agents||[]).filter(x=>x.marketplace!=="all").map(x=>x.marketplace))];
   $("rt-agents").innerHTML=groups.map(m=>{
     const a=(DATA.agents||[]).filter(x=>x.marketplace===m);
     const standard=a.filter(x=>x.stage==="discovery"||x.stage==="sourcing");
     const premium=a.filter(x=>x.stage==="high_ticket_discovery"||x.stage==="high_ticket_sourcing");
-    return '<div class="rt-agent-group"><b>'+m.toUpperCase()+' · STANDARD</b><div>'+standard.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>'+
-      '<div class="rt-agent-group premium-agent-group"><b>'+m.toUpperCase()+' · HIGH TICKET</b><div>'+premium.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>';
+    return '<div class="rt-agent-group"><b>'+m.replace(/_/g," ").toUpperCase()+' · STANDARD</b><div>'+standard.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>'+
+      '<div class="rt-agent-group premium-agent-group"><b>'+m.replace(/_/g," ").toUpperCase()+' · HIGH TICKET</b><div>'+premium.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>';
   }).join("")+'<div class="rt-agent-group"><b>SHARED CONTROL</b><div>'+(DATA.agents||[]).filter(x=>x.marketplace==="all").map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>';
   const con=DATA.connections||{};
   const labels=[["Amazon catalog research API",con.amazon_product_research],["Walmart Assortment Growth API",con.walmart_assortment_growth],["eBay completed-sale research API",con.ebay_completed_sales_research],["eBay seller listing API",con.ebay_seller_api],["CJ Dropshipping supplier API",con.cj_supplier_api]];
