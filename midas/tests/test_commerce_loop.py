@@ -78,6 +78,6 @@ def test_program_registry_publishes_idempotent_goldloop_events(monkeypatch, tmp_
     assert stats["pending"] >= 180
     # Re-running the same daily status emits no duplicate outbox rows.
     second = commerce_loop._publish_program_events(db)
-    assert second == 0
+    assert second >= 180  # stable event keys are submitted again but deduplicated by the outbox
     assert outbox.stats()["pending"] == stats["pending"]
     db.close()
