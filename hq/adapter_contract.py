@@ -13,9 +13,7 @@ import sqlite3
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol, TypeVar
-
-T = TypeVar("T")
+from typing import Any, Callable, Mapping, Protocol
 
 
 class IntegrationError(RuntimeError):
