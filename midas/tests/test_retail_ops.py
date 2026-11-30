@@ -184,3 +184,45 @@ def test_high_ticket_low_profit_margin_and_roi_never_qualify(db):
     result = retail_ops.run_cycle(db)
     assert result["qualified_supplier_matches"] == 0
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+
+
+def test_stale_supplier_verification_never_qualifies(db):
+    c = candidate(db)
+    s = supplier(db, c["id"], verified=True, exact=True)
+    db.x("UPDATE retail_suppliers SET verified_at=? WHERE id=?",
+         (retail_ops.time.time() - 73 * 3600, s["id"]))
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+    assert db.one("SELECT status FROM retail_suppliers")["status"] == "needs_review"
+
+
+def test_missing_owner_verification_timestamp_never_qualifies(db):
+    c = candidate(db)
+    s = supplier(db, c["id"], verified=True, exact=True)
+    db.x("UPDATE retail_suppliers SET verified_at=0 WHERE id=?", (s["id"],))
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+
+
+def test_economics_includes_conservative_downside_and_break_even(db):
+    c = candidate(db)
+    supplier(db, c["id"])
+    row_c = db.one("SELECT * FROM retail_candidates WHERE id=?", (c["id"],))
+    row_s = db.one("SELECT * FROM retail_suppliers WHERE candidate_id=?", (c["id"],))
+    result = retail_ops._economics(row_c, row_s, 0.2)
+    assert result["downside_sale_price"] == 90.0
+    assert result["downside_profit_unit"] < result["profit_unit"]
+    assert result["downside_margin"] < result["margin"]
+    assert result["break_even_price"] > 0
+
+
+def test_downside_unprofitable_offer_is_blocked(db):
+    c = candidate(db)
+    supplier(db, c["id"], stock=100)
+    db.x("UPDATE retail_suppliers SET unit_cost=90, shipping_total=100 WHERE candidate_id=?", (c["id"],))
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+    assert db.one("SELECT status FROM retail_suppliers")["status"] == "needs_review"

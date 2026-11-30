@@ -82,9 +82,10 @@ CREATE TABLE IF NOT EXISTS retail_suppliers (
  id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id INTEGER NOT NULL, supplier_name TEXT NOT NULL,
  supplier_url TEXT DEFAULT '', unit_cost REAL DEFAULT 0, shipping_total REAL DEFAULT 0,
  stock_qty INTEGER DEFAULT 0, moq INTEGER DEFAULT 1, lead_days INTEGER DEFAULT 0,
- verified INTEGER DEFAULT 0, exact_match INTEGER DEFAULT 0, evidence_url TEXT DEFAULT '',
+ verified INTEGER DEFAULT 0, verified_at REAL DEFAULT 0, exact_match INTEGER DEFAULT 0, evidence_url TEXT DEFAULT '',
  notes TEXT DEFAULT '', margin REAL DEFAULT 0, profit_unit REAL DEFAULT 0,
  expected_revenue REAL DEFAULT 0, expected_profit REAL DEFAULT 0, roi REAL DEFAULT 0,
+ downside_profit_unit REAL DEFAULT 0, downside_margin REAL DEFAULT 0, break_even_price REAL DEFAULT 0,
  status TEXT DEFAULT 'unverified', created REAL NOT NULL, updated REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS retail_handoffs (
@@ -112,6 +113,13 @@ CREATE TABLE IF NOT EXISTS retail_learning (
 def ensure(db):
     with db.lock:
         db.conn.executescript(DDL)
+        # Forward-compatible migration for databases created before supplier verification timestamps.
+        columns = {row[1] for row in db.conn.execute("PRAGMA table_info(retail_suppliers)").fetchall()}
+        if "verified_at" not in columns:
+            db.conn.execute("ALTER TABLE retail_suppliers ADD COLUMN verified_at REAL DEFAULT 0")
+        for column in ("downside_profit_unit", "downside_margin", "break_even_price"):
+            if column not in columns:
+                db.conn.execute(f"ALTER TABLE retail_suppliers ADD COLUMN {column} REAL DEFAULT 0")
         db.conn.commit()
 
 def _clean(value, limit=500):
@@ -214,11 +222,11 @@ def add_supplier(db, data):
     evidence = _url(data.get("evidence_url"))
     now = time.time()
     sid = db.x("""INSERT INTO retail_suppliers(candidate_id,supplier_name,supplier_url,unit_cost,shipping_total,
-        stock_qty,moq,lead_days,verified,exact_match,evidence_url,notes,status,created,updated)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        stock_qty,moq,lead_days,verified,verified_at,exact_match,evidence_url,notes,status,created,updated)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (cid,name,_url(data.get("supplier_url")),max(0,float(data.get("unit_cost") or 0)),
          max(0,float(data.get("shipping_total") or 0)),stock,moq,max(0,int(data.get("lead_days") or 0)),
-         int(verified),int(exact),evidence,_clean(data.get("notes"),1000),
+         int(verified),now if verified else 0,int(exact),evidence,_clean(data.get("notes"),1000),
          "pending_analysis",now,now))
     return {"ok": True, "supplier": _row(db.one("SELECT * FROM retail_suppliers WHERE id=?", (sid,)))}
 
@@ -248,8 +256,19 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     fulfillment = 0.0
     returns = float(c["sale_price"]) * 0.05
     fee = float(c["sale_price"]) * fee_rate
-    profit = float(c["sale_price"]) - landed - fee - fulfillment - returns
-    margin = profit / float(c["sale_price"]) if c["sale_price"] else -1
+    sale_price = float(c["sale_price"] or 0)
+    profit = sale_price - landed - fee - fulfillment - returns
+    margin = profit / sale_price if sale_price else -1
+    # Conservative downside case: sale price -10%, inbound freight +20%, and
+    # return/refund reserve doubled from 5% to 10%. This is a screening stress,
+    # not a substitute for current account-specific fee and fulfillment quotes.
+    downside_price = sale_price * 0.90
+    downside_landed = float(s["unit_cost"] or 0) + freight * 1.20
+    downside_fee = downside_price * fee_rate
+    downside_returns = downside_price * 0.10
+    downside_profit = downside_price - downside_landed - downside_fee - fulfillment - downside_returns
+    downside_margin = downside_profit / downside_price if downside_price else -1
+    break_even_price = (landed + fulfillment) / max(0.0001, 1 - fee_rate - 0.05)
     expected_units = min(qty, max(0, int(c["sold_30d"] * capture_rate)))
     if str(c["category"] or "").startswith(HIGH_TICKET_PREFIX):
         qty = min(qty, HIGH_TICKET_MAX_START_UNITS)
@@ -260,7 +279,9 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     return {"quantity":qty,"landed_unit_cost":round(landed,2),"fee_rate_assumption":fee_rate,
             "profit_unit":round(profit,2),"margin":round(margin,4),"expected_units_30d":expected_units,
             "expected_revenue":round(revenue,2),"expected_profit":round(expected_profit,2),
-            "roi":round(roi,4)}
+            "roi":round(roi,4),"break_even_price":round(break_even_price,2),
+            "downside_profit_unit":round(downside_profit,2),"downside_margin":round(downside_margin,4),
+            "downside_sale_price":round(downside_price,2)}
 
 def _analyse_supplier(db, c, s):
     e = _economics(c,s,_capture_rate(db,c))
@@ -278,6 +299,9 @@ def _analyse_supplier(db, c, s):
         if proof_count < HIGH_TICKET_MIN_EVIDENCE: flags.append("high-ticket lane requires 3 independent evidence domains")
     if float(s["unit_cost"] or 0) <= 0: flags.append("supplier unit cost missing")
     if not s["verified"]: flags.append("supplier legitimacy and stock not owner-verified")
+    verified_at = float(s["verified_at"] or 0) if "verified_at" in s.keys() else 0
+    if not verified_at or time.time() - verified_at > 72 * 3600:
+        flags.append("supplier stock/legitimacy verification is missing or older than 72 hours; re-verify before qualification")
     if not s["exact_match"]: flags.append("exact product match not confirmed")
     if not s["stock_qty"]: flags.append("no confirmed stock quantity")
     if s["stock_qty"] < s["moq"]: flags.append("stock below MOQ")
@@ -287,14 +311,17 @@ def _analyse_supplier(db, c, s):
     if e["expected_units_30d"] < 1: flags.append("forecast demand below one unit")
     if e["margin"] < (HIGH_TICKET_MIN_MARGIN if high_ticket else MIN_MARGIN):
         flags.append(f"margin below {int((HIGH_TICKET_MIN_MARGIN if high_ticket else MIN_MARGIN)*100)}% screening floor")
+    if e["downside_profit_unit"] <= 0:
+        flags.append("downside stress case is not profitable after 10% lower sale price, 20% higher inbound freight and doubled return reserve")
     if high_ticket and e["profit_unit"] < HIGH_TICKET_MIN_PROFIT:
         flags.append("high-ticket net profit below $150 per unit")
     if high_ticket and e["roi"] < HIGH_TICKET_MIN_ROI:
         flags.append("high-ticket ROI below 35% screening floor")
     status = "qualified" if not flags else "needs_review"
-    db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,status=?,updated=?
-            WHERE id=?""",
-         (e["margin"],e["profit_unit"],e["expected_revenue"],e["expected_profit"],e["roi"],status,time.time(),s["id"]))
+    db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,
+            downside_profit_unit=?,downside_margin=?,break_even_price=?,status=?,updated=? WHERE id=?""",
+         (e["margin"],e["profit_unit"],e["expected_revenue"],e["expected_profit"],e["roi"],
+          e["downside_profit_unit"],e["downside_margin"],e["break_even_price"],status,time.time(),s["id"]))
     return {"status":status,"flags":flags,**e}
 
 def _listing_draft(c, s, e):

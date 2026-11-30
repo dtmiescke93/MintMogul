@@ -14,6 +14,10 @@ These are specialist roles coordinated by deterministic Python logic. They are n
 
 The High-Ticket / High-Reward division is a separate lane with its own 18 marketplace specialists and tighter gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md) for thresholds, capital controls and operating details.
 
+## Supplier verification and profitability
+
+See [SUPPLIER_AND_PROFIT_VALIDATION.md](SUPPLIER_AND_PROFIT_VALIDATION.md) for supplier due diligence, the 72-hour verification freshness rule, exact-match evidence requirements, landed-cost calculations and downside checks.
+
 ## Operating loop
 
 1. Search-result discovery creates unverified leads. Search snippets are not proof of demand or stockouts.
