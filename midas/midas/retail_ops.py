@@ -10,7 +10,7 @@ import math
 import time
 from urllib.parse import quote_plus, urlparse
 
-# Broad source universe: retailers, marketplaces, resale apps, outlet programs and liquidation venues.
+# Broad source universe: retailers, marketplaces, resale apps, outlet programs and non-auction liquidation suppliers.
 # Search presence is a lead only; every channel still needs source-specific verification.
 MARKETPLACE_DOMAINS = {
     "amazon": ("amazon.com",), "walmart": ("walmart.com",),
@@ -34,13 +34,9 @@ MARKETPLACE_DOMAINS = {
     "mercari": ("mercari.com",), "poshmark": ("poshmark.com",),
     "depop": ("depop.com",), "offerup": ("offerup.com",),
     "facebook_marketplace": ("facebook.com",), "craigslist": ("craigslist.org",),
-    "tiktok_shop": ("tiktok.com",), "whatnot": ("whatnot.com",),
     "stockx": ("stockx.com",), "goat": ("goat.com",),
     "reverb": ("reverb.com",), "grailed": ("grailed.com",),
-    "b_stock": ("bstock.com",), "liquidation_com": ("liquidation.com",),
     "direct_liquidation": ("directliquidation.com",), "bulq": ("bulq.com",),
-    "govdeals": ("govdeals.com",), "public_surplus": ("publicsurplus.com",),
-    "hibid": ("hibid.com",), "shopgoodwill": ("shopgoodwill.com",),
     "via_trading": ("viatrading.com",), "shopify": ("myshopify.com",),
     "amazon_renewed": ("amazon.com",), "amazon_outlet": ("amazon.com",),
     "walmart_restored": ("walmart.com",), "target_clearance": ("target.com",),
@@ -417,13 +413,13 @@ def _external_marketplace_discovery(db):
     except Exception as exc:
         return {'skipped': 'free web search unavailable: ' + type(exc).__name__}
     # Run the same evidence lenses across the complete registered source universe.
-    # Different source types need different language: resale/auction venues emphasize sold/completed;
+    # Different source types need different language: resale venues emphasize completed sales;
     # retail catalogs emphasize bestsellers, recent purchases, clearance and availability.
     resale_channels = {
         "ebay", "mercari", "poshmark", "depop", "offerup", "facebook_marketplace",
-        "craigslist", "stockx", "goat", "reverb", "whatnot", "grailed", "hibid",
-        "b_stock", "liquidation_com", "direct_liquidation", "bulq", "govdeals",
-        "public_surplus", "shopgoodwill",
+        "craigslist", "stockx", "goat", "reverb", "grailed",
+        "direct_liquidation", "bulq",
+        
     }
     # Two focused searches per source keep a broad scan practical under polite rate limits.
     discovery_queries = {}
@@ -432,7 +428,7 @@ def _external_marketplace_discovery(db):
         if market in resale_channels:
             discovery_queries[market] = [
                 ("completed_sales", f"site:{domain} sold completed listings recent sales high sell through"),
-                ("price_scarcity", f"site:{domain} sold prices rare hard to find limited supply auction results"),
+                ("price_scarcity", f"site:{domain} sold prices rare hard to find limited supply recent resale values"),
             ]
         else:
             discovery_queries[market] = [
@@ -442,8 +438,8 @@ def _external_marketplace_discovery(db):
     premium_channels = {
         "amazon", "walmart", "ebay", "target", "best_buy", "home_depot", "lowes",
         "costco", "sams_club", "newegg", "bh_photo", "menards", "harbor_freight",
-        "tractor_supply", "alibaba", "b_stock", "liquidation_com", "direct_liquidation",
-        "govdeals", "public_surplus", "hibid", "via_trading",
+        "tractor_supply", "alibaba", "direct_liquidation",
+        "via_trading",
     }
     premium_queries = {
         market: [
