@@ -161,7 +161,7 @@ def sourcing_tick(db, external_scan: bool = False) -> dict:
 
     result = retail_ops.run_cycle(db, external_scan=external_scan)
     try:
-        result["events_published"] = _publish_sourcing_events(db)
+        result["events_attempted"] = _publish_sourcing_events(db)
     except Exception as exc:
         result["events_error"] = type(exc).__name__
         db.log("warn", "commerce-loop", f"Goldloop retail event publishing failed: {exc}")
@@ -206,7 +206,7 @@ def daily_live(db, guarded) -> dict:
             db.log("error", "commerce-loop", f"{name} failed: {exc}")
         db.log("info", "commerce-loop", f"daily stage {name} invoked in {time.time()-started:.2f}s")
     try:
-        results["goldloop_program_events"] = {"published": _publish_program_events(db)}
+        results["goldloop_program_events"] = {"events_attempted": _publish_program_events(db)}
     except Exception as exc:
         results["goldloop_program_events"] = {"error": type(exc).__name__}
         db.log("warn", "commerce-loop", f"Goldloop program event publishing failed: {exc}")
