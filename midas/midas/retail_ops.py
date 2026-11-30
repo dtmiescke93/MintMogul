@@ -213,7 +213,7 @@ def add_candidate(db, data):
             _url(data.get("image_url")), max(0,float(data.get("sale_price") or 0)),
             max(0,int(data.get("sold_30d") or 0)), max(0,int(data.get("stockout_days") or 0)),
             max(0,int(data.get("seller_count") or 0)), float(data.get("price_trend_pct") or 0),
-            max(0,int(data.get("scout_hits") or 0)),
+            max(1 if data.get("scout_signal_type") else 0, int(data.get("scout_hits") or 0)),
             json.dumps(sorted(set(data.get("scout_signal_types") or []))),
             now if data.get("scout_signal_type") else float(data.get("scout_last_seen") or 0),
             json.dumps(evidence), _clean(data.get("notes"),1200), now, now)
