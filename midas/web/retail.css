@@ -6,3 +6,5 @@
 @media(max-width:800px){.retail-hero{align-items:flex-start;flex-direction:column}.retail-safety{min-width:0}.rt-agent-group{grid-template-columns:1fr;gap:6px}.rt-handoff-head{flex-direction:column}.rt-econ{display:grid;grid-template-columns:1fr 1fr}}
 
 .rt-learning-row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line);font-size:12px}.rt-learning-row span{color:var(--text-3)}.rt-learning-row strong{color:#48d597}@media(max-width:620px){.rt-learning-row{display:grid;gap:4px}}
+
+.premium-agent-group{background:rgba(126,145,255,.045);border:1px solid rgba(126,145,255,.18);border-radius:10px;padding:10px}.premium-agent-group>b{color:#aebaff!important}.retail-form .retail-run-note{line-height:1.5}
