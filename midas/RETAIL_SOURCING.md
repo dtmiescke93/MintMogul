@@ -1,11 +1,11 @@
 # Retail Sourcing Loop
 
-The MIDAS Retail Ops page is an evidence-first product sourcing workflow covering a broad, extensible source universe: major retailers, marketplaces, resale apps, outlet/refurbishment programs, independent storefronts and liquidation/auction venues. It is designed for research and owner-reviewed execution, not autonomous spending.
+The MIDAS Retail Ops page is an evidence-first product sourcing workflow covering a broad, extensible source universe: major retailers, marketplaces, resale apps, outlet/refurbishment programs, independent storefronts and non-auction liquidation suppliers. It is designed for research and owner-reviewed execution, not autonomous spending.
 
 ## Agent organization
 
 - Every registered source channel receives dedicated product-discovery, demand/sell-through and competition/price scout roles; premium channels also receive high-ticket discovery roles.
-- The source registry includes Amazon, Walmart, eBay, Target, Best Buy, Home Depot, Lowe's, Costco, Sam's Club, Macy's, Kohl's, Wayfair, Newegg, B&H Photo, Staples, Office Depot, Menards, Harbor Freight, Tractor Supply, Chewy, AutoZone, Advance Auto Parts, GameStop, IKEA, Nordstrom, Dick's Sporting Goods, Academy Sports, REI, Bass Pro Shops, Cabela's, Petco, Walgreens, CVS, Ulta, Sephora, Etsy, Temu, AliExpress, Alibaba, Mercari, Poshmark, Depop, OfferUp, Facebook Marketplace, Craigslist, TikTok Shop, Whatnot, StockX, GOAT, Reverb, Grailed, B-Stock, Liquidation.com, Direct Liquidation, BULQ, GovDeals, Public Surplus, HiBid, ShopGoodwill, Via Trading, Shopify storefronts and store-specific outlet/refurbished programs.
+- The source registry includes Amazon, Walmart, eBay, Target, Best Buy, Home Depot, Lowe's, Costco, Sam's Club, Macy's, Kohl's, Wayfair, Newegg, B&H Photo, Staples, Office Depot, Menards, Harbor Freight, Tractor Supply, Chewy, AutoZone, Advance Auto Parts, GameStop, IKEA, Nordstrom, Dick's Sporting Goods, Academy Sports, REI, Bass Pro Shops, Cabela's, Petco, Walgreens, CVS, Ulta, Sephora, Etsy, Temu, AliExpress, Alibaba, Mercari, Poshmark, Depop, OfferUp, Facebook Marketplace, Craigslist, TikTok Shop, Whatnot, StockX, GOAT, Reverb, Grailed, Direct Liquidation, BULQ and Via Trading, Shopify storefronts and store-specific outlet/refurbished programs.
 - New sources are added through the central registry rather than hard-coded into the scoring engine.
 - Shared roles: Opportunity Manager, Restock Planner, Listing Builder, Sales Monitor and Quality/Compliance Auditor.
 
@@ -21,7 +21,7 @@ The scouts search each registered source through demand lenses appropriate to th
 - Recent purchase-velocity and repeat-sale signals.
 - Scarcity and stockout signals.
 - Price-strength / price-history signals.
-- Completed-sale and sell-through signals for resale, auction and liquidation venues.
+- Completed-sale and sell-through signals for resale venues; bulk liquidation suppliers are screened separately.
 - Clearance, open-box, refurbished and outlet-program signals.
 - A separate premium/high-ticket search set for commercial equipment and specialist products across relevant channels.
 
