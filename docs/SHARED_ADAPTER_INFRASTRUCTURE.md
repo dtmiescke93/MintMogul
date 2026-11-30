@@ -59,7 +59,8 @@ The provider map includes marketplace APIs (Amazon SP-API/Creators/Ads, Walmart
 Marketplace/Supplier/Connect, eBay Buy/Browse/Sell/Partner, Meta Graph/Commerce,
 Target Plus, TikTok Shop, Etsy Open API, Shopify Admin), supplier/print APIs
 (CJdropshipping, Printify, Lulu), and affiliate networks (impact.com, CJ Affiliate,
-Awin, Rakuten, FlexOffers, AvantLink, Partnerize, PartnerStack, Skimlinks and Sovrn).
+Awin, Rakuten, FlexOffers, AvantLink, Partnerize, PartnerStack, Skimlinks and Sovrn),
+plus Google Merchant and Pinterest Catalog APIs for Shopify's multi-channel distribution.
 
 The integration registry now inventories credential requirements for the additional
 provider families. Inventory is not implementation: these new records remain disabled,
