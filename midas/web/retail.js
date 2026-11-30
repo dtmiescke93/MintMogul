@@ -11,6 +11,7 @@ const statusLabel=s=>String(s||"—").replace(/_/g," ");
 async function retailLoad(){
   const d=await api("/api/retail"); DATA=d||DATA;
   try { const p=await api("/api/programs"); PROGRAMS=p?.programs||[]; } catch(e) { PROGRAMS=[]; }
+  let LOOP={}; try { LOOP=await api("/api/commerce-loop")||{}; } catch(e) { LOOP={}; }
   const c=DATA.candidates||[],s=DATA.suppliers||[],h=DATA.handoffs||[];
   const counts=DATA.counts||{};
   const highTicket=c.filter(x=>String(x.category||"").startsWith("HIGH-TICKET | "));
@@ -32,6 +33,12 @@ async function retailLoad(){
   const con=DATA.connections||{};
   const labels=[["Amazon catalog research API",con.amazon_product_research],["Walmart Assortment Growth API",con.walmart_assortment_growth],["eBay completed-sale research API",con.ebay_completed_sales_research],["eBay seller listing API",con.ebay_seller_api],["CJ Dropshipping supplier API",con.cj_supplier_api]];
   $("rt-connectors").innerHTML='<div class="table-wrap"><table class="tbl"><tr><th>Connection</th><th>Status</th><th>What it enables</th></tr>'+labels.map((x,i)=>'<tr><td class="name">'+x[0]+'</td><td>'+(x[1]?'<span class="pill good">Credentials found</span>':'<span class="pill warn">Not configured</span>')+'</td><td>'+(i===0?'Amazon product research feed':i===1?'Seller-account demand and assortment gaps':i===2?'Completed-sale research adapter not integrated':i===3?'eBay seller listing / order operations':'CJ catalog is used by the Walmart gap scanner')+'</td></tr>').join("")+'</table></div><div class="sub">Important: Amazon product-catalog research and eBay completed-sale research adapters are not integrated yet. eBay seller credentials are not sold-comps data. No API secrets are displayed here.</div>';
+  const st=LOOP.stages||{}, lp=LOOP.programs||{}, pol=LOOP.policy||{};
+  const stages=[["Discovered",st.discovered||0],["Needs evidence",st.evidence_pending||0],["Sourcing",st.sourcing||0],["Owner review",st.owner_review||0],["Pending handoffs",st.handoffs_pending||0],["Actual outcomes",st.outcomes_recorded||0],["Rejected",st.rejected||0]];
+  $("rt-commerce-loop").innerHTML='<div class="grid g-4">'+stages.map(x=>'<div class="card kpi"><div class="label">'+x[0]+'</div><div class="value">'+fmtN(x[1])+'</div><div class="foot">Current pipeline</div></div>').join("")+'</div>'+
+    '<div class="grid g-2 mt"><div class="card"><b>Program engine</b><div class="sub">'+fmtN(lp.tracked||0)+' tracked · '+fmtN(lp.locally_qualified||0)+' local eligibility matches · '+fmtN(lp.owner_tasks_queued||0)+' owner tasks queued</div></div>'+
+    '<div class="card"><b>Actual sales ledger</b><div class="sub">Real revenue '+fmt$(LOOP.actual_sales_ledger?.real_revenue||0,2)+' · recorded costs '+fmt$(LOOP.actual_sales_ledger?.real_costs||0,2)+'</div></div></div>'+
+    '<div class="sub mt">Latest run '+(LOOP.last_run?.id?'#'+LOOP.last_run.id:'not yet run')+' · '+fmtN(LOOP.learning_categories||0)+' learned marketplace/category segments. '+(pol.auction_sources===false?'Auction sources excluded. ':'')+(pol.zero_spend_research?'Zero-spend research. ':'')+'Purchasing, supplier contact and listing publication remain disabled.</div>';
   const pg=PROGRAMS;
   const howLabel={setup:"Owner enrollment",api:"API / credentials",auto:"Platform-metric tracked",wallet:"Paid / owner approval"};
   $("rt-programs").innerHTML='<div class="sub">Existing MIDAS program tracker. “Eligible” means only that its local rule passes; it does not mean the retailer approved the application or the API is connected.</div>'+
