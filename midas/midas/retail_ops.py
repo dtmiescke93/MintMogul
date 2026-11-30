@@ -1,0 +1,314 @@
+"""Retail sourcing intelligence loop: evidence-first, approval-only, zero-spend.
+
+This module intentionally does not scrape marketplaces, buy inventory, publish listings,
+or contact suppliers. It processes owner/imported evidence and produces auditable drafts.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import time
+from urllib.parse import quote_plus
+
+MARKETPLACES = ("amazon", "walmart", "ebay")
+MIN_MARGIN = 0.15
+MIN_EVIDENCE = 2
+CAPTURE_RATE = 0.20
+RESTRICTED = (
+    "firearm", "ammunition", "weapon", "knife", "switchblade", "pepper spray",
+    "vape", "cigarette", "nicotine", "alcohol", "prescription drug", "controlled substance",
+    "supplement", "steroid", "counterfeit", "replica", "fake designer",
+)
+
+AGENTS = [
+    {"id": f"{m}-discover-{i}", "marketplace": m, "stage": "discovery",
+     "name": n, "job": j}
+    for m, names in {
+        "amazon": [("Stockout Scout", "Find unavailable or low-stock ASINs"), ("Demand Analyst", "Verify recent demand and sales velocity"), ("Competition Auditor", "Check price history, seller count and stockout evidence")],
+        "walmart": [("Availability Scout", "Find unavailable Walmart catalog products"), ("Demand Analyst", "Verify demand and price movement"), ("Competition Auditor", "Check competing offers and stockout evidence")],
+        "ebay": [("Scarcity Scout", "Find scarce or ended listings"), ("Sell-through Analyst", "Verify completed-sale volume and price"), ("Competition Auditor", "Check active supply, condition and sell-through")],
+    }.items() for i, (n, j) in enumerate(names, 1)
+] + [
+    {"id": f"{m}-source-{i}", "marketplace": m, "stage": "sourcing",
+     "name": n, "job": j}
+    for m, names in {
+        "amazon": [("Distributor Hunter", "Identify legitimate distributors and wholesalers"), ("Inventory Verifier", "Verify exact-match stock, MOQ and lead time"), ("Unit Economics Analyst", "Calculate fees, landed cost, revenue and ROI")],
+        "walmart": [("Distributor Hunter", "Identify legitimate distributors and wholesalers"), ("Inventory Verifier", "Verify exact-match stock, MOQ and lead time"), ("Unit Economics Analyst", "Calculate fees, landed cost, revenue and ROI")],
+        "ebay": [("Wholesale Hunter", "Identify legitimate wholesalers and liquidators"), ("Inventory Verifier", "Verify exact-match stock, MOQ and lead time"), ("Unit Economics Analyst", "Calculate fees, landed cost, revenue and ROI")],
+    }.items() for i, (n, j) in enumerate(names, 1)
+] + [
+    {"id": "central-opportunity-manager", "marketplace": "all", "stage": "orchestration", "name": "Opportunity Manager", "job": "Deduplicate, rank and route qualified opportunities"},
+    {"id": "restock-planner", "marketplace": "all", "stage": "handoff", "name": "Restock Planner", "job": "Prepare a conservative purchase quantity and owner-review draft"},
+    {"id": "listing-builder", "marketplace": "all", "stage": "handoff", "name": "Listing Builder", "job": "Prepare marketplace-specific listing drafts; never publish"},
+    {"id": "sales-monitor", "marketplace": "all", "stage": "learning", "name": "Sales Monitor", "job": "Record actual sell-through, fees, returns and stock outcomes"},
+    {"id": "quality-auditor", "marketplace": "all", "stage": "quality", "name": "Quality and Compliance Auditor", "job": "Reject weak evidence, restricted goods and unsafe sourcing"},
+]
+
+DDL = """
+CREATE TABLE IF NOT EXISTS retail_candidates (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, marketplace TEXT NOT NULL, title TEXT NOT NULL,
+ category TEXT DEFAULT '', product_url TEXT DEFAULT '', image_url TEXT DEFAULT '',
+ sale_price REAL DEFAULT 0, sold_30d INTEGER DEFAULT 0, stockout_days INTEGER DEFAULT 0,
+ seller_count INTEGER DEFAULT 0, price_trend_pct REAL DEFAULT 0, evidence_urls TEXT DEFAULT '[]',
+ notes TEXT DEFAULT '', demand_score REAL DEFAULT 0, status TEXT DEFAULT 'new',
+ rejection_reason TEXT DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL,
+ UNIQUE(marketplace, product_url)
+);
+CREATE TABLE IF NOT EXISTS retail_suppliers (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id INTEGER NOT NULL, supplier_name TEXT NOT NULL,
+ supplier_url TEXT DEFAULT '', unit_cost REAL DEFAULT 0, shipping_total REAL DEFAULT 0,
+ stock_qty INTEGER DEFAULT 0, moq INTEGER DEFAULT 1, lead_days INTEGER DEFAULT 0,
+ verified INTEGER DEFAULT 0, exact_match INTEGER DEFAULT 0, evidence_url TEXT DEFAULT '',
+ notes TEXT DEFAULT '', margin REAL DEFAULT 0, profit_unit REAL DEFAULT 0,
+ expected_revenue REAL DEFAULT 0, expected_profit REAL DEFAULT 0, roi REAL DEFAULT 0,
+ status TEXT DEFAULT 'unverified', created REAL NOT NULL, updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS retail_handoffs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id INTEGER NOT NULL, supplier_id INTEGER NOT NULL,
+ marketplace TEXT NOT NULL, quantity INTEGER NOT NULL, expected_revenue REAL NOT NULL,
+ expected_profit REAL NOT NULL, status TEXT DEFAULT 'owner_review_required',
+ listing_draft TEXT DEFAULT '{}', outcome TEXT DEFAULT '{}', created REAL NOT NULL, updated REAL NOT NULL,
+ UNIQUE(candidate_id, supplier_id)
+);
+CREATE TABLE IF NOT EXISTS retail_runs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, started REAL NOT NULL, finished REAL NOT NULL,
+ candidates_seen INTEGER DEFAULT 0, candidates_qualified INTEGER DEFAULT 0,
+ suppliers_checked INTEGER DEFAULT 0, handoffs_created INTEGER DEFAULT 0, summary TEXT DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS ix_retail_candidate_status ON retail_candidates(status, demand_score);
+CREATE INDEX IF NOT EXISTS ix_retail_supplier_candidate ON retail_suppliers(candidate_id, status);
+CREATE INDEX IF NOT EXISTS ix_retail_handoff_status ON retail_handoffs(status, created);
+"""
+
+def ensure(db):
+    with db.lock:
+        db.conn.executescript(DDL)
+        db.conn.commit()
+
+def _clean(value, limit=500):
+    return str(value or "").strip()[:limit]
+
+def _url(value):
+    value = _clean(value, 1000)
+    return value if value.startswith(("https://", "http://")) else ""
+
+def _row(row):
+    if not row:
+        return None
+    out = dict(row)
+    for key in ("evidence_urls", "listing_draft", "outcome"):
+        if key in out:
+            try: out[key] = json.loads(out[key] or "[]")
+            except (TypeError, ValueError): out[key] = [] if key == "evidence_urls" else {}
+    return out
+
+def _restricted(title, category):
+    text = (title + " " + category).lower()
+    return next((term for term in RESTRICTED if term in text), "")
+
+def score_candidate(c):
+    sold = max(0, int(c.get("sold_30d") or 0))
+    oos = max(0, int(c.get("stockout_days") or 0))
+    sellers = max(0, int(c.get("seller_count") or 0))
+    trend = float(c.get("price_trend_pct") or 0)
+    evidence = len([x for x in c.get("evidence_urls", []) if _url(x)])
+    demand = min(sold / 60, 1) * 0.42
+    scarcity = min(oos / 21, 1) * 0.25
+    trend_score = min(max(trend, 0), 50) / 50 * 0.13
+    competition = 0.12 if sellers <= 2 else 0.07 if sellers <= 5 else 0.02
+    proof = min(evidence, 2) / 2 * 0.08
+    return round(min(1.0, demand + scarcity + trend_score + competition + proof), 4)
+
+def add_candidate(db, data):
+    ensure(db)
+    market = _clean(data.get("marketplace"), 20).lower()
+    if market not in MARKETPLACES:
+        raise ValueError("marketplace must be amazon, walmart or ebay")
+    title = _clean(data.get("title"), 180)
+    if len(title) < 3:
+        raise ValueError("product title is required")
+    bad = _restricted(title, _clean(data.get("category"), 100))
+    if bad:
+        raise ValueError(f"restricted product category flagged: {bad}")
+    evidence = [_url(x) for x in (data.get("evidence_urls") or [])[:8]]
+    evidence = [x for x in evidence if x]
+    now = time.time()
+    vals = (market, title, _clean(data.get("category"),100), _url(data.get("product_url")),
+            _url(data.get("image_url")), max(0,float(data.get("sale_price") or 0)),
+            max(0,int(data.get("sold_30d") or 0)), max(0,int(data.get("stockout_days") or 0)),
+            max(0,int(data.get("seller_count") or 0)), float(data.get("price_trend_pct") or 0),
+            json.dumps(evidence), _clean(data.get("notes"),1200), now, now)
+    try:
+        cid = db.x("""INSERT INTO retail_candidates(marketplace,title,category,product_url,image_url,sale_price,
+            sold_30d,stockout_days,seller_count,price_trend_pct,evidence_urls,notes,created,updated)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", vals)
+    except Exception as exc:
+        if "UNIQUE" in str(exc):
+            raise ValueError("this marketplace product URL is already in the pipeline") from exc
+        raise
+    return {"ok": True, "candidate": _row(db.one("SELECT * FROM retail_candidates WHERE id=?", (cid,)))}
+
+def add_supplier(db, data):
+    ensure(db)
+    cid = int(data.get("candidate_id") or 0)
+    c = db.one("SELECT * FROM retail_candidates WHERE id=?", (cid,))
+    if not c:
+        raise ValueError("candidate not found")
+    name = _clean(data.get("supplier_name"), 160)
+    if len(name) < 2:
+        raise ValueError("supplier name is required")
+    stock = max(0, int(data.get("stock_qty") or 0))
+    moq = max(1, int(data.get("moq") or 1))
+    verified = bool(data.get("verified"))
+    exact = bool(data.get("exact_match"))
+    evidence = _url(data.get("evidence_url"))
+    now = time.time()
+    sid = db.x("""INSERT INTO retail_suppliers(candidate_id,supplier_name,supplier_url,unit_cost,shipping_total,
+        stock_qty,moq,lead_days,verified,exact_match,evidence_url,notes,status,created,updated)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (cid,name,_url(data.get("supplier_url")),max(0,float(data.get("unit_cost") or 0)),
+         max(0,float(data.get("shipping_total") or 0)),stock,moq,max(0,int(data.get("lead_days") or 0)),
+         int(verified),int(exact),evidence,_clean(data.get("notes"),1000),
+         "pending_analysis",now,now))
+    return {"ok": True, "supplier": _row(db.one("SELECT * FROM retail_suppliers WHERE id=?", (sid,)))}
+
+def _economics(c, s):
+    qty = min(int(s["stock_qty"]), max(int(s["moq"]), math.ceil(int(c["sold_30d"]) * CAPTURE_RATE)))
+    if qty <= 0: qty = 0
+    freight = float(s["shipping_total"]) / qty if qty else 0
+    landed = float(s["unit_cost"]) + freight
+    fee_rate = {"amazon": 0.15, "walmart": 0.15, "ebay": 0.135}[c["marketplace"]]
+    # Fee rates are conservative placeholders. Actual category/account fees must replace them before buying.
+    fulfillment = 0.0
+    returns = float(c["sale_price"]) * 0.05
+    fee = float(c["sale_price"]) * fee_rate
+    profit = float(c["sale_price"]) - landed - fee - fulfillment - returns
+    margin = profit / float(c["sale_price"]) if c["sale_price"] else -1
+    expected_units = min(qty, max(0, int(c["sold_30d"] * CAPTURE_RATE)))
+    revenue = expected_units * float(c["sale_price"])
+    expected_profit = expected_units * profit
+    roi = profit / landed if landed else -1
+    return {"quantity":qty,"landed_unit_cost":round(landed,2),"fee_rate_assumption":fee_rate,
+            "profit_unit":round(profit,2),"margin":round(margin,4),"expected_units_30d":expected_units,
+            "expected_revenue":round(revenue,2),"expected_profit":round(expected_profit,2),
+            "roi":round(roi,4)}
+
+def _analyse_supplier(db, c, s):
+    e = _economics(c,s)
+    proof_count = len(json.loads(c["evidence_urls"] or "[]")) + (1 if s["evidence_url"] else 0)
+    flags = []
+    if not s["verified"]: flags.append("supplier not independently verified")
+    if not s["exact_match"]: flags.append("exact product match not confirmed")
+    if not s["stock_qty"]: flags.append("no confirmed stock quantity")
+    if s["stock_qty"] < s["moq"]: flags.append("stock below MOQ")
+    if not s["supplier_url"] or not s["evidence_url"]: flags.append("supplier evidence links incomplete")
+    if int(c["sold_30d"]) <= 0: flags.append("no completed-sales volume supplied")
+    if proof_count < MIN_EVIDENCE: flags.append("insufficient independent evidence")
+    if e["margin"] < MIN_MARGIN: flags.append("margin below 15% screening floor")
+    status = "qualified" if not flags else "needs_review"
+    db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,status=?,updated=?
+            WHERE id=?""",
+         (e["margin"],e["profit_unit"],e["expected_revenue"],e["expected_profit"],e["roi"],status,time.time(),s["id"]))
+    return {"status":status,"flags":flags,**e}
+
+def _listing_draft(c, s, e):
+    return {
+        "marketplace": c["marketplace"], "title": c["title"][:180],
+        "description": "Draft only. Confirm product specifications, condition, brand authorization, shipping promise and marketplace policy before publishing.",
+        "source_product_url": c["product_url"], "supplier_url": s["supplier_url"],
+        "image_url": c["image_url"], "suggested_price": c["sale_price"],
+        "planned_quantity": e["quantity"], "fulfillment_note": "Owner must verify fulfillment eligibility and inventory location.",
+        "publish_status": "NOT_PUBLISHED"
+    }
+
+def run_cycle(db):
+    ensure(db)
+    started = time.time()
+    candidates = db.q("SELECT * FROM retail_candidates WHERE status NOT IN ('rejected','closed') ORDER BY created DESC LIMIT 500")
+    qualified = suppliers_checked = handoffs = 0
+    for c in candidates:
+        bad = _restricted(c["title"], c["category"])
+        if bad:
+            db.x("UPDATE retail_candidates SET status='rejected',rejection_reason=?,updated=? WHERE id=?",(f"restricted: {bad}",time.time(),c["id"]))
+            continue
+        demand = score_candidate({**c,"evidence_urls":json.loads(c["evidence_urls"] or "[]")})
+        db.x("UPDATE retail_candidates SET demand_score=?,updated=? WHERE id=?",(demand,time.time(),c["id"]))
+        proof = len(json.loads(c["evidence_urls"] or "[]"))
+        if c["sold_30d"] <= 0 or c["stockout_days"] <= 0 or proof < MIN_EVIDENCE or demand < 0.25:
+            db.x("UPDATE retail_candidates SET status='needs_evidence',updated=? WHERE id=?",(time.time(),c["id"]))
+            continue
+        db.x("UPDATE retail_candidates SET status='sourcing',updated=? WHERE id=?",(time.time(),c["id"]))
+        suppliers = db.q("SELECT * FROM retail_suppliers WHERE candidate_id=? ORDER BY id",(c["id"],))
+        for s in suppliers:
+            suppliers_checked += 1
+            result = _analyse_supplier(db,c,s)
+            if result["status"] != "qualified":
+                continue
+            qualified += 1
+            draft = _listing_draft(c,s,result)
+            now = time.time()
+            db.x("""INSERT OR IGNORE INTO retail_handoffs(candidate_id,supplier_id,marketplace,quantity,
+                expected_revenue,expected_profit,status,listing_draft,created,updated)
+                VALUES(?,?,?,?,?,?,'owner_review_required',?,?,?)""",
+                (c["id"],s["id"],c["marketplace"],result["quantity"],result["expected_revenue"],
+                 result["expected_profit"],json.dumps(draft),now,now))
+            if db.one("SELECT id FROM retail_handoffs WHERE candidate_id=? AND supplier_id=?",(c["id"],s["id"])):
+                handoffs += 1
+        state = "ready_for_owner_review" if db.one("SELECT id FROM retail_handoffs WHERE candidate_id=?",(c["id"],)) else "sourcing"
+        db.x("UPDATE retail_candidates SET status=?,updated=? WHERE id=?",(state,time.time(),c["id"]))
+    summary = {"agents":len(AGENTS),"discovery_bots":9,"sourcing_bots":9,"handoff_agents":5,
+               "live_marketplace_connections":0,"external_supplier_verification":False,
+               "spending_enabled":False,"publishing_enabled":False}
+    rid = db.insert("retail_runs",started=started,finished=time.time(),candidates_seen=len(candidates),
+                    candidates_qualified=qualified,suppliers_checked=suppliers_checked,
+                    handoffs_created=handoffs,summary=summary)
+    db.log("info","retail-loop",f"Retail sourcing cycle #{rid}: {len(candidates)} candidates, {qualified} qualified supplier matches, {handoffs} owner-review handoffs")
+    return {"ok":True,"run_id":rid,"candidates_seen":len(candidates),"qualified_supplier_matches":qualified,
+            "suppliers_checked":suppliers_checked,"handoffs_created":handoffs,"summary":summary}
+
+def snapshot(db):
+    ensure(db)
+    counts = {r["status"]:r["n"] for r in db.q("SELECT status,COUNT(*) n FROM retail_candidates GROUP BY status")}
+    candidates = [_row(r) for r in db.q("SELECT * FROM retail_candidates ORDER BY demand_score DESC,updated DESC LIMIT 100")]
+    suppliers = [_row(r) for r in db.q("SELECT * FROM retail_suppliers ORDER BY updated DESC LIMIT 100")]
+    handoffs = [_row(r) for r in db.q("SELECT * FROM retail_handoffs ORDER BY updated DESC LIMIT 100")]
+    runs = [_row(r) for r in db.q("SELECT * FROM retail_runs ORDER BY id DESC LIMIT 10")]
+    return {"counts":counts,"candidates":candidates,"suppliers":suppliers,"handoffs":handoffs,
+            "agents":AGENTS,"runs":runs,"policy":{"zero_spend":True,"live_buying":False,"publishing":False,
+            "marketplace_api_connections":0,"supplier_stock_requires_owner_evidence":True}}
+
+def decide_handoff(db, data):
+    ensure(db)
+    hid = int(data.get("handoff_id") or 0)
+    action = _clean(data.get("action"),30)
+    if action not in ("approve_for_manual_review","reject"):
+        raise ValueError("allowed actions: approve_for_manual_review or reject")
+    row = db.one("SELECT * FROM retail_handoffs WHERE id=?",(hid,))
+    if not row: raise ValueError("handoff not found")
+    status = "approved_for_manual_review" if action == "approve_for_manual_review" else "rejected"
+    db.x("UPDATE retail_handoffs SET status=?,updated=? WHERE id=?",(status,time.time(),hid))
+    # This approval only releases a prepared checklist; it never places an order or publishes.
+    return {"ok":True,"status":status,"message":"Manual review only. No order or listing was submitted."}
+
+def record_outcome(db, data):
+    ensure(db)
+    hid = int(data.get("handoff_id") or 0)
+    row = db.one("SELECT * FROM retail_handoffs WHERE id=?",(hid,))
+    if not row: raise ValueError("handoff not found")
+    outcome = {"units_sold":max(0,int(data.get("units_sold") or 0)),
+               "actual_revenue":max(0,float(data.get("actual_revenue") or 0)),
+               "actual_cost":max(0,float(data.get("actual_cost") or 0)),
+               "returns":max(0,int(data.get("returns") or 0)),
+               "notes":_clean(data.get("notes"),1000),"recorded_at":time.time()}
+    outcome["actual_profit"] = round(outcome["actual_revenue"]-outcome["actual_cost"],2)
+    db.x("UPDATE retail_handoffs SET outcome=?,status='outcome_recorded',updated=? WHERE id=?",
+         (json.dumps(outcome),time.time(),hid))
+    return {"ok":True,"outcome":outcome}
+
+def supplier_search_links(candidate):
+    q = quote_plus(candidate.get("title",""))
+    return {"google_wholesale":f"https://www.google.com/search?q={q}+wholesale+distributor",
+            "thomasnet":f"https://www.thomasnet.com/search.html?what={q}",
+            "faire":f"https://www.faire.com/search?q={q}",
+            "alibaba":f"https://www.alibaba.com/trade/search?SearchText={q}"}
