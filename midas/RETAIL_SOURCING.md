@@ -47,6 +47,10 @@ Search-result sightings remain discovery signals, not proof. The ranking is a pr
 - The Retail Ops page's **Run full sourcing loop** action triggers an immediate external scan and analysis.
 - The MIDAS engine must be running for scheduled work. A browser tab alone does not run Python workers.
 
+## Auction exclusion
+
+Auction marketplaces, auction sourcing, bidding, and auction listing formats are intentionally excluded. eBay research is limited to fixed-price listings and permitted sold/completed-sale evidence. Do not add Whatnot or auction-based liquidation sources.
+
 ## Data and controls
 
 - Records are stored in the MIDAS SQLite database in the runtime data directory.
