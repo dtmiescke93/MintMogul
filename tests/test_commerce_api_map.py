@@ -34,3 +34,15 @@ def test_affiliate_networks_are_not_confused_with_cj_dropshipping():
 def test_no_auction_targets_are_added():
     result = build_target_map()
     assert not any("auction" in row["name"].lower() for row in result["targets"])
+
+
+
+def test_shopify_free_sales_channels_map_to_their_own_external_apis():
+    result = build_target_map()
+    target = next(
+        row for row in result["targets"]
+        if row["kind"] == "program" and "Free sales channels" in row["name"]
+    )
+    assert {"shopify_admin", "tiktok_shop", "meta_graph", "google_merchant", "pinterest_catalog"} <= set(
+        target["provider_keys"]
+    )
