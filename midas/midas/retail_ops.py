@@ -311,7 +311,7 @@ def _external_supplier_hunt(db):
 def run_cycle(db, external_scan=False):
     ensure(db)
     started = time.time()
-     external = {"walmart_assortment_growth": _external_walmart_scan(db), "marketplace_search": _external_marketplace_discovery(db), "supplier_search": _external_supplier_hunt(db)} if external_scan else {"not_run": True}
+    external = {"walmart_assortment_growth": _external_walmart_scan(db), "marketplace_search": _external_marketplace_discovery(db), "supplier_search": _external_supplier_hunt(db)} if external_scan else {"not_run": True}
     candidates = db.q("SELECT * FROM retail_candidates WHERE status NOT IN ('rejected','closed') ORDER BY created DESC LIMIT 500")
     qualified = suppliers_checked = handoffs = 0
     for c in candidates:
