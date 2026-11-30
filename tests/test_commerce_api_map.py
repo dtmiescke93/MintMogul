@@ -8,7 +8,9 @@ def test_all_99_targets_are_reconciled_to_shared_api_families():
     assert result["program_count"] == 90
     assert result["platform_adapter_count"] == 9
     assert result["provider_api_family_count"] >= 20
-    assert result["mapped_api_target_count"] >= 90
+    assert result["provider_mapped_target_count"] >= 90
+    assert result["mapped_api_target_count"] >= 9
+    assert result["program_only_count"] > 0
     assert result["enabled_count"] == 0
     assert result["write_enabled_count"] == 0
 
