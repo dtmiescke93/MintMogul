@@ -61,6 +61,11 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
                             "health": _health(f"http://127.0.0.1:{midas_port or os.environ.get('MIDAS_PORT', '8787')}/health")}}}
     status["event_outbox"] = bus.outbox.stats()
     try:
+        from hq.adapter_contract import AdapterRuntime
+        status["adapter_runtime"] = AdapterRuntime().audit_summary()
+    except Exception as e:
+        mdb.log("warn", "hq", f"adapter runtime status: {e}")
+    try:
         from hq.integrations import IntegrationRegistry
         status["integrations"] = IntegrationRegistry().summary()
     except Exception as e:
