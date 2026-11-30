@@ -1,6 +1,6 @@
 # High-Ticket / High-Reward Sourcing Division
 
-The High-Ticket division is a separate research lane inside MIDAS Retail Ops for premium, professional and commercial products discovered across the broader registered retail, resale, outlet, auction and liquidation source universe.
+The High-Ticket division is a separate research lane inside MIDAS Retail Ops for premium, professional and commercial products discovered across the broader registered retail, resale, outlet and non-auction liquidation source universe.
 
 ## Dedicated team structure
 
@@ -45,7 +45,7 @@ Existing restricted-product checks continue to apply. The quality review must re
 
 ## Search and evidence
 
-The external discovery pass runs targeted premium-product searches across the relevant registered retail, commercial, auction and liquidation channels. It stores search results as unverified leads only. It also runs distributor-focused search for high-ticket candidates. Search presence does not prove current inventory, authorization, authenticity, exact model, completed sales or stockout duration.
+The external discovery pass runs targeted premium-product searches across the relevant registered retail, commercial and non-auction liquidation channels. It stores search results as unverified leads only. It also runs distributor-focused search for high-ticket candidates. Search presence does not prove current inventory, authorization, authenticity, exact model, completed sales or stockout duration.
 
 Manual intake requires the full evidence set. Automatically discovered leads remain in the evidence-needed state until the owner supplies the required price, sales, scarcity and independent evidence.
 
