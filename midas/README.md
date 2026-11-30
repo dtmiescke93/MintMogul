@@ -17,6 +17,10 @@ python3 run.py --tune 12    # auto-tune its own parameters (applies only if clea
 python3 -m unittest discover -s tests -v   # 21 tests
 ```
 
+
+## Retail sourcing loop
+
+The MIDAS dashboard includes an evidence-first Amazon/Walmart/eBay sourcing workflow. See [RETAIL_SOURCING.md](RETAIL_SOURCING.md) for agent roles, evidence gates, scheduling, data integrations and current limitations.
 ## v4: makes the real products + video ads (Studio)
 
 **Children's coloring and activity books, built start to finish.** For every coloring, activity or journal product it
@@ -427,3 +431,5 @@ Without a Meta key the team hands you a ready-to-paste kit (Marketing → Ad tea
 - Parents-only (18+, consent) sign-up for new-book emails starts the n8n welcome series.
 - **The loop closes in n8n**: Search Console queries (workflow 9) and parents' email replies (workflow 12) become book
   ideas; `/hook/status` and `/hook/adteam` let Claude run Goldloop through n8n's MCP server (workflows 10a/10b).
+
+The Retail Ops page also includes a dedicated High-Ticket / High-Reward research division with 18 additional marketplace specialists and stricter evidence, profit, ROI and pilot-capital gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md).

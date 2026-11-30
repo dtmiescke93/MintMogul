@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MIDAS · Market Intelligence, Design & Autonomous Selling</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="research.css">
+<link rel="stylesheet" href="image-studio.css">
+<link rel="stylesheet" href="retail.css">
 </head>
 <body>
 <div class="app">
@@ -16,6 +19,8 @@
     <nav class="nav" id="nav">
       <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Overview</button>
       <button data-page="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
+      <button data-page="research"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M8 10h5M10.5 7.5v5"/></svg>Product Research</button>
+      <button data-page="retail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9h18l-2 11H5L3 9zM5 9l2-5h10l2 5M9 13v3M15 13v3"/></svg>Retail Ops</button>
       <button data-page="pipeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c3 3 5 6 5 9a5 5 0 01-10 0c0-1.5.5-2.8 1.5-4 .3 1.6 1.2 2.6 2.5 3 0-3 0-5 1-8z"/></svg>Pipeline</button>
       <button data-page="marketing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1zM16 8a5 5 0 010 8M19 5a9 9 0 010 14"/></svg>Marketing</button>
       <button data-page="organic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21c-4-3-7-6.5-7-10.5A7 7 0 0112 3a7 7 0 017 7.5c0 4-3 7.5-7 10.5z"/><path d="M12 7v7M9 11l3 3 3-3"/></svg>Organic</button>
@@ -95,6 +100,186 @@
         <button data-f="testing">Testing</button><button data-f="dormant">Dormant</button><button data-f="paused">Paused</button><button data-f="killed">Killed</button>
       </div>
       <div class="card"><div class="table-wrap"><table class="tbl" id="prod-tbl"></table></div></div>
+    </section>
+
+    <!-- PRODUCT RESEARCH DESK -->
+    <section class="page" id="p-research">
+      <div class="research-hero">
+        <div><div class="research-eyebrow">MINTMOGUL · SOURCING INTELLIGENCE</div><h2>Product Research Desk</h2><p>Find a product, capture real supplier and resale evidence, and calculate what is left after every cost. Saved locally on this phone.</p></div>
+        <div class="research-zero"><b>$0 MODE</b><span>No purchases, paid APIs or publishing</span></div>
+      </div>
+      <div class="research-links card">
+        <div><b>Live marketplace research</b><span class="sub">Search the actual listings and compare supplier offers with resale evidence.</span></div>
+        <div class="research-shortcuts">
+          <a id="rs-google" target="_blank" rel="noopener">Google Shopping</a><a id="rs-images" target="_blank" rel="noopener">Google Images</a><a id="rs-ebay" target="_blank" rel="noopener">eBay listings</a><a id="rs-ebay-sold" target="_blank" rel="noopener">eBay sold comps</a><a id="rs-amazon" target="_blank" rel="noopener">Amazon</a><a id="rs-aliexpress" target="_blank" rel="noopener">AliExpress</a><a id="rs-cj" target="_blank" rel="noopener">CJ Dropshipping</a>
+        </div>
+      </div>
+      <div class="research-grid">
+        <div class="card research-form">
+          <div class="card-head"><div><h3>Build a product case</h3><div class="sub">Enter values from the listings you open above. Nothing is invented.</div></div></div>
+          <label>Product name<input class="in" id="r-name" placeholder="e.g. rechargeable motion-sensor cabinet lights"></label>
+          <label>Product type<select class="in" id="r-type"><option>Physical product</option><option>Dropshipping</option><option>Wholesale / resale</option><option>Print on demand</option><option>Digital product</option><option>Software / API</option><option>Agent-to-agent product</option><option>Affiliate offer</option></select></label>
+          <div class="research-two">
+            <label>Supplier price ($)<input class="in" id="r-cost" type="number" min="0" step=".01" placeholder="0.00"></label>
+            <label>Shipping to customer ($)<input class="in" id="r-ship" type="number" min="0" step=".01" placeholder="0.00"></label>
+            <label>Expected selling price ($)<input class="in" id="r-sale" type="number" min="0" step=".01" placeholder="0.00"></label>
+            <label>Platform fee (%)<input class="in" id="r-fee" type="number" min="0" max="100" step=".1" value="13"></label>
+            <label>Payment fee (%)<input class="in" id="r-pay" type="number" min="0" max="100" step=".1" value="3"></label>
+            <label>Fulfillment / packaging ($)<input class="in" id="r-fulfill" type="number" min="0" step=".01" value="0"></label>
+            <label>Ad cost per sale ($)<input class="in" id="r-ad" type="number" min="0" step=".01" value="0"></label>
+            <label>Returns / refund reserve ($)<input class="in" id="r-returns" type="number" min="0" step=".01" value="0"></label>
+          </div>
+          <label>Product image URL <span class="sub">Paste the image address from the actual listing</span><input class="in" id="r-image" type="url" placeholder="https://..."></label>
+          <label>Supplier listing URL<input class="in" id="r-supplier-url" type="url" placeholder="https://..."></label>
+          <label>Resale evidence URL<input class="in" id="r-resale-url" type="url" placeholder="Link to sold comps or marketplace listing"></label>
+          <label>Resale price evidence<select class="in" id="r-evidence"><option value="estimate">Estimate only</option><option value="asking">Active asking price</option><option value="sold">Sold/completed — I checked this listing</option></select></label>
+          <label>Research notes<textarea class="in" id="r-notes" rows="3" placeholder="Condition, sales volume, supplier rating, delivery time, competition..."></textarea></label>
+          <div class="research-actions"><button class="btn primary" id="r-save">Save product case</button><button class="btn ghost" id="r-clear">Clear form</button></div>
+          <div class="sub" id="r-form-note">A sold listing is stronger evidence than an active asking price. Verify shipping, condition and fees before trusting the margin.</div>
+        </div>
+        <div class="research-side">
+          <div class="card">
+            <div class="card-head"><div><h3>Live unit economics</h3><div class="sub">Updates as you type</div></div><span class="pill info">Calculator</span></div>
+            <div class="research-profit" id="r-profit">$0.00</div><div class="sub">Estimated net profit per sale</div>
+            <div class="research-metrics"><div><span>Net margin</span><b id="r-margin">—</b></div><div><span>ROI on product cost</span><b id="r-roi">—</b></div><div><span>Break-even sale price</span><b id="r-break">—</b></div><div><span>Total cost per order</span><b id="r-total">—</b></div></div>
+            <div class="research-warning" id="r-warning">Enter a supplier cost and selling price to calculate profit.</div>
+          </div>
+          <div class="card">
+            <h3>Evidence standard</h3>
+            <div class="research-evidence"><b class="ev-good">USER-MARKED SOLD</b><span>Supplier and resale links saved; sold status is marked by you and is not independently verified.</span></div>
+            <div class="research-evidence"><b class="ev-mid">PARTIAL</b><span>One source missing, or resale value is only an active asking price.</span></div>
+            <div class="research-evidence"><b class="ev-low">ESTIMATE</b><span>Modelled price or margin without source evidence. Never treat as proven profit.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt retail-studio" id="r-image-studio">
+        <div class="retail-studio-head"><div><div class="retail-eyebrow">MINTMOGUL CREATIVE LAB</div><h2>Product image studio</h2><p>Build clean, consistent product imagery for retail listings. Keep the real product accurate, then prepare a polished image set.</p></div><div class="retail-trust"><span class="retail-dot"></span> On-device editing · No upload · No subscription</div></div>
+        <div class="retail-steps"><div><b>01</b><span>Upload product</span></div><div><b>02</b><span>Choose retail preset</span></div><div><b>03</b><span>Fine-tune & export</span></div></div>
+        <div class="studio-grid">
+          <div class="studio-controls retail-panel">
+            <div class="retail-upload"><div class="retail-upload-icon">＋</div><strong>Start with your product photo</strong><span>JPG, PNG, WebP or AVIF · up to 20 MB</span><label class="retail-upload-button" for="rs-file">Choose photo</label><input id="rs-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></div>
+            <div class="studio-note">Best result: upload a transparent PNG cutout. If your photo has a background, remove it first with <a href="https://bg0.dev/product-photo-background-remover" target="_blank" rel="noopener">BG0 (free, runs in your browser)</a>, then upload its transparent PNG here. Image stays on this device.</div>
+            <label>Marketplace preset<select class="in" id="rs-preset"><option value="amazon">Amazon · square white hero</option><option value="walmart">Walmart · square white hero</option><option value="shopify">Shopify · square product image</option><option value="gallery">Retail gallery · portrait</option><option value="banner">Wide banner · 16:9</option></select></label>
+            <label>Canvas format<select class="in" id="rs-format"><option value="square">Square · 1:1</option><option value="portrait">Portrait · 4:5</option><option value="landscape">Landscape · 16:9</option></select></label>
+            <label>Export resolution<select class="in" id="rs-resolution"><option value="1200">1200 px · mobile-friendly</option><option value="1600">1600 px · high resolution</option><option value="2000" selected>2000 px · high detail</option></select></label>
+            <label>Export format<select class="in" id="rs-output"><option value="jpg">JPEG · marketplace standard</option><option value="png">PNG · lossless</option><option value="webp">WebP · smaller file</option></select></label>
+            <label>Background style<select class="in" id="rs-background"><option value="white">Pure white · marketplace hero</option><option value="warm">Warm neutral studio</option><option value="cool">Cool light-gray studio</option><option value="dark">Premium dark studio</option></select></label>
+            <label>Product scale <input class="in" id="rs-scale" type="range" min="55" max="92" value="85"></label>
+            <label>Horizontal position <input class="in" id="rs-x" type="range" min="-20" max="20" value="0"></label>
+            <label>Vertical position <input class="in" id="rs-y" type="range" min="-20" max="20" value="0"></label>
+            <label>Rotation <input class="in" id="rs-rotate" type="range" min="-15" max="15" value="0"></label>
+            <label>Brightness <input class="in" id="rs-brightness" type="range" min="80" max="120" value="100"></label>
+            <label>Contrast <input class="in" id="rs-contrast" type="range" min="80" max="120" value="100"></label>
+            <label>Color intensity <input class="in" id="rs-saturation" type="range" min="70" max="130" value="100"></label>
+            <label>Studio lighting<select class="in" id="rs-lighting"><option value="softbox">Softbox · natural retail lighting</option><option value="bright">Bright catalog lighting</option><option value="premium">Premium contrast lighting</option></select></label>
+            <label>Ground shadow <input class="in" id="rs-shadow" type="range" min="0" max="100" value="45"></label>
+            <label>Product title (optional)<input class="in" id="rs-title" maxlength="70" placeholder="Accurate product name"></label>
+            <label>Feature line (secondary graphic only)<input class="in" id="rs-feature" maxlength="90" placeholder="e.g. Adjustable brightness · USB-C charging"></label>
+            <div class="studio-actions"><button class="btn primary" id="rs-download">Export main image</button><button class="btn" id="rs-download-detail">Export feature graphic</button><button class="btn" id="rs-gallery">Export gallery set</button></div>
+            <div class="studio-note" id="rs-status" role="status">Upload a photo to begin. Exports are generated on-device; nothing is uploaded.</div>
+          </div>
+          <div class="studio-preview-wrap retail-preview"><div class="retail-preview-head"><div><div class="retail-eyebrow">LIVE CANVAS</div><strong>Listing image preview</strong></div><span class="retail-live">LIVE</span></div><div class="retail-canvas-stage"><canvas id="rs-canvas" width="1200" height="1200" aria-label="Product image preview"></canvas></div><div class="retail-preview-foot"><span>Original product photo is preserved</span><span>Preview updates as you edit</span></div><div class="studio-note">Marketplace presets are starting points, not compliance certification. Review final dimensions, background, crop and product accuracy before publishing.</div></div>
+        </div>
+      </div>
+      <div class="card mt">
+        <div class="card-head research-saved-head"><div><h3>Saved product cases</h3><div class="sub" id="r-count">Stored on this device only · no backend required</div></div><div class="research-saved-tools"><input class="in research-search" id="r-search" placeholder="Filter saved products..."><select class="in research-sort" id="r-sort" aria-label="Sort saved products"><option value="newest">Newest first</option><option value="profit">Highest profit</option><option value="margin">Highest margin</option><option value="roi">Highest ROI</option><option value="name">Name A–Z</option></select><button class="btn sm" id="r-export">Export CSV</button><button class="btn sm" id="r-backup">Backup JSON</button><button class="btn sm" id="r-import-trigger">Restore backup</button><input id="r-import-file" type="file" accept="application/json,.json" hidden></div></div><div class="research-summary" id="r-summary"></div>
+        <div id="r-saved" class="research-saved"><div class="empty">No researched products saved yet.</div></div>
+      </div>
+    </section>
+
+    <!-- RETAIL SOURCING LOOP -->
+    <section class="page" id="p-retail">
+      <div class="retail-hero">
+        <div><div class="retail-eyebrow">MINTMOGUL · 41 SPECIALISTS · TWO RESEARCH DIVISIONS</div><h2>Retail Sourcing Command Center</h2>
+        <p>Standard retail plus high-ticket sourcing across Amazon, Walmart and eBay. Demand research → supplier verification → risk-adjusted economics → owner-reviewed restock and listing drafts.</p></div>
+        <div class="retail-safety"><b>$0 · PAPER / DRAFT ONLY</b><span>No orders, purchases or live publishing</span></div>
+      </div>
+      <div class="grid g-4" id="rt-kpis"></div>
+      <div class="retail-agent-groups card mt">
+        <div class="card-head"><div><h3>Agent teams</h3><div class="sub">Three discovery specialists and three sourcing specialists per marketplace, plus central handoff and audit roles.</div></div><span class="pill info">41 specialist roles</span></div>
+        <div id="rt-agents"></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>Live data connections</h3><div class="sub">Credential presence only. Green does not mean a product feed has been tested.</div></div></div>
+        <div id="rt-connectors"></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>Existing Walmart assortment-gap feed</h3><div class="sub">Read-only Seller Center recommendations and wholesale-source leads. Not verified stock and not an order.</div></div></div>
+        <div id="rt-external-walmart"></div>
+      </div>
+      <div class="grid g-21 mt">
+        <div class="card">
+          <div class="card-head"><div><h3>1 · Product discovery intake</h3><div class="sub">Record verified marketplace evidence. No made-up demand or stock numbers.</div></div></div>
+          <div class="retail-form">
+            <label>Marketplace<select class="in" id="rt-market"><option value="amazon">Amazon</option><option value="walmart">Walmart</option><option value="ebay">eBay</option></select></label>
+            <label>Product name<input class="in" id="rt-title" placeholder="Exact product / model / UPC"></label>
+            <label>Category<input class="in" id="rt-category" placeholder="e.g. home, electronics"></label>
+            <label class="retail-check"><input id="rt-high-ticket" type="checkbox"> Route to High-Ticket / High-Reward team (products $500+)</label>
+            <div class="retail-run-note">High-ticket gate: $500+ selling price, 5+ completed sales in 30 days, 7+ scarcity days, 3 independent evidence domains, 25%+ margin, $150+ net profit per unit and 35%+ ROI. Initial pilot proposal capped at $2,500 and 3 units. This is a research limit, not permission to spend.</div>
+            <label>Marketplace listing URL<input class="in" id="rt-product-url" type="url" placeholder="https://..."></label>
+            <label>Product image URL<input class="in" id="rt-image-url" type="url" placeholder="https://..."></label>
+            <div class="research-two">
+              <label>Observed selling price ($)<input class="in" id="rt-sale-price" type="number" min="0" step=".01"></label>
+              <label>Completed sales in 30 days<input class="in" id="rt-sold" type="number" min="0" step="1"></label>
+              <label>Out-of-stock days<input class="in" id="rt-oos" type="number" min="0" step="1"></label>
+              <label>Competing sellers<input class="in" id="rt-sellers" type="number" min="0" step="1"></label>
+              <label>Price change (%)<input class="in" id="rt-trend" type="number" step=".1" value="0"></label>
+            </div>
+            <label>Evidence URLs (one per line, at least 2 independent domains)<textarea class="in" id="rt-evidence" rows="3" placeholder="Link to completed sales / stockout proof / price history"></textarea></label>
+            <label>Research notes<textarea class="in" id="rt-notes" rows="2" placeholder="Exact model, condition, UPC, date checked, source details"></textarea></label>
+            <button class="btn primary" onclick="retailAddCandidate()">Add product to discovery team</button>
+            <div class="sub" id="rt-candidate-note">Standard lane: 2 independent evidence domains. High-ticket lane: 3 independent domains and stricter demand, margin, profit, ROI and capital-risk gates. Search results alone never qualify.</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h3>2 · Distributor / supplier intake</h3><div class="sub">Add an exact-match supplier offer after checking its listing and inventory.</div></div></div>
+          <div class="retail-form">
+            <label>Product candidate<select class="in" id="rt-candidate-select"><option value="">Add a candidate first</option></select></label>
+            <label>Supplier / distributor name<input class="in" id="rt-supplier-name" placeholder="Legal supplier name"></label>
+            <label>Supplier product URL<input class="in" id="rt-supplier-url" type="url" placeholder="https://..."></label>
+            <div class="research-two">
+              <label>Unit cost ($)<input class="in" id="rt-unit-cost" type="number" min="0" step=".01"></label>
+              <label>Total shipping ($)<input class="in" id="rt-shipping" type="number" min="0" step=".01"></label>
+              <label>Confirmed stock quantity<input class="in" id="rt-stock" type="number" min="0" step="1"></label>
+              <label>Minimum order quantity<input class="in" id="rt-moq" type="number" min="1" step="1" value="1"></label>
+              <label>Lead time (days)<input class="in" id="rt-lead" type="number" min="0" step="1"></label>
+            </div>
+            <label>Supplier inventory evidence URL<input class="in" id="rt-supplier-evidence" type="url" placeholder="Stock page, written quote or distributor portal"></label>
+            <label class="retail-check"><input id="rt-verified" type="checkbox"> I checked supplier legitimacy and stock evidence</label>
+            <label class="retail-check"><input id="rt-exact-match" type="checkbox"> Exact product / UPC / model match confirmed</label>
+            <label>Notes<textarea class="in" id="rt-supplier-notes" rows="2" placeholder="Supplier terms, authorization, condition, shipping"></textarea></label>
+            <button class="btn" onclick="retailAddSupplier()">Add supplier offer</button>
+            <div class="retail-search-links" id="rt-supplier-links"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>3 · Run all teams</h3><div class="sub">Scores evidence, checks supplier offers, calculates unit economics and creates owner-review handoffs.</div></div>
+          <button class="btn primary" onclick="retailRun()">Run full sourcing loop</button></div>
+        <div class="retail-run-note">Fee assumptions are screening estimates only, not live marketplace quotes. Confirm the exact category, account and fulfillment fees before any purchase.</div>
+        <div id="rt-run-status"></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>Discovery pipeline</h3><div class="sub">Candidates ranked by demand and scarcity evidence</div></div><button class="btn sm ghost" onclick="retailLoad()">Refresh</button></div>
+        <div class="table-wrap"><table class="tbl" id="rt-candidates"></table></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>High-Ticket / High-Reward discovery queue</h3><div class="sub">Premium and commercial product leads, separately ranked. Search leads remain unverified until evidence is supplied.</div></div><span class="pill info">18 dedicated specialists</span></div>
+        <div class="table-wrap"><table class="tbl" id="rt-high-ticket-candidates"></table></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>Supplier inventory and unit economics</h3><div class="sub">Offers are owner-entered evidence, not independently authenticated by this app.</div></div></div>
+        <div class="table-wrap"><table class="tbl" id="rt-suppliers"></table></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>4 · Restock and listing handoffs</h3><div class="sub">Qualified opportunities become draft plans. Approval here never places an order or publishes a listing.</div></div></div>
+        <div id="rt-handoffs"></div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>5 · Performance learning</h3><div class="sub">Enter actual outcomes after a manual sale; estimates remain separate from real results.</div></div></div>
+        <div id="rt-learning"></div>
+      </div>
     </section>
 
     <!-- PIPELINE -->
@@ -287,5 +472,8 @@
 <div class="toast" id="toast"></div>
 <script src="demo.js"></script>
 <script src="app.js"></script>
+<script src="research.js"></script>
+<script src="image-studio.js"></script>
+<script src="retail.js"></script>
 </body>
 </html>
