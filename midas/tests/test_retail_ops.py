@@ -20,8 +20,8 @@ def candidate(db):
         "stockout_days": 10,
         "seller_count": 2,
         "evidence_urls": [
-            "https://evidence.example/sold",
-            "https://evidence.example/stockout",
+            "https://sold.example/item",
+            "https://stockout.example/item",
         ],
     })["candidate"]
 
