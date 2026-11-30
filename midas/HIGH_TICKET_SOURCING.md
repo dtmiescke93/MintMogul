@@ -16,7 +16,7 @@ Each marketplace also has three sourcing specialists:
 
 The existing shared opportunity manager, restock planner, listing builder, sales monitor and quality auditor coordinate both lanes. The specialist directory expands dynamically with the registered source universe; roles are deterministic workflow specialists, not separately billed AI model sessions.
 
-These are deterministic specialist roles in the MIDAS workflow, not 41 separately billed AI model sessions.
+These are deterministic specialist roles in the MIDAS workflow, not separately billed AI model sessions.
 
 ## High-ticket qualification gates
 
