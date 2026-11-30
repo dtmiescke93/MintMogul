@@ -14,6 +14,21 @@ These are specialist roles coordinated by deterministic Python logic. They are n
 
 The High-Ticket / High-Reward division is a separate lane with its own 18 marketplace specialists and tighter gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md) for thresholds, capital controls and operating details.
 
+## Better product discovery and ranking
+
+The scouts search each marketplace through separate demand lenses rather than relying on one generic "out of stock" query:
+
+- Bestseller / customer-favorite signals.
+- Recent purchase-velocity and repeat-sale signals.
+- Scarcity and stockout signals.
+- Price-strength / price-history signals.
+- eBay completed-sale and sell-through signals.
+- A separate premium/high-ticket search set for commercial equipment and specialist products.
+
+When the same product URL appears in multiple independent search-intent families, the scout records those repeat sightings and signal types. The discovery score weights observed sales most heavily, then independent evidence, cross-signal consistency, seller competition and pricing strength. Scarcity is deliberately a smaller supporting factor; an unavailable product with no buyers should not outrank a product with proven sell-through.
+
+Search-result sightings remain discovery signals, not proof. The ranking is a prioritization score, not a guaranteed probability of winning or a substitute for completed-sale data, current competition checks and real supplier quotes.
+
 ## Operating loop
 
 1. Search-result discovery creates unverified leads. Search snippets are not proof of demand or stockouts.

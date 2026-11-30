@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS retail_candidates (
  id INTEGER PRIMARY KEY AUTOINCREMENT, marketplace TEXT NOT NULL, title TEXT NOT NULL,
  category TEXT DEFAULT '', product_url TEXT DEFAULT '', image_url TEXT DEFAULT '',
  sale_price REAL DEFAULT 0, sold_30d INTEGER DEFAULT 0, stockout_days INTEGER DEFAULT 0,
- seller_count INTEGER DEFAULT 0, price_trend_pct REAL DEFAULT 0, evidence_urls TEXT DEFAULT '[]',
+ seller_count INTEGER DEFAULT 0, price_trend_pct REAL DEFAULT 0, scout_hits INTEGER DEFAULT 0,
+ scout_signal_types TEXT DEFAULT '[]', scout_last_seen REAL DEFAULT 0, evidence_urls TEXT DEFAULT '[]',
  notes TEXT DEFAULT '', demand_score REAL DEFAULT 0, status TEXT DEFAULT 'new',
  rejection_reason TEXT DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL,
  UNIQUE(marketplace, product_url)
@@ -112,6 +113,12 @@ CREATE TABLE IF NOT EXISTS retail_learning (
 def ensure(db):
     with db.lock:
         db.conn.executescript(DDL)
+        candidate_columns = {row[1] for row in db.conn.execute("PRAGMA table_info(retail_candidates)").fetchall()}
+        for column, declaration in (("scout_hits", "INTEGER DEFAULT 0"),
+                                    ("scout_signal_types", "TEXT DEFAULT '[]'"),
+                                    ("scout_last_seen", "REAL DEFAULT 0")):
+            if column not in candidate_columns:
+                db.conn.execute(f"ALTER TABLE retail_candidates ADD COLUMN {column} {declaration}")
         db.conn.commit()
 
 def _clean(value, limit=500):
@@ -125,10 +132,10 @@ def _row(row):
     if not row:
         return None
     out = dict(row)
-    for key in ("evidence_urls", "listing_draft", "outcome"):
+    for key in ("evidence_urls", "listing_draft", "outcome", "scout_signal_types"):
         if key in out:
             try: out[key] = json.loads(out[key] or "[]")
-            except (TypeError, ValueError): out[key] = [] if key == "evidence_urls" else {}
+            except (TypeError, ValueError): out[key] = [] if key in ("evidence_urls", "scout_signal_types") else {}
     return out
 
 def _restricted(title, category):
@@ -136,17 +143,28 @@ def _restricted(title, category):
     return next((term for term in RESTRICTED if term in text), "")
 
 def score_candidate(c):
+    """Rank discovery leads by demand strength and repeatability, not just scarcity."""
     sold = max(0, int(c.get("sold_30d") or 0))
     oos = max(0, int(c.get("stockout_days") or 0))
     sellers = max(0, int(c.get("seller_count") or 0))
     trend = float(c.get("price_trend_pct") or 0)
     evidence = len({urlparse(x).netloc.lower() for x in c.get("evidence_urls", []) if _url(x)})
-    demand = min(sold / 60, 1) * 0.42
-    scarcity = min(oos / 21, 1) * 0.25
-    trend_score = min(max(trend, 0), 50) / 50 * 0.13
-    competition = 0.12 if 1 <= sellers <= 2 else 0.07 if 3 <= sellers <= 5 else 0.02 if sellers > 5 else 0
-    proof = min(evidence, 2) / 2 * 0.08
-    return round(min(1.0, demand + scarcity + trend_score + competition + proof), 4)
+    hits = max(0, int(c.get("scout_hits") or 0))
+    signal_types = c.get("scout_signal_types") or []
+    if isinstance(signal_types, str):
+        try: signal_types = json.loads(signal_types)
+        except (TypeError, ValueError): signal_types = []
+    sales = min(math.log1p(sold) / math.log1p(250), 1.0) * 0.34
+    scarcity = min(oos / 30, 1.0) * 0.08
+    price_power = min(max(trend, 0), 25) / 25 * 0.08
+    competition = (0.10 if 1 <= sellers <= 3 else 0.06 if 4 <= sellers <= 7
+                   else 0.02 if sellers > 7 else 0.0)
+    proof = min(evidence, 3) / 3 * 0.12
+    cross_signal = min(len(set(signal_types)), 4) / 4 * 0.14
+    repeat_seen = min(max(hits - 1, 0), 5) / 5 * 0.08
+    completeness = (0.04 if sold > 0 else 0.0) + (0.02 if sellers > 0 else 0.0)
+    return round(min(1.0, sales + scarcity + price_power + competition + proof +
+                     cross_signal + repeat_seen + completeness), 4)
 
 def add_candidate(db, data):
     ensure(db)
@@ -187,13 +205,27 @@ def add_candidate(db, data):
             _url(data.get("image_url")), max(0,float(data.get("sale_price") or 0)),
             max(0,int(data.get("sold_30d") or 0)), max(0,int(data.get("stockout_days") or 0)),
             max(0,int(data.get("seller_count") or 0)), float(data.get("price_trend_pct") or 0),
+            max(1 if data.get("scout_signal_type") else 0, int(data.get("scout_hits") or 0)),
+            json.dumps(sorted(set(data.get("scout_signal_types") or []) |
+                               ({_clean(data.get("scout_signal_type"), 40)} if data.get("scout_signal_type") else set()))),
+            now if data.get("scout_signal_type") else float(data.get("scout_last_seen") or 0),
             json.dumps(evidence), _clean(data.get("notes"),1200), now, now)
     try:
         cid = db.x("""INSERT INTO retail_candidates(marketplace,title,category,product_url,image_url,sale_price,
-            sold_30d,stockout_days,seller_count,price_trend_pct,evidence_urls,notes,created,updated)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", vals)
+            sold_30d,stockout_days,seller_count,price_trend_pct,scout_hits,scout_signal_types,scout_last_seen,
+            evidence_urls,notes,created,updated)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", vals)
     except Exception as exc:
         if "UNIQUE" in str(exc):
+            existing = db.one("SELECT * FROM retail_candidates WHERE marketplace=? AND product_url=?", (market, product_url))
+            if existing and data.get("scout_signal_type"):
+                try: seen_types = set(json.loads(existing["scout_signal_types"] or "[]"))
+                except (TypeError, ValueError): seen_types = set()
+                seen_types.add(_clean(data.get("scout_signal_type"), 40))
+                db.x("UPDATE retail_candidates SET scout_hits=scout_hits+1,scout_signal_types=?,scout_last_seen=?,updated=? WHERE id=?",
+                     (json.dumps(sorted(seen_types)), now, now, existing["id"]))
+                return {"ok": True, "duplicate_seen": True,
+                        "candidate": _row(db.one("SELECT * FROM retail_candidates WHERE id=?", (existing["id"],)))}
             raise ValueError("this marketplace product URL is already in the pipeline") from exc
         raise
     return {"ok": True, "candidate": _row(db.one("SELECT * FROM retail_candidates WHERE id=?", (cid,)))}
@@ -321,20 +353,48 @@ def _external_marketplace_discovery(db):
         from hq import browser
     except Exception as exc:
         return {'skipped': 'free web search unavailable: ' + type(exc).__name__}
-    queries = {
-        'amazon': 'site:amazon.com/dp OR site:amazon.com/gp/product currently unavailable out of stock popular product',
-        'walmart': 'site:walmart.com/ip out of stock popular high demand product',
-        'ebay': 'site:ebay.com/itm sold out out of stock popular product listing',
+    discovery_queries = {
+        'amazon': [
+            ('bestseller', 'site:amazon.com/dp best sellers popular products'),
+            ('velocity', 'site:amazon.com/dp "bought in past month" trending products'),
+            ('scarcity', 'site:amazon.com/dp currently unavailable temporarily out of stock high demand'),
+            ('price_power', 'site:amazon.com/dp price history price increase bestseller'),
+        ],
+        'walmart': [
+            ('bestseller', 'site:walmart.com/ip best sellers popular products customer favorites'),
+            ('velocity', 'site:walmart.com/ip trending high demand most purchased products'),
+            ('scarcity', 'site:walmart.com/ip out of stock unavailable popular product'),
+            ('price_power', 'site:walmart.com/ip price increase popular product'),
+        ],
+        'ebay': [
+            ('sell_through', 'site:ebay.com/itm sold completed listings high sell through'),
+            ('velocity', 'site:ebay.com/itm sold last 30 days popular'),
+            ('scarcity', 'site:ebay.com/itm rare hard to find high demand item'),
+            ('price_power', 'site:ebay.com/itm sold price trend completed sales'),
+        ],
     }
     premium_queries = {
-        'amazon': 'site:amazon.com/dp commercial equipment professional power tools premium electronics high value',
-        'walmart': 'site:walmart.com/ip commercial equipment professional tools premium electronics',
-        'ebay': 'site:ebay.com/itm industrial equipment professional tools specialty hardware high value',
+        'amazon': [
+            ('premium_bestseller', 'site:amazon.com/dp commercial equipment professional tools premium electronics best seller'),
+            ('premium_velocity', 'site:amazon.com/dp commercial equipment "bought in past month"'),
+            ('premium_scarcity', 'site:amazon.com/dp industrial equipment professional tools unavailable out of stock'),
+        ],
+        'walmart': [
+            ('premium_bestseller', 'site:walmart.com/ip commercial equipment professional tools customer favorite'),
+            ('premium_velocity', 'site:walmart.com/ip premium electronics commercial equipment high demand'),
+            ('premium_scarcity', 'site:walmart.com/ip industrial equipment professional tools out of stock'),
+        ],
+        'ebay': [
+            ('premium_sell_through', 'site:ebay.com/itm industrial equipment professional tools completed sold listings'),
+            ('premium_velocity', 'site:ebay.com/itm commercial equipment sold multiple times'),
+            ('premium_scarcity', 'site:ebay.com/itm specialty hardware rare hard to find high demand'),
+        ],
     }
-    added = checked = 0
-    for market, query in queries.items():
+    added = checked = repeat_sightings = 0
+    for market, intents in discovery_queries.items():
+      for signal_type, query in intents:
         try:
-            results = browser.search(query)[:12]
+            results = browser.search(query)[:10]
         except Exception:
             continue
         for item in results:
@@ -350,15 +410,22 @@ def _external_marketplace_discovery(db):
                 continue
             checked += 1
             try:
-                add_candidate(db, {'marketplace': market, 'title': title, 'product_url': url,
-                    'evidence_urls': [url], 'notes': 'Free web-search discovery lead. Stockout status, sales volume, exact model and current price are NOT verified. Search query: ' + query})
-                added += 1
+                result = add_candidate(db, {'marketplace': market, 'title': title, 'product_url': url,
+                    'evidence_urls': [url], 'scout_signal_type': signal_type,
+                    'notes': 'Free web-search discovery lead. Search intent: ' + signal_type +
+                    '. Search snippet: ' + _clean(item.get('snippet') or item.get('description'), 500) +
+                    '. Stockout status, completed sales, exact model and current price are NOT verified. Search query: ' + query})
+                if result.get("duplicate_seen"):
+                    repeat_sightings += 1
+                else:
+                    added += 1
             except ValueError:
                 pass
     premium_added = 0
-    for market, query in premium_queries.items():
+    for market, intents in premium_queries.items():
+      for signal_type, query in intents:
         try:
-            results = browser.search(query)[:12]
+            results = browser.search(query)[:8]
         except Exception:
             continue
         for item in results:
@@ -370,13 +437,17 @@ def _external_marketplace_discovery(db):
                 continue
             checked += 1
             try:
-                add_candidate(db, {'marketplace': market, 'title': title, 'category': 'HIGH-TICKET | unverified',
+                result = add_candidate(db, {'marketplace': market, 'title': title, 'category': 'HIGH-TICKET | unverified',
                     'product_url': url, 'evidence_urls': [url], 'discovery_lead': True,
-                    'notes': 'High-ticket search lead only. Price, completed sales, stockout, authenticity and supplier stock are unverified. Requires owner evidence before qualification. Search query: ' + query})
-                premium_added += 1
+                    'scout_signal_type': signal_type,
+                    'notes': 'High-ticket search lead only. Search intent: ' + signal_type +
+                    '. Price, completed sales, stockout, authenticity and supplier stock are unverified. Requires owner evidence before qualification. Search query: ' + query})
+                if not result.get("duplicate_seen"):
+                    premium_added += 1
             except ValueError:
                 pass
     return {'search_results_checked': checked, 'unverified_product_leads_added': added,
+            'repeat_sightings_across_search_intents': repeat_sightings,
             'high_ticket_search_leads_added': premium_added}
 
 def _external_supplier_hunt(db):

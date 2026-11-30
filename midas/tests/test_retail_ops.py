@@ -184,3 +184,38 @@ def test_high_ticket_low_profit_margin_and_roi_never_qualify(db):
     result = retail_ops.run_cycle(db)
     assert result["qualified_supplier_matches"] == 0
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+
+
+def test_repeated_discovery_across_independent_intents_improves_scout_rank(db):
+    first = retail_ops.add_candidate(db, {
+        "marketplace": "walmart",
+        "title": "High demand cordless workshop vacuum",
+        "product_url": "https://www.walmart.com/ip/EXAMPLE-1",
+        "evidence_urls": ["https://www.walmart.com/ip/EXAMPLE-1"],
+        "scout_signal_type": "bestseller",
+    })["candidate"]
+    first_score = retail_ops.score_candidate(first)
+    repeated = retail_ops.add_candidate(db, {
+        "marketplace": "walmart",
+        "title": "High demand cordless workshop vacuum",
+        "product_url": "https://www.walmart.com/ip/EXAMPLE-1",
+        "evidence_urls": ["https://www.walmart.com/ip/EXAMPLE-1"],
+        "scout_signal_type": "scarcity",
+    })
+    assert repeated["duplicate_seen"] is True
+    assert repeated["candidate"]["scout_hits"] == 2
+    assert set(repeated["candidate"]["scout_signal_types"]) == {"bestseller", "scarcity"}
+    assert retail_ops.score_candidate(repeated["candidate"]) > first_score
+
+
+def test_scarcity_alone_does_not_outscore_verified_sales(db):
+    scarce_only = {
+        "sold_30d": 0, "stockout_days": 30, "seller_count": 2,
+        "price_trend_pct": 0, "evidence_urls": ["https://one.example/a", "https://two.example/b"],
+        "scout_hits": 4, "scout_signal_types": ["scarcity", "bestseller", "velocity", "price_power"],
+    }
+    proven_sales = {
+        "sold_30d": 120, "stockout_days": 2, "seller_count": 3,
+        "price_trend_pct": 8, "evidence_urls": ["https://one.example/a", "https://two.example/b"],
+    }
+    assert retail_ops.score_candidate(proven_sales) > retail_ops.score_candidate(scarce_only)
