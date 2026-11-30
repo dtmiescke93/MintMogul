@@ -20,7 +20,8 @@ HIGH_TICKET_MIN_PROFIT = 150.0
 HIGH_TICKET_MIN_MARGIN = 0.25
 HIGH_TICKET_MIN_ROI = 0.35
 HIGH_TICKET_MIN_EVIDENCE = 3
-HIGH_TICKET_MAX_START_UNITS = 5
+HIGH_TICKET_MAX_START_UNITS = 3
+HIGH_TICKET_MAX_PILOT_CAPITAL = 2500.0
 RESTRICTED = (
     "firearm", "ammunition", "weapon", "knife", "switchblade", "pepper spray",
     "vape", "cigarette", "nicotine", "alcohol", "prescription drug", "controlled substance",
@@ -232,6 +233,13 @@ def _capture_rate(db, candidate):
 
 def _economics(c, s, capture_rate=CAPTURE_RATE):
     qty = min(int(s["stock_qty"]), max(int(s["moq"]), math.ceil(int(c["sold_30d"]) * capture_rate)))
+    high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
+    if high_ticket:
+        if float(s["unit_cost"] or 0) > 0:
+            capital_units = max(0, math.floor((HIGH_TICKET_MAX_PILOT_CAPITAL - float(s["shipping_total"] or 0)) / float(s["unit_cost"])))
+            qty = min(qty, HIGH_TICKET_MAX_START_UNITS, capital_units)
+        if qty < int(s["moq"]):
+            qty = 0
     if qty <= 0: qty = 0
     freight = float(s["shipping_total"]) / qty if qty else 0
     landed = float(s["unit_cost"]) + freight
@@ -262,6 +270,9 @@ def _analyse_supplier(db, c, s):
     high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
     if high_ticket:
         if float(c["sale_price"] or 0) < HIGH_TICKET_MIN_PRICE: flags.append("high-ticket price below $500")
+        if float(s["unit_cost"] or 0) * int(s["moq"]) + float(s["shipping_total"] or 0) > HIGH_TICKET_MAX_PILOT_CAPITAL:
+            flags.append("supplier MOQ exceeds $2,500 pilot-capital cap")
+        if e["quantity"] <= 0: flags.append("no initial order quantity fits the $2,500 pilot-capital cap")
         if int(c["sold_30d"] or 0) < 5: flags.append("high-ticket completed sales below 5 in 30 days")
         if int(c["stockout_days"] or 0) < 7: flags.append("high-ticket scarcity evidence below 7 days")
         if proof_count < HIGH_TICKET_MIN_EVIDENCE: flags.append("high-ticket lane requires 3 independent evidence domains")
@@ -322,7 +333,11 @@ def _external_marketplace_discovery(db):
     }
     added = checked = 0
     for market, query in queries.items():
-        for item in (browser.search(query)[:12] if True else []):
+        try:
+            results = browser.search(query)[:12]
+        except Exception:
+            continue
+        for item in results:
             url = _url(item.get('url') or item.get('link'))
             title = _clean(item.get('title'), 180)
             host = urlparse(url).netloc.lower() if url else ''
