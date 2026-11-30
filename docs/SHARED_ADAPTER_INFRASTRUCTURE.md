@@ -1,0 +1,38 @@
+# Shared integration adapter infrastructure
+
+This runtime is the common execution layer for every provider, source, marketplace, social
+channel, research feed, automation bridge and media service in the MintMogul integration
+inventory. It is deliberately provider-neutral so the same controls apply consistently.
+
+## Implemented in this phase
+
+- Stable adapter metadata and versioning.
+- Read-only operation contract; write-like operation names are rejected.
+- Credential-presence helper that never returns or stores credential values.
+- Bounded retry for explicitly classified transient errors; permanent errors are not retried.
+- Per-adapter request pacing.
+- Persistent circuit-breaker state after repeated failures.
+- Durable audit metadata: adapter, operation, outcome, attempts, latency, source ID,
+  timestamp, sanitized error class and a SHA-256 request-shape fingerprint.
+- No automatic provider calls, account linking, OAuth, publishing, purchases, payment,
+  refund, payout, or secret creation.
+
+## Applying it across the full integration inventory
+
+Every inventory record must have a thin provider adapter implementing `spec`,
+`healthcheck(timeout=...)`, and `read(operation, params, timeout=...)`. Provider-specific
+parsing belongs in that adapter; retry, pacing, circuit state and audit belong here.
+Adapters are registered disabled until credentials, terms, scopes and read-only probes are
+approved. This lets all 99 integration slots share one operational standard without
+pretending that an unimplemented provider adapter is already connected.
+
+## Status semantics
+
+- `inventoried`: provider/source is named in the integration catalog.
+- `scaffolded`: adapter contract and metadata exist, but provider-specific calls are absent.
+- `implemented`: provider-specific read adapter exists and has contract tests.
+- `configured`: required credential names are present; not proof they authenticate.
+- `verified_read`: an approved read-only probe succeeded.
+- `enabled`: operational activation approved; defaults to false.
+
+Never upgrade a status because a package, secret name, URL, or workflow file merely exists.
