@@ -84,7 +84,7 @@ class Scanner(unittest.TestCase):
         scanner.llm.ask_json = lambda *a, **k: {"ideas": [
             {"title": "Meal Planner", "avenue": "digital_products", "price": "$19.99", "competition": "high"},
             {"title": "", "avenue": "digital_products"}, "junk", {"title": "X", "avenue": "not_real"},
-            {"title": "Nike shoes", "avenue": "dropshipping", "price": 50}]}
+            {"title": "Counterfeit Nike shoes", "avenue": "dropshipping", "price": 50}]}
         orig_sig = scanner.gather_signals
         scanner.gather_signals = lambda: []
         try:
