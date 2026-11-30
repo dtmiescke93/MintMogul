@@ -28,7 +28,7 @@
     background(w,h,$("rs-background").value);
     if(!source){ctx.fillStyle="#78818c";ctx.font="600 28px system-ui";ctx.textAlign="center";ctx.fillText("Upload a product photo to preview",w/2,h/2);return;}
     var scale=(Number($("rs-scale").value)||72)/100;
-    var maxW=w*scale,maxH=h*(detail?.63:.72);
+    var maxW=w*scale,maxH=h*(detail ? .63 : .72);
     if($("rs-format").value==="landscape"){maxH=h*(detail?.68:.7);}
     var ratio=Math.min(maxW/source.width,maxH/source.height);
     var sw=source.width*ratio,sh=source.height*ratio,x=(w-sw)/2,y=(h-sh)/2-(detail?35:0);
