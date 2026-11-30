@@ -224,10 +224,10 @@
               <label>Competing sellers<input class="in" id="rt-sellers" type="number" min="0" step="1"></label>
               <label>Price change (%)<input class="in" id="rt-trend" type="number" step=".1" value="0"></label>
             </div>
-            <label>Evidence URLs (one per line, at least 2)<textarea class="in" id="rt-evidence" rows="3" placeholder="Link to completed sales / stockout proof / price history"></textarea></label>
+            <label>Evidence URLs (one per line, at least 2 independent domains)<textarea class="in" id="rt-evidence" rows="3" placeholder="Link to completed sales / stockout proof / price history"></textarea></label>
             <label>Research notes<textarea class="in" id="rt-notes" rows="2" placeholder="Exact model, condition, UPC, date checked, source details"></textarea></label>
             <button class="btn primary" onclick="retailAddCandidate()">Add product to discovery team</button>
-            <div class="sub" id="rt-candidate-note">Discovery requires completed-sale volume, stockout evidence and at least two evidence URLs before supplier sourcing.</div>
+            <div class="sub" id="rt-candidate-note">Discovery requires completed-sale volume, stockout evidence and at least two independent evidence domains. Search results alone never qualify.</div>
           </div>
         </div>
         <div class="card">
