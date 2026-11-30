@@ -46,3 +46,27 @@ The commerce target catalog is generated from the canonical MIDAS program regist
 - The current retail discovery registry contributes 65 non-auction source entries, reported separately from the 99 targets, so a store domain is not incorrectly counted as an authenticated API integration.
 
 All 99 targets appear in the Goldloop status snapshot. Program qualification continues to use MIDAS's existing predicates. Platform adapter records remain scaffold-only. Every target is disabled and read-only; no network call is made by catalog loading. Auction sources remain excluded.
+
+
+## 99-target API reconciliation (2026-11-30)
+
+`hq/commerce_api_map.py` maps the canonical 90 programs and 9 platform surfaces to
+shared provider API families. Multiple programs intentionally reuse one provider API;
+programs that require account enrollment or a Seller Center setting are marked
+`program_enrollment_only`, not falsely represented as API endpoints.
+
+The provider map includes marketplace APIs (Amazon SP-API/Creators/Ads, Walmart
+Marketplace/Supplier/Connect, eBay Buy/Browse/Sell/Partner, Meta Graph/Commerce,
+Target Plus, TikTok Shop, Etsy Open API, Shopify Admin), supplier/print APIs
+(CJdropshipping, Printify, Lulu), and affiliate networks (impact.com, CJ Affiliate,
+Awin, Rakuten, FlexOffers, AvantLink, Partnerize, PartnerStack, Skimlinks and Sovrn).
+
+The integration registry now inventories credential requirements for the additional
+provider families. Inventory is not implementation: these new records remain disabled,
+and most still require provider-specific read adapters, approved scopes, credentials,
+terms review and contract tests. Existing connector classes in MIDAS are audited
+separately; their presence does not authorize their write-capable methods.
+
+No credentials were added, no accounts were enrolled, no API calls were made, and no
+paid service was activated in this phase. The hard rule remains: supplier-direct or
+supplier-owned inventory only; no user-owned stock or home fulfillment.
