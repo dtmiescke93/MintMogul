@@ -79,6 +79,11 @@ CREATE TABLE IF NOT EXISTS retail_runs (
 CREATE INDEX IF NOT EXISTS ix_retail_candidate_status ON retail_candidates(status, demand_score);
 CREATE INDEX IF NOT EXISTS ix_retail_supplier_candidate ON retail_suppliers(candidate_id, status);
 CREATE INDEX IF NOT EXISTS ix_retail_handoff_status ON retail_handoffs(status, created);
+CREATE TABLE IF NOT EXISTS retail_learning (
+ marketplace TEXT NOT NULL, category TEXT NOT NULL, samples INTEGER DEFAULT 0,
+ planned_units INTEGER DEFAULT 0, units_sold INTEGER DEFAULT 0, revenue REAL DEFAULT 0,
+ profit REAL DEFAULT 0, returns INTEGER DEFAULT 0, updated REAL, PRIMARY KEY(marketplace, category)
+);
 """
 
 def ensure(db):
@@ -176,8 +181,15 @@ def add_supplier(db, data):
          "pending_analysis",now,now))
     return {"ok": True, "supplier": _row(db.one("SELECT * FROM retail_suppliers WHERE id=?", (sid,)))}
 
-def _economics(c, s):
-    qty = min(int(s["stock_qty"]), max(int(s["moq"]), math.ceil(int(c["sold_30d"]) * CAPTURE_RATE)))
+def _capture_rate(db, candidate):
+    row = db.one("SELECT planned_units,units_sold FROM retail_learning WHERE marketplace=? AND category=?", (candidate["marketplace"], candidate["category"] or ""))
+    if not row or int(row["planned_units"] or 0) <= 0:
+        return CAPTURE_RATE
+    observed = int(row["units_sold"] or 0) / int(row["planned_units"])
+    return max(0.05, min(0.50, (CAPTURE_RATE * 5 + observed * int(row["planned_units"])) / (5 + int(row["planned_units"]))))
+
+def _economics(c, s, capture_rate=CAPTURE_RATE):
+    qty = min(int(s["stock_qty"]), max(int(s["moq"]), math.ceil(int(c["sold_30d"]) * capture_rate)))
     if qty <= 0: qty = 0
     freight = float(s["shipping_total"]) / qty if qty else 0
     landed = float(s["unit_cost"]) + freight
@@ -188,7 +200,7 @@ def _economics(c, s):
     fee = float(c["sale_price"]) * fee_rate
     profit = float(c["sale_price"]) - landed - fee - fulfillment - returns
     margin = profit / float(c["sale_price"]) if c["sale_price"] else -1
-    expected_units = min(qty, max(0, int(c["sold_30d"] * CAPTURE_RATE)))
+    expected_units = min(qty, max(0, int(c["sold_30d"] * capture_rate)))
     revenue = expected_units * float(c["sale_price"])
     expected_profit = expected_units * profit
     roi = profit / landed if landed else -1
@@ -198,7 +210,7 @@ def _economics(c, s):
             "roi":round(roi,4)}
 
 def _analyse_supplier(db, c, s):
-    e = _economics(c,s)
+    e = _economics(c,s,_capture_rate(db,c))
     proof_urls = json.loads(c["evidence_urls"] or "[]") + ([s["evidence_url"]] if s["evidence_url"] else [])
     proof_count = len({urlparse(x).netloc.lower() for x in proof_urls if _url(x)})
     flags = []
