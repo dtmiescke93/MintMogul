@@ -284,9 +284,26 @@ def snapshot(db):
     suppliers = [_row(r) for r in db.q("SELECT * FROM retail_suppliers ORDER BY updated DESC LIMIT 100")]
     handoffs = [_row(r) for r in db.q("SELECT * FROM retail_handoffs ORDER BY updated DESC LIMIT 100")]
     runs = [_row(r) for r in db.q("SELECT * FROM retail_runs ORDER BY id DESC LIMIT 10")]
+    try:
+        from . import connectors, config
+        wm = connectors.get("walmart")
+        ebay = connectors.get("ebay")
+        cj = connectors.get("cj_dropshipping")
+        connections = {
+            "amazon_product_research": bool(config.secret("AMAZON_ACCESS_KEY") and config.secret("AMAZON_SECRET_KEY") and config.secret("AMAZON_ASSOC_TAG")),
+            "walmart_assortment_growth": bool(wm and wm.configured()),
+            "ebay_app_credentials": bool(config.secret("EBAY_CLIENT_ID") and config.secret("EBAY_CLIENT_SECRET")),
+            "ebay_seller_api": bool(ebay and ebay.configured()),
+            "cj_supplier_api": bool(cj and cj.configured()),
+        }
+    except Exception:
+        connections = {}
+    walmart_gaps = db.get_setting("walmart_gaps") or []
     return {"counts":counts,"candidates":candidates,"suppliers":suppliers,"handoffs":handoffs,
-            "agents":AGENTS,"runs":runs,"policy":{"zero_spend":True,"live_buying":False,"publishing":False,
-            "marketplace_api_connections":0,"supplier_stock_requires_owner_evidence":True}}
+            "agents":AGENTS,"runs":runs,"connections":connections,"walmart_gaps":walmart_gaps[-50:],
+            "policy":{"zero_spend":True,"live_buying":False,"publishing":False,
+            "marketplace_api_connections":sum(1 for v in connections.values() if v),
+            "supplier_stock_requires_owner_evidence":True}}
 
 def decide_handoff(db, data):
     ensure(db)
