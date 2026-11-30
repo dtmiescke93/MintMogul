@@ -105,6 +105,7 @@ AGENTS = [
     {"id": "restock-planner", "marketplace": "all", "stage": "handoff", "name": "Restock Planner", "job": "Prepare a conservative purchase quantity and owner-review draft"},
     {"id": "listing-builder", "marketplace": "all", "stage": "handoff", "name": "Listing Builder", "job": "Prepare marketplace-specific listing drafts; never publish"},
     {"id": "sales-monitor", "marketplace": "all", "stage": "learning", "name": "Sales Monitor", "job": "Record actual sell-through, fees, returns and stock outcomes"},
+    {"id": "quality-auditor", "marketplace": "all", "stage": "quality", "name": "Quality and Compliance Auditor", "job": "Reject weak evidence, restricted goods and unsafe sourcing"},
 ]
 # Give every additional source channel its own discovery, demand and competition specialists.
 AGENTS.extend(
