@@ -156,15 +156,16 @@ def add_candidate(db, data):
     high_ticket = str(data.get("segment") or "").lower() == "high_ticket" or str(data.get("category") or "").startswith(HIGH_TICKET_PREFIX)
     category = _clean(data.get("category"),100)
     if high_ticket:
-        if float(data.get("sale_price") or 0) < HIGH_TICKET_MIN_PRICE:
-            raise ValueError("high-ticket lane requires a verified selling price of at least $500")
-        if int(data.get("sold_30d") or 0) < 5:
-            raise ValueError("high-ticket lane requires at least 5 verified completed sales in the last 30 days")
-        if int(data.get("stockout_days") or 0) < 7:
-            raise ValueError("high-ticket lane requires at least 7 verified days of scarcity / stockout")
-        independent = {urlparse(x).netloc.lower() for x in (data.get("evidence_urls") or []) if _url(x)}
-        if len(independent) < HIGH_TICKET_MIN_EVIDENCE:
-            raise ValueError("high-ticket lane requires evidence from at least 3 independent domains")
+        if not data.get("discovery_lead"):
+            if float(data.get("sale_price") or 0) < HIGH_TICKET_MIN_PRICE:
+                raise ValueError("high-ticket lane requires a verified selling price of at least $500")
+            if int(data.get("sold_30d") or 0) < 5:
+                raise ValueError("high-ticket lane requires at least 5 verified completed sales in the last 30 days")
+            if int(data.get("stockout_days") or 0) < 7:
+                raise ValueError("high-ticket lane requires at least 7 verified days of scarcity / stockout")
+            independent = {urlparse(x).netloc.lower() for x in (data.get("evidence_urls") or []) if _url(x)}
+            if len(independent) < HIGH_TICKET_MIN_EVIDENCE:
+                raise ValueError("high-ticket lane requires evidence from at least 3 independent domains")
         category = HIGH_TICKET_PREFIX + category.removeprefix(HIGH_TICKET_PREFIX)
     if len(title) < 3:
         raise ValueError("product title is required")
@@ -314,13 +315,14 @@ def _external_marketplace_discovery(db):
         'walmart': 'site:walmart.com/ip out of stock popular high demand product',
         'ebay': 'site:ebay.com/itm sold out out of stock popular product listing',
     }
+    premium_queries = {
+        'amazon': 'site:amazon.com/dp commercial equipment professional power tools premium electronics high value',
+        'walmart': 'site:walmart.com/ip commercial equipment professional tools premium electronics',
+        'ebay': 'site:ebay.com/itm industrial equipment professional tools specialty hardware high value',
+    }
     added = checked = 0
     for market, query in queries.items():
-        try:
-            results = browser.search(query)[:12]
-        except Exception:
-            continue
-        for item in results:
+        for item in (browser.search(query)[:12] if True else []):
             url = _url(item.get('url') or item.get('link'))
             title = _clean(item.get('title'), 180)
             host = urlparse(url).netloc.lower() if url else ''
@@ -338,7 +340,29 @@ def _external_marketplace_discovery(db):
                 added += 1
             except ValueError:
                 pass
-    return {'search_results_checked': checked, 'unverified_product_leads_added': added}
+    premium_added = 0
+    for market, query in premium_queries.items():
+        try:
+            results = browser.search(query)[:12]
+        except Exception:
+            continue
+        for item in results:
+            url = _url(item.get('url') or item.get('link'))
+            title = _clean(item.get('title'), 180)
+            host = urlparse(url).netloc.lower() if url else ''
+            valid = (market == 'amazon' and host.endswith('amazon.com') and ('/dp/' in url or '/gp/product/' in url)) or (market == 'walmart' and host.endswith('walmart.com') and '/ip/' in url) or (market == 'ebay' and host.endswith('ebay.com') and '/itm/' in url)
+            if not valid or len(title) < 8:
+                continue
+            checked += 1
+            try:
+                add_candidate(db, {'marketplace': market, 'title': title, 'category': 'HIGH-TICKET | unverified',
+                    'product_url': url, 'evidence_urls': [url], 'discovery_lead': True,
+                    'notes': 'High-ticket search lead only. Price, completed sales, stockout, authenticity and supplier stock are unverified. Requires owner evidence before qualification. Search query: ' + query})
+                premium_added += 1
+            except ValueError:
+                pass
+    return {'search_results_checked': checked, 'unverified_product_leads_added': added,
+            'high_ticket_search_leads_added': premium_added}
 
 def _external_supplier_hunt(db):
     """Search wholesale-only supplier leads for each store; never treat search presence as stock proof."""
@@ -390,7 +414,12 @@ def run_cycle(db, external_scan=False):
         demand = score_candidate({**c,"evidence_urls":json.loads(c["evidence_urls"] or "[]")})
         db.x("UPDATE retail_candidates SET demand_score=?,updated=? WHERE id=?",(demand,time.time(),c["id"]))
         proof = len({urlparse(x).netloc.lower() for x in json.loads(c["evidence_urls"] or "[]") if _url(x)})
-        if c["sold_30d"] <= 0 or c["stockout_days"] <= 0 or proof < MIN_EVIDENCE or demand < 0.25:
+        high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
+        min_proof = HIGH_TICKET_MIN_EVIDENCE if high_ticket else MIN_EVIDENCE
+        min_sales = 5 if high_ticket else 1
+        min_stockout = 7 if high_ticket else 1
+        min_price = HIGH_TICKET_MIN_PRICE if high_ticket else 0
+        if c["sold_30d"] < min_sales or c["stockout_days"] < min_stockout or c["sale_price"] < min_price or proof < min_proof or demand < 0.25:
             db.x("UPDATE retail_candidates SET status='needs_evidence',updated=? WHERE id=?",(time.time(),c["id"]))
             continue
         db.x("UPDATE retail_candidates SET status='sourcing',updated=? WHERE id=?",(time.time(),c["id"]))
