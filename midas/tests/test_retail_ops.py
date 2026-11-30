@@ -204,3 +204,25 @@ def test_missing_owner_verification_timestamp_never_qualifies(db):
     result = retail_ops.run_cycle(db)
     assert result["qualified_supplier_matches"] == 0
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+
+
+def test_economics_includes_conservative_downside_and_break_even(db):
+    c = candidate(db)
+    supplier(db, c["id"])
+    row_c = db.one("SELECT * FROM retail_candidates WHERE id=?", (c["id"],))
+    row_s = db.one("SELECT * FROM retail_suppliers WHERE candidate_id=?", (c["id"],))
+    result = retail_ops._economics(row_c, row_s, 0.2)
+    assert result["downside_sale_price"] == 90.0
+    assert result["downside_profit_unit"] < result["profit_unit"]
+    assert result["downside_margin"] < result["margin"]
+    assert result["break_even_price"] > 0
+
+
+def test_downside_unprofitable_offer_is_blocked(db):
+    c = candidate(db)
+    supplier(db, c["id"], stock=100)
+    db.x("UPDATE retail_suppliers SET unit_cost=90, shipping_total=100 WHERE candidate_id=?", (c["id"],))
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+    assert db.one("SELECT status FROM retail_suppliers")["status"] == "needs_review"
