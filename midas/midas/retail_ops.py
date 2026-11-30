@@ -222,9 +222,18 @@ def _listing_draft(c, s, e):
         "publish_status": "NOT_PUBLISHED"
     }
 
-def run_cycle(db):
+def _external_walmart_scan(db):
+    """Run the existing read-only Walmart Assortment Growth and supplier-gap scanner when configured."""
+    from . import connectors, walmart_gaps
+    wm = connectors.get("walmart")
+    if not (wm and wm.configured()):
+        return {"skipped": "Walmart Seller Center API credentials not configured"}
+    return walmart_gaps.scan(db, wm=wm, limit=25)
+
+def run_cycle(db, external_scan=False):
     ensure(db)
     started = time.time()
+    external = _external_walmart_scan(db) if external_scan else {"not_run": True}
     candidates = db.q("SELECT * FROM retail_candidates WHERE status NOT IN ('rejected','closed') ORDER BY created DESC LIMIT 500")
     qualified = suppliers_checked = handoffs = 0
     for c in candidates:
@@ -260,7 +269,7 @@ def run_cycle(db):
         db.x("UPDATE retail_candidates SET status=?,updated=? WHERE id=?",(state,time.time(),c["id"]))
     summary = {"agents":len(AGENTS),"discovery_bots":9,"sourcing_bots":9,"handoff_agents":5,
                "live_marketplace_connections":0,"external_supplier_verification":False,
-               "spending_enabled":False,"publishing_enabled":False}
+               "spending_enabled":False,"publishing_enabled":False,"external_scans":external}
     rid = db.insert("retail_runs",started=started,finished=time.time(),candidates_seen=len(candidates),
                     candidates_qualified=qualified,suppliers_checked=suppliers_checked,
                     handoffs_created=handoffs,summary=summary)
