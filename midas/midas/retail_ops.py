@@ -248,12 +248,13 @@ def run_cycle(db):
             qualified += 1
             draft = _listing_draft(c,s,result)
             now = time.time()
-            db.x("""INSERT OR IGNORE INTO retail_handoffs(candidate_id,supplier_id,marketplace,quantity,
-                expected_revenue,expected_profit,status,listing_draft,created,updated)
-                VALUES(?,?,?,?,?,?,'owner_review_required',?,?,?)""",
-                (c["id"],s["id"],c["marketplace"],result["quantity"],result["expected_revenue"],
-                 result["expected_profit"],json.dumps(draft),now,now))
-            if db.one("SELECT id FROM retail_handoffs WHERE candidate_id=? AND supplier_id=?",(c["id"],s["id"])):
+            exists = db.one("SELECT id FROM retail_handoffs WHERE candidate_id=? AND supplier_id=?", (c["id"],s["id"]))
+            if not exists:
+                db.x("""INSERT INTO retail_handoffs(candidate_id,supplier_id,marketplace,quantity,
+                    expected_revenue,expected_profit,status,listing_draft,created,updated)
+                    VALUES(?,?,?,?,?,?,"owner_review_required",?,?,?)""",
+                    (c["id"],s["id"],c["marketplace"],result["quantity"],result["expected_revenue"],
+                     result["expected_profit"],json.dumps(draft),now,now))
                 handoffs += 1
         state = "ready_for_owner_review" if db.one("SELECT id FROM retail_handoffs WHERE candidate_id=?",(c["id"],)) else "sourcing"
         db.x("UPDATE retail_candidates SET status=?,updated=? WHERE id=?",(state,time.time(),c["id"]))
@@ -281,7 +282,7 @@ def snapshot(db):
 def decide_handoff(db, data):
     ensure(db)
     hid = int(data.get("handoff_id") or 0)
-    action = _clean(data.get("action"),30)
+    action = _clean(data.get("decision"),30)
     if action not in ("approve_for_manual_review","reject"):
         raise ValueError("allowed actions: approve_for_manual_review or reject")
     row = db.one("SELECT * FROM retail_handoffs WHERE id=?",(hid,))
