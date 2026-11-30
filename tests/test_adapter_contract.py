@@ -10,7 +10,8 @@ from hq.adapter_contract import (
 
 class FakeAdapter:
     def __init__(self, failures=0):
-        self.spec = AdapterSpec("fake", "1", read_operations=("search",), terms_reviewed=True,\n                                approved_read_only=True, rate_limit_per_minute=600,
+        self.spec = AdapterSpec("fake", "1", read_operations=("search",), terms_reviewed=True,
+                                approved_read_only=True, rate_limit_per_minute=600,
                                 policy=RetryPolicy(max_attempts=3, base_delay_seconds=0,
                                                    max_delay_seconds=0, timeout_seconds=2))
         self.failures = failures
