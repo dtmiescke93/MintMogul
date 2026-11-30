@@ -53,7 +53,11 @@ def sweep_slug_packages(db, data_dir, slug: str, keep_n: int = DEFAULTS["keep_va
     validated = [r["id"] for r in rows if r["status"] == "validated"][:keep_n]
     freed = files = 0
     for r in rows:
-        if r["id"] in validated or r["id"] in referenced or not r["package_path"]:
+        # Keep draft/pending-review/building packages intact: they may be waiting for owner review.
+        # Only remove explicitly rejected/superseded/archived packages, or old validated versions.
+        if r["status"] not in ("validated", "rejected", "superseded", "archived"):
+            continue
+        if (r["status"] == "validated" and r["id"] in validated) or r["id"] in referenced or not r["package_path"]:
             continue
         p = Path(r["package_path"])
         try:
@@ -117,7 +121,11 @@ class Janitor:
             r = sweep_slug_packages(self.db, self.data, slug_row["slug"], int(self.cfg["keep_validated_versions"]))
             freed, files = freed + r["bytes"], files + r["files"]
         gen = self.data / "generated"
-        live = {r[0] for r in self.db.q("SELECT DISTINCT slug FROM products WHERE status='validated'")}
+        # A generated folder may hold a draft or pending owner-review product. Protect every
+        # non-terminal product; only stale folders with no active product record are disposable.
+        live = {r[0] for r in self.db.q(
+            "SELECT DISTINCT slug FROM products WHERE status NOT IN ('rejected','archived')"
+        )}
         dirs = 0
         if gen.exists():
             for d in gen.iterdir():
