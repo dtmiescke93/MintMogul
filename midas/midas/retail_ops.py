@@ -117,6 +117,16 @@ AGENTS.extend(
         ("Competition / Price Auditor", "Compare active offers, seller depth, price history and resale spread"),
     ), 1)
 )
+AGENTS.extend(
+    {"id": f"{channel}-premium-scout-{i}", "marketplace": channel, "stage": "high_ticket_discovery",
+     "name": name, "job": job}
+    for channel in MARKETPLACES if channel not in {"amazon", "walmart", "ebay"}
+    for i, (name, job) in enumerate((
+        ("Premium Product Scout", "Find high-value professional, commercial and specialist products"),
+        ("High-Value Demand Analyst", "Seek completed sales, realized prices and buyer demand"),
+        ("Authenticity / Competition Auditor", "Check condition, provenance, warranty and competing supply"),
+    ), 1)
+)
 
 DDL = """
 CREATE TABLE IF NOT EXISTS retail_candidates (
