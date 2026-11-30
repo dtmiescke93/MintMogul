@@ -12,24 +12,31 @@ async function retailLoad(){
   const d=await api("/api/retail"); DATA=d||DATA;
   const c=DATA.candidates||[],s=DATA.suppliers||[],h=DATA.handoffs||[];
   const counts=DATA.counts||{};
+  const highTicket=c.filter(x=>String(x.category||"").startsWith("HIGH-TICKET | "));
   $("rt-kpis").innerHTML=[
     ["Candidates",c.length,"All marketplace candidates"],
     ["Needs evidence",counts.needs_evidence||0,"Not eligible for sourcing yet"],
+    ["High-ticket leads",highTicket.length,"Premium product research queue"],
     ["Supplier offers",s.length,"Stock and identity need evidence"],
     ["Owner-review handoffs",h.filter(x=>["owner_review_required","approved_for_manual_review"].includes(x.status)).length,"No orders are placed"]
   ].map(x=>'<div class="card kpi"><div class="label">'+x[0]+'</div><div class="value">'+x[1]+'</div><div class="foot">'+x[2]+'</div></div>').join("");
   const groups=["amazon","walmart","ebay"];
   $("rt-agents").innerHTML=groups.map(m=>{
     const a=(DATA.agents||[]).filter(x=>x.marketplace===m);
-    return '<div class="rt-agent-group"><b>'+m.toUpperCase()+'</b><div>'+a.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>';
+    const standard=a.filter(x=>x.stage==="discovery"||x.stage==="sourcing");
+    const premium=a.filter(x=>x.stage==="high_ticket_discovery"||x.stage==="high_ticket_sourcing");
+    return '<div class="rt-agent-group"><b>'+m.toUpperCase()+' · STANDARD</b><div>'+standard.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>'+
+      '<div class="rt-agent-group premium-agent-group"><b>'+m.toUpperCase()+' · HIGH TICKET</b><div>'+premium.map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>';
   }).join("")+'<div class="rt-agent-group"><b>SHARED CONTROL</b><div>'+(DATA.agents||[]).filter(x=>x.marketplace==="all").map(x=>'<span title="'+escR(x.job)+'">'+escR(x.name)+'</span>').join("")+'</div></div>';
   const con=DATA.connections||{};
   const labels=[["Amazon catalog research API",con.amazon_product_research],["Walmart Assortment Growth API",con.walmart_assortment_growth],["eBay completed-sale research API",con.ebay_completed_sales_research],["eBay seller listing API",con.ebay_seller_api],["CJ Dropshipping supplier API",con.cj_supplier_api]];
   $("rt-connectors").innerHTML='<div class="table-wrap"><table class="tbl"><tr><th>Connection</th><th>Status</th><th>What it enables</th></tr>'+labels.map((x,i)=>'<tr><td class="name">'+x[0]+'</td><td>'+(x[1]?'<span class="pill good">Credentials found</span>':'<span class="pill warn">Not configured</span>')+'</td><td>'+(i===0?'Amazon product research feed':i===1?'Seller-account demand and assortment gaps':i===2?'Completed-sale research adapter not integrated':i===3?'eBay seller listing / order operations':'CJ catalog is used by the Walmart gap scanner')+'</td></tr>').join("")+'</table></div><div class="sub">Important: Amazon product-catalog research and eBay completed-sale research adapters are not integrated yet. eBay seller credentials are not sold-comps data. No API secrets are displayed here.</div>';
   const wg=DATA.walmart_gaps||[];
   $("rt-external-walmart").innerHTML=wg.length?'<div class="table-wrap"><table class="tbl"><tr><th>Walmart recommendation</th><th>Supplier lead</th><th class="num">Price</th><th class="num">Supplier margin</th><th>Status</th></tr>'+wg.slice(-30).reverse().map(x=>'<tr><td class="name">'+escR(x.title)+'<div class="sub">'+escR(x.gap||"Assortment gap")+' · GTIN '+escR(x.gtin||"—")+'</div></td><td>'+escR(x.best_source?.source||"—")+'</td><td class="num">'+fmt$(x.price,2)+'</td><td class="num">'+pct(x.best_source?.margin)+'</td><td>'+escR(statusLabel(x.status))+'</td></tr>').join("")+'</table></div>':'<div class="empty">No Walmart gap recommendations saved. Run the loop; the Seller Center scanner will run only if its API credentials are configured.</div>';
+  $("rt-high-ticket-candidates").innerHTML='<tr><th>Marketplace / premium product</th><th class="num">Price</th><th class="num">Sold 30d</th><th class="num">Scarcity days</th><th>Status</th></tr>'+
+    (highTicket.map(x=>'<tr><td class="name">'+escR(x.marketplace.toUpperCase())+' · '+escR(x.title)+(x.product_url?' <a target="_blank" rel="noopener" href="'+escR(x.product_url)+'">↗</a>':'')+'</td><td class="num">'+fmt$(x.sale_price,2)+'</td><td class="num">'+fmtN(x.sold_30d)+'</td><td class="num">'+fmtN(x.stockout_days)+'</td><td>'+escR(statusLabel(x.status))+'</td></tr>').join("")||'<tr><td colspan="5" class="empty">No high-ticket leads yet. Use the high-ticket intake toggle or run external discovery.</td></tr>');
   const old=val("rt-candidate-select");
-  $("rt-candidate-select").innerHTML='<option value="">Select a product candidate</option>'+c.map(x=>'<option value="'+x.id+'">#'+x.id+' · '+escR(x.marketplace.toUpperCase())+' · '+escR(x.title)+'</option>').join("");
+  $("rt-candidate-select").innerHTML='<option value="">Select a product candidate</option>'+c.map(x=>'<option value="'+x.id+'">#'+x.id+' · '+(String(x.category||"").startsWith("HIGH-TICKET | ")?"HIGH TICKET · ":"")+escR(x.marketplace.toUpperCase())+' · '+escR(x.title)+'</option>').join("");
   if(c.some(x=>String(x.id)===old))$("rt-candidate-select").value=old;
   $("rt-candidates").innerHTML='<tr><th>Marketplace / product</th><th class="num">Demand</th><th class="num">Sold 30d</th><th class="num">OOS days</th><th>Status</th></tr>'+
     (c.map(x=>'<tr><td class="name">'+escR(x.marketplace.toUpperCase())+' · '+escR(x.title)+(x.product_url?' <a target="_blank" rel="noopener" href="'+escR(x.product_url)+'">↗</a>':'')+'</td><td class="num">'+pct(x.demand_score)+'</td><td class="num">'+fmtN(x.sold_30d)+'</td><td class="num">'+fmtN(x.stockout_days)+'</td><td>'+escR(statusLabel(x.status))+(x.rejection_reason?' · '+escR(x.rejection_reason):'')+'</td></tr>').join("")||'<tr><td colspan="5" class="empty">No product candidates yet. Add one with evidence above.</td></tr>');
@@ -58,10 +65,10 @@ async function retailLoad(){
 async function retailAddCandidate(){
  try{
   const evidence=val("rt-evidence").split(/\n+/).map(x=>x.trim()).filter(Boolean);
-  const b={action:"add_candidate",marketplace:val("rt-market"),title:val("rt-title"),category:val("rt-category"),product_url:val("rt-product-url"),image_url:val("rt-image-url"),sale_price:num("rt-sale-price"),sold_30d:num("rt-sold"),stockout_days:num("rt-oos"),seller_count:num("rt-sellers"),price_trend_pct:Number(val("rt-trend"))||0,evidence_urls:evidence,notes:val("rt-notes")};
+  const b={action:"add_candidate",marketplace:val("rt-market"),title:val("rt-title"),category:val("rt-category"),segment:$("rt-high-ticket").checked?"high_ticket":"standard",product_url:val("rt-product-url"),image_url:val("rt-image-url"),sale_price:num("rt-sale-price"),sold_30d:num("rt-sold"),stockout_days:num("rt-oos"),seller_count:num("rt-sellers"),price_trend_pct:Number(val("rt-trend"))||0,evidence_urls:evidence,notes:val("rt-notes")};
   const r=await api("/api/retail",b);if(!r.ok)throw new Error(r.error||"Could not add candidate");
-  $("rt-candidate-note").textContent="Candidate #"+r.candidate.id+" added. It must pass the evidence threshold before supplier sourcing.";
-  ["rt-title","rt-category","rt-product-url","rt-image-url","rt-evidence","rt-notes"].forEach(id=>$(id).value="");
+  $("rt-candidate-note").textContent="Candidate #"+r.candidate.id+" added to the "+(b.segment==="high_ticket"?"HIGH-TICKET":"standard")+" lane. It must pass all evidence and risk gates before handoff.";
+  ["rt-title","rt-category","rt-product-url","rt-image-url","rt-evidence","rt-notes"].forEach(id=>$(id).value=""); $("rt-high-ticket").checked=false;
   await retailLoad();
  }catch(e){toast("Candidate: "+e.message);}
 }
