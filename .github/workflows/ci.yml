@@ -20,7 +20,7 @@ jobs:
         run: ruff check mintmogul catalog tests hq/integrations.py hq/adapter_contract.py hq/commerce_targets.py 2>&1 | tee ruff.log
         shell: bash -o pipefail {0}
       - name: Security scan (bandit)
-        run: bandit -q -r mintmogul catalog hq/integrations.py hq/adapter_contract.py -x '*/tests/*' 2>&1 | tee bandit.log
+        run: bandit -q -r mintmogul catalog hq/integrations.py hq/adapter_contract.py hq/commerce_targets.py -x '*/tests/*' 2>&1 | tee bandit.log
         shell: bash -o pipefail {0}
       - name: Dependency audit (pip-audit)
         run: pip-audit -r <(echo "jsonschema>=4.0") 2>&1 | tee audit.log
