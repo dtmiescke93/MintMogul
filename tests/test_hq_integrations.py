@@ -51,7 +51,7 @@ def test_commerce_api_families_are_inventoried_but_never_enabled(tmp_path):
         "amazon_creators", "amazon_ads", "walmart_supplier", "walmart_connect",
         "walmart_affiliate", "ebay_buy_browse", "ebay_partner", "target_plus",
         "tiktok_shop", "impact", "cj_affiliate", "awin", "rakuten",
-        "flexoffers", "avantlink", "partnerize", "partnerstack", "skimlinks", "sovrn",
+        "flexoffers", "avantlink", "partnerize", "partnerstack", "skimlinks", "sovrn", "google_merchant", "pinterest_catalog",
     }
     assert required <= keys
     registry = IntegrationRegistry(SPECS, tmp_path / "all-integrations.sqlite3")
