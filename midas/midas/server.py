@@ -334,6 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "auth"})
             route = {
                 "/api/overview": lambda: overview(),
+                "/api/retail": lambda: __import__("midas.retail_ops", fromlist=["snapshot"]).snapshot(get_db()),
                 "/api/products": lambda: products(q.get("status")),
                 "/api/pipeline": lambda: pipeline(),
                 "/api/creatives": lambda: get_db().q(
@@ -512,6 +513,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def route_post(self, path, b):
         db, e = get_db(), get_engine()
+        if path == "/api/retail":
+            from . import retail_ops
+            action = b.get("action", "snapshot")
+            if action == "add_candidate":
+                return retail_ops.add_candidate(db, b)
+            if action == "add_supplier":
+                return retail_ops.add_supplier(db, b)
+            if action == "run":
+                return retail_ops.run_cycle(db)
+            if action == "decide":
+                return retail_ops.decide_handoff(db, b)
+            if action == "outcome":
+                return retail_ops.record_outcome(db, b)
+            if action == "supplier_links":
+                candidate = db.one("SELECT * FROM retail_candidates WHERE id=?", (int(b.get("candidate_id") or 0),))
+                if not candidate:
+                    return {"error": "candidate not found"}
+                return retail_ops.supplier_search_links(candidate)
+            return retail_ops.snapshot(db)
         if path == "/api/engine":
             a = b.get("action")
             if a == "pause":
