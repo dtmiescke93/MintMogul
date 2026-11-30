@@ -178,7 +178,7 @@ def add_candidate(db, data):
         raise ValueError("a direct marketplace product or listing URL is required")
     host = urlparse(product_url).netloc.lower()
     expected_host = {"amazon": "amazon.com", "walmart": "walmart.com", "ebay": "ebay.com"}[market]
-    if not host.endswith(expected_host):
+    if host != expected_host and not host.endswith("." + expected_host):
         raise ValueError("product URL must belong to the selected marketplace")
     evidence = list(dict.fromkeys(_url(x) for x in (data.get("evidence_urls") or [])[:8]))
     evidence = [x for x in evidence if x]
@@ -343,9 +343,9 @@ def _external_marketplace_discovery(db):
             host = urlparse(url).netloc.lower() if url else ''
             if not url or len(title) < 8:
                 continue
-            valid = (market == 'amazon' and ('amazon.com' in host) and ('/dp/' in url or '/gp/product/' in url)) or (
-                market == 'walmart' and 'walmart.com' in host and '/ip/' in url) or (
-                market == 'ebay' and 'ebay.com' in host and '/itm/' in url)
+            valid = (market == 'amazon' and (host == 'amazon.com' or host.endswith('.amazon.com')) and ('/dp/' in url or '/gp/product/' in url)) or (
+                market == 'walmart' and (host == 'walmart.com' or host.endswith('.walmart.com')) and '/ip/' in url) or (
+                market == 'ebay' and (host == 'ebay.com' or host.endswith('.ebay.com')) and '/itm/' in url)
             if not valid:
                 continue
             checked += 1
