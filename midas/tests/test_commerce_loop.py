@@ -29,3 +29,38 @@ def test_sourcing_tick_runs_existing_retail_pipeline_without_external_actions():
     assert result["summary"]["publishing_enabled"] is False
     assert "pipeline" in result
     db.close()
+
+
+
+def test_daily_commerce_stages_are_routed_through_guard(monkeypatch):
+    from midas import programs, realestate, re_global, replica, syndicate, walmart_gaps
+
+    calls = []
+    def fake(name):
+        return lambda db: calls.append(name) or {"ok": True}
+
+    monkeypatch.setattr(syndicate, "daily_batch", fake("syndicate"))
+    monkeypatch.setattr(syndicate, "setup_tasks", fake("marketplace_setup"))
+    monkeypatch.setattr(walmart_gaps, "scan", fake("walmart_gaps"))
+    monkeypatch.setattr(walmart_gaps, "restock_check", fake("wfs_restock"))
+    monkeypatch.setattr(programs, "daily", fake("programs"))
+    monkeypatch.setattr(realestate, "run", fake("real_estate"))
+    monkeypatch.setattr(re_global, "run", fake("real_estate_global"))
+    monkeypatch.setattr(replica, "scout", fake("replica"))
+    monkeypatch.setattr(replica, "learn", fake("replica_learn"))
+
+    db = DB(":memory:", quiet=True)
+    guarded_calls = []
+    def guarded(name, fn, *args):
+        guarded_calls.append(name)
+        return fn(*args)
+
+    result = commerce_loop.daily_live(db, guarded)
+    expected = [
+        "syndicate", "marketplace_setup", "walmart_gaps", "wfs_restock",
+        "programs", "real_estate", "real_estate_global", "replica", "replica_learn",
+    ]
+    assert calls == expected
+    assert guarded_calls == expected
+    assert "pipeline" in result
+    db.close()
