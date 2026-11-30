@@ -86,10 +86,11 @@ class IntegrationRegistry:
     """Registry + durable probe history. No provider is called by this class."""
 
     def __init__(self, specs: Iterable[IntegrationSpec] = SPECS, db_path: str | Path = DB_PATH):
+        specs = tuple(specs)
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._specs = {s.key: s for s in specs}
-        if len(self._specs) != len(tuple(specs)):
+        if len(self._specs) != len(specs):
             raise ValueError("duplicate integration key")
         self._init_db()
 
