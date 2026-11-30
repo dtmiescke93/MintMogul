@@ -94,7 +94,7 @@ class Scanner(unittest.TestCase):
             scanner.gather_signals = orig_sig
         titles = {r["title"]: r["status"] for r in db.q("SELECT title, status FROM opportunities")}
         self.assertIn("Meal Planner", titles)
-        self.assertEqual(titles.get("Nike shoes"), "rejected")
+        self.assertEqual(titles.get("Counterfeit Nike shoes"), "rejected")
 
 
 class Allocation(unittest.TestCase):
