@@ -50,6 +50,8 @@ async function retailLoad(){
     DATA.runs.map(r=>'<tr><td>#'+r.id+'</td><td>'+r.candidates_seen+'</td><td>'+r.suppliers_checked+'</td><td>'+r.candidates_qualified+'</td><td>'+r.handoffs_created+'</td></tr>').join("")+'</table></div>'+
     '<div class="sub mt">Actual sales and costs are recorded separately from estimates. '+(DATA.policy?.marketplace_api_connections||0)+' live marketplace API connections currently configured.</div>':
     '<div class="empty">No sourcing runs yet. Run the loop after adding candidates and supplier offers.</div>';
+    $("rt-learning").innerHTML += '<h4 class="mt">Actual results by marketplace and category</h4>'+
+      ((DATA.learning||[]).map(x=>'<div class="rt-learning-row"><b>'+escR(x.marketplace.toUpperCase())+' · '+escR(x.category||'uncategorized')+'</b><span>'+fmtN(x.samples)+' samples · '+fmtN(x.units_sold)+' / '+fmtN(x.planned_units)+' units sold ('+pct(x.sell_through)+')</span><strong>'+fmt$(x.profit,2)+' actual profit</strong></div>').join("")||'<div class="sub">No actual sales recorded yet. Estimates do not train the model; only owner-entered actual outcomes do.</div>');
   $("rt-run-status").textContent=(DATA.policy?.zero_spend?"Zero-spend protection active. ":"")+
     "Live marketplace API connections: "+(DATA.policy?.marketplace_api_connections||0)+". No autonomous purchasing or listing publication.";
 }
