@@ -6,6 +6,13 @@ The catalog is passive: it performs no network requests, auth, account enrollmen
 from __future__ import annotations
 
 from typing import Any
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+_MIDAS_PATH = str(_ROOT / "midas")
+if _MIDAS_PATH not in sys.path:
+    sys.path.insert(0, _MIDAS_PATH)
 
 # These are distinct platform-level adapter surfaces. Program entries (90) are loaded
 # from midas.programs.P; platform surfaces (9) are separate from those program records.
