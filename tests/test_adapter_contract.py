@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from hq.adapter_contract import (
-    AdapterRuntime, AdapterSpec, CircuitOpenError, PermanentIntegrationError,
+    AdapterRuntime, AdapterSpec, PermanentIntegrationError,
     RetryPolicy, TransientIntegrationError,
 )
 
