@@ -151,11 +151,12 @@
         </div>
       </div>
 
-      <div class="card mt" id="r-image-studio">
-        <div class="card-head"><div><h3>Retail Product Image Studio</h3><div class="sub">Professional product-image preparation: marketplace presets, precise framing, color controls, studio backgrounds and gallery exports. Processing stays on this device; original photo is never overwritten.</div></div><span class="pill info">ZERO COST</span></div>
+      <div class="card mt retail-studio" id="r-image-studio">
+        <div class="retail-studio-head"><div><div class="retail-eyebrow">MINTMOGUL CREATIVE LAB</div><h2>Product image studio</h2><p>Build clean, consistent product imagery for retail listings. Keep the real product accurate, then prepare a polished image set.</p></div><div class="retail-trust"><span class="retail-dot"></span> On-device editing · No upload · No subscription</div></div>
+        <div class="retail-steps"><div><b>01</b><span>Upload product</span></div><div><b>02</b><span>Choose retail preset</span></div><div><b>03</b><span>Fine-tune & export</span></div></div>
         <div class="studio-grid">
-          <div class="studio-controls">
-            <label>Upload original product photo<input class="in" id="rs-file" type="file" accept="image/*"></label>
+          <div class="studio-controls retail-panel">
+            <div class="retail-upload"><div class="retail-upload-icon">＋</div><strong>Start with your product photo</strong><span>JPG, PNG, WebP or AVIF · up to 20 MB</span><label class="retail-upload-button" for="rs-file">Choose photo</label><input id="rs-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></div>
             <div class="studio-note">Best result: upload a transparent PNG cutout. If your photo has a background, remove it first with <a href="https://bg0.dev/product-photo-background-remover" target="_blank" rel="noopener">BG0 (free, runs in your browser)</a>, then upload its transparent PNG here. Image stays on this device.</div>
             <label>Marketplace preset<select class="in" id="rs-preset"><option value="amazon">Amazon · square white hero</option><option value="walmart">Walmart · square white hero</option><option value="shopify">Shopify · square product image</option><option value="gallery">Retail gallery · portrait</option><option value="banner">Wide banner · 16:9</option></select></label>
             <label>Canvas format<select class="in" id="rs-format"><option value="square">Square · 1:1</option><option value="portrait">Portrait · 4:5</option><option value="landscape">Landscape · 16:9</option></select></label>
@@ -176,7 +177,7 @@
             <div class="studio-actions"><button class="btn primary" id="rs-download">Export main image</button><button class="btn" id="rs-download-detail">Export feature graphic</button><button class="btn" id="rs-gallery">Export gallery set</button></div>
             <div class="studio-note" id="rs-status" role="status">Upload a photo to begin. Exports are generated on-device; nothing is uploaded.</div>
           </div>
-          <div class="studio-preview-wrap"><div class="studio-preview-label">LIVE PREVIEW</div><canvas id="rs-canvas" width="1200" height="1200" aria-label="Product image preview"></canvas><div class="studio-note">The clean hero export contains no added claims or promotional text. Feature graphics use only the text you enter. Check the final crop and product accuracy before listing.</div></div>
+          <div class="studio-preview-wrap retail-preview"><div class="retail-preview-head"><div><div class="retail-eyebrow">LIVE CANVAS</div><strong>Listing image preview</strong></div><span class="retail-live">LIVE</span></div><div class="retail-canvas-stage"><canvas id="rs-canvas" width="1200" height="1200" aria-label="Product image preview"></canvas></div><div class="retail-preview-foot"><span>Original product photo is preserved</span><span>Preview updates as you edit</span></div><div class="studio-note">Marketplace presets are starting points, not compliance certification. Review final dimensions, background, crop and product accuracy before publishing.</div></div>
         </div>
       </div>
       <div class="card mt">
