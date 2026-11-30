@@ -85,7 +85,12 @@ def build_target_map() -> dict[str, Any]:
             mode = "platform_api"
         else:
             key = _provider_for(target["platform"], target["name"], SITE_PROVIDER.get(target["platform"]))
-            mode = "api_backed_program" if key else "program_enrollment_only"
+            is_api_program = (
+                target.get("activation_path") == "api"
+                or "api" in target["name"].lower()
+                or "product opportunity explorer" in target["name"].lower()
+            )
+            mode = "api_backed_program" if key and is_api_program else "program_enrollment_only"
         provider = PROVIDERS.get(key) if key else None
         mapped.append({
             **target,
@@ -106,7 +111,8 @@ def build_target_map() -> dict[str, Any]:
         "program_count": sum(r["kind"] == "program" for r in mapped),
         "platform_adapter_count": sum(r["kind"] == "platform_adapter" for r in mapped),
         "provider_api_family_count": len(provider_keys),
-        "mapped_api_target_count": sum(bool(r["provider_key"]) for r in mapped),
+        "mapped_api_target_count": sum(r["integration_mode"] in {"platform_api", "api_backed_program"} for r in mapped),
+        "provider_mapped_target_count": sum(bool(r["provider_key"]) for r in mapped),
         "program_only_count": sum(r["integration_mode"] == "program_enrollment_only" for r in mapped),
         "enabled_count": 0,
         "write_enabled_count": 0,
