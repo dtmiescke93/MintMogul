@@ -95,6 +95,10 @@ def test_owner_approval_is_manual_only_and_outcome_is_separate(db):
     })
     assert outcome["outcome"]["actual_profit"] == 150
     assert db.one("SELECT status FROM retail_handoffs WHERE id=?", (hid,))["status"] == "outcome_recorded"
+    learned = db.one("SELECT samples,units_sold,planned_units FROM retail_learning WHERE marketplace='amazon'")
+    assert learned["samples"] == 1
+    assert learned["units_sold"] == 3
+    assert learned["planned_units"] > 0
 
 
 def test_zero_stock_supplier_does_not_pass(db):
