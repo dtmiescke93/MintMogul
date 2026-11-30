@@ -9,7 +9,7 @@ import json
 import math
 import re
 import time
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 MARKETPLACES = ("amazon", "walmart", "ebay")
 MIN_MARGIN = 0.15
@@ -112,7 +112,7 @@ def score_candidate(c):
     oos = max(0, int(c.get("stockout_days") or 0))
     sellers = max(0, int(c.get("seller_count") or 0))
     trend = float(c.get("price_trend_pct") or 0)
-    evidence = len([x for x in c.get("evidence_urls", []) if _url(x)])
+    evidence = len({urlparse(x).netloc.lower() for x in c.get("evidence_urls", []) if _url(x)})
     demand = min(sold / 60, 1) * 0.42
     scarcity = min(oos / 21, 1) * 0.25
     trend_score = min(max(trend, 0), 50) / 50 * 0.13
@@ -131,10 +131,13 @@ def add_candidate(db, data):
     bad = _restricted(title, _clean(data.get("category"), 100))
     if bad:
         raise ValueError(f"restricted product category flagged: {bad}")
-    evidence = [_url(x) for x in (data.get("evidence_urls") or [])[:8]]
+    product_url = _url(data.get("product_url"))
+    if not product_url:
+        raise ValueError("a direct marketplace product or listing URL is required")
+    evidence = list(dict.fromkeys(_url(x) for x in (data.get("evidence_urls") or [])[:8]))
     evidence = [x for x in evidence if x]
     now = time.time()
-    vals = (market, title, _clean(data.get("category"),100), _url(data.get("product_url")),
+    vals = (market, title, _clean(data.get("category"),100), product_url,
             _url(data.get("image_url")), max(0,float(data.get("sale_price") or 0)),
             max(0,int(data.get("sold_30d") or 0)), max(0,int(data.get("stockout_days") or 0)),
             max(0,int(data.get("seller_count") or 0)), float(data.get("price_trend_pct") or 0),
@@ -196,9 +199,11 @@ def _economics(c, s):
 
 def _analyse_supplier(db, c, s):
     e = _economics(c,s)
-    proof_count = len(json.loads(c["evidence_urls"] or "[]")) + (1 if s["evidence_url"] else 0)
+    proof_urls = json.loads(c["evidence_urls"] or "[]") + ([s["evidence_url"]] if s["evidence_url"] else [])
+    proof_count = len({urlparse(x).netloc.lower() for x in proof_urls if _url(x)})
     flags = []
-    if not s["verified"]: flags.append("supplier not independently verified")
+    if float(s["unit_cost"] or 0) <= 0: flags.append("supplier unit cost missing")
+    if not s["verified"]: flags.append("supplier legitimacy and stock not owner-verified")
     if not s["exact_match"]: flags.append("exact product match not confirmed")
     if not s["stock_qty"]: flags.append("no confirmed stock quantity")
     if s["stock_qty"] < s["moq"]: flags.append("stock below MOQ")
@@ -243,7 +248,7 @@ def run_cycle(db, external_scan=False):
             continue
         demand = score_candidate({**c,"evidence_urls":json.loads(c["evidence_urls"] or "[]")})
         db.x("UPDATE retail_candidates SET demand_score=?,updated=? WHERE id=?",(demand,time.time(),c["id"]))
-        proof = len(json.loads(c["evidence_urls"] or "[]"))
+        proof = len({urlparse(x).netloc.lower() for x in json.loads(c["evidence_urls"] or "[]") if _url(x)})
         if c["sold_30d"] <= 0 or c["stockout_days"] <= 0 or proof < MIN_EVIDENCE or demand < 0.25:
             db.x("UPDATE retail_candidates SET status='needs_evidence',updated=? WHERE id=?",(time.time(),c["id"]))
             continue
