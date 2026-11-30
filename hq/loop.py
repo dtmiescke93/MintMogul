@@ -55,6 +55,11 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
                                 "health": _health(f"http://127.0.0.1:{mm_port or os.environ.get('PORT', '8080')}/health")},
                   "midas": {**brand.BUSINESSES["midas"], "pnl": md,
                             "health": _health(f"http://127.0.0.1:{midas_port or os.environ.get('MIDAS_PORT', '8787')}/health")}}}
+    try:                                              # one Goldloop view of the complete MIDAS retail lifecycle
+        from midas import commerce_loop
+        status["commerce"] = commerce_loop.snapshot(mdb)
+    except Exception as e:
+        mdb.log("warn", "hq", f"commerce pipeline snapshot: {e}")
     try:                                              # what worked becomes what's next (daily)
         from hq import feeder
         nxt = feeder.run(mdb)
