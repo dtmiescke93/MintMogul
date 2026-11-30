@@ -1,0 +1,31 @@
+from midas.db import DB
+from midas import commerce_loop
+
+
+def test_commerce_loop_snapshot_exposes_end_to_end_stages_and_guardrails():
+    db = DB(":memory:", quiet=True)
+    snapshot = commerce_loop.snapshot(db)
+    assert set(snapshot["stages"]) >= {
+        "discovered", "evidence_pending", "sourcing", "owner_review",
+        "handoffs_pending", "outcomes_recorded", "rejected",
+    }
+    assert set(snapshot["programs"]) == {"tracked", "locally_qualified", "owner_tasks_queued"}
+    assert snapshot["policy"]["auction_sources"] is False
+    assert snapshot["policy"]["zero_spend_research"] is True
+    assert snapshot["policy"]["autonomous_purchasing"] is False
+    assert snapshot["policy"]["autonomous_supplier_contact"] is False
+    assert snapshot["policy"]["autonomous_listing_publication"] is False
+    assert snapshot["policy"]["estimates_count_as_actual_sales"] is False
+    db.close()
+
+
+def test_sourcing_tick_runs_existing_retail_pipeline_without_external_actions():
+    db = DB(":memory:", quiet=True)
+    result = commerce_loop.sourcing_tick(db, external_scan=False)
+    assert result["ok"] is True
+    assert result["candidates_seen"] == 0
+    assert result["handoffs_created"] == 0
+    assert result["summary"]["spending_enabled"] is False
+    assert result["summary"]["publishing_enabled"] is False
+    assert "pipeline" in result
+    db.close()
