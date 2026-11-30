@@ -37,6 +37,8 @@ SPECS = (
     IntegrationSpec("sambanova", "ai", ("SAMBANOVA_API_KEY",), "hq.freebrain", "api_key"),
     IntegrationSpec("nvidia", "ai", ("NVIDIA_API_KEY",), "hq.freebrain", "api_key"),
     IntegrationSpec("mistral", "ai", ("MISTRAL_API_KEY",), "hq.freebrain", "api_key"),
+    IntegrationSpec("deepseek", "ai_metered", ("DEEPSEEK_API_KEY",), "hq.freebrain", "api_key",
+                    notes="Optional metered DeepSeek API. Requires DEEPSEEK_ENABLED=true; disabled by default. Not a free API tier."),
     IntegrationSpec("openrouter", "ai", ("OPENROUTER_API_KEY", "FREE_LLM_API_KEY"), "hq.freebrain", "api_key"),
     IntegrationSpec("cohere", "ai", ("COHERE_API_KEY",), None, "api_key"),
     IntegrationSpec("huggingface", "ai", ("HUGGINGFACE_API_KEY",), None, "api_key"),
