@@ -13,7 +13,7 @@ from urllib.parse import quote_plus, urlparse
 # Broad source universe: retailers, marketplaces, resale apps, outlet programs and non-auction liquidation suppliers.
 # Search presence is a lead only; every channel still needs source-specific verification.
 MARKETPLACE_DOMAINS = {
-    "amazon": ("amazon.com",), "walmart": ("walmart.com",),
+    "amazon": ("amazon.com",), "walmart": ("walmart.com",), "tiktok_shop": ("shop.tiktok.com", "tiktok.com"),
     "ebay": ("ebay.com",), "target": ("target.com",),
     "best_buy": ("bestbuy.com",), "home_depot": ("homedepot.com",),
     "lowes": ("lowes.com",), "costco": ("costco.com",),
