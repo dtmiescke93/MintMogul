@@ -17,6 +17,10 @@ python3 run.py --tune 12    # auto-tune its own parameters (applies only if clea
 python3 -m unittest discover -s tests -v   # 21 tests
 ```
 
+
+## Retail sourcing loop
+
+The MIDAS dashboard includes an evidence-first Amazon/Walmart/eBay sourcing workflow. See [RETAIL_SOURCING.md](RETAIL_SOURCING.md) for agent roles, evidence gates, scheduling, data integrations and current limitations.
 ## v4: makes the real products + video ads (Studio)
 
 **Children's coloring and activity books, built start to finish.** For every coloring, activity or journal product it
