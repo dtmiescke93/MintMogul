@@ -43,6 +43,6 @@ Never upgrade a status because a package, secret name, URL, or workflow file mer
 The commerce target catalog is generated from the canonical MIDAS program registry:
 - 90 existing seller, fulfillment, brand, advertising, creator, publishing and affiliate program records.
 - 9 distinct platform adapter surfaces: Amazon, Walmart, eBay fixed-price, Meta, Target Plus, TikTok Shop, Etsy, Shopify and CJdropshipping.
-- Retail discovery sources are reported separately from the 99 targets, so a store domain is not incorrectly counted as an authenticated API integration.
+- The current retail discovery registry contributes 65 non-auction source entries, reported separately from the 99 targets, so a store domain is not incorrectly counted as an authenticated API integration.
 
 All 99 targets appear in the Goldloop status snapshot. Program qualification continues to use MIDAS's existing predicates. Platform adapter records remain scaffold-only. Every target is disabled and read-only; no network call is made by catalog loading. Auction sources remain excluded.
