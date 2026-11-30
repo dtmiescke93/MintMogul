@@ -394,8 +394,20 @@ def _external_supplier_hunt(db):
         try:
             sources = walmart_gaps.find_sources({'title': c['title'], 'brand': ''}, search=browser.search, cj=cj)
         except Exception:
-            continue
-        for src in sources[:3]:
+            sources = []
+        if str(c['category'] or '').startswith(HIGH_TICKET_PREFIX):
+            query = '"' + c['title'] + '" authorized distributor OR manufacturer dealer OR wholesale inventory'
+            try:
+                premium_results = browser.search(query)[:8]
+            except Exception:
+                premium_results = []
+            for item in premium_results:
+                title = _clean(item.get('title'), 180)
+                url = _url(item.get('url') or item.get('link'))
+                detail = (title + ' ' + _clean(item.get('snippet') or item.get('description'), 400)).lower()
+                if url and any(word in detail for word in ('authorized distributor','manufacturer','wholesale','industrial supply','dealer')):
+                    sources.append({'source': urlparse(url).netloc.lower(), 'url': url, 'cost': 0, 'ship': 0})
+        for src in sources[:8]:
             checked += 1
             name = _clean(src.get('source') or 'Wholesale search lead', 160)
             source_url = _url(src.get('url'))
