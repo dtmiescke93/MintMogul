@@ -204,22 +204,9 @@ class Engine:
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
             from . import site
             g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
-            from . import syndicate
-            if self.cycle % 288 == 1:                        # once a day: Amazon/Walmart/eBay/Target batch + setup asks
-                g("syndicate", syndicate.daily_batch, db)
-                g("marketplace_setup", syndicate.setup_tasks, db)
-                from . import walmart_gaps
-                g("walmart_gaps", walmart_gaps.scan, db)     # Walmart out-of-stock / in-demand gaps -> sourced -> your yes
-                g("wfs_restock", walmart_gaps.restock_check, db)   # our stock in Walmart's warehouse running low
-                from . import programs
-                g("programs", programs.daily, db)            # every marketplace program the moment we qualify
-                from . import realestate
-                g("real_estate", realestate.run, db)         # sourcing team + deal desk (owner approves + signs)
-                from . import re_global
-                g("real_estate_global", re_global.run, db)   # worldwide: assignment (CA) + agency referrals
-                from . import replica
-                g("replica", replica.scout, db)              # what buyers hate in each line -> products that fix it
-                g("replica_learn", replica.learn, db)        # fixes that sold get weighted up
+            if self.cycle % 288 == 1:                        # one coordinated daily commerce batch
+                from . import commerce_loop
+                g("commerce_daily", commerce_loop.daily_live, db, g)
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily
@@ -236,11 +223,11 @@ class Engine:
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)
         if not self.lab and self.cycle % 60 == 0:
-            from . import retail_ops
-            g("retail_external_scan", retail_ops.run_cycle, db, True)
+            from . import commerce_loop
+            g("commerce_external_scan", commerce_loop.sourcing_tick, db, True)
         elif not self.lab and self.cycle % 10 == 0:
-            from . import retail_ops
-            g("retail_sourcing", retail_ops.run_cycle, db)
+            from . import commerce_loop
+            g("commerce_sourcing", commerce_loop.sourcing_tick, db)
         g("pipeline", self.rank_pipeline)
         if self.cycle % 50 == 0:
             g("maintenance", db.retain)
