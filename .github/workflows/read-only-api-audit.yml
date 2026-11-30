@@ -2,6 +2,7 @@ name: read-only-api-audit
 # Read-only credential checks. Never prints secret values or performs writes/publishing.
 on:
   workflow_dispatch:
+  pull_request:
   push:
     branches: [main]
     paths:
