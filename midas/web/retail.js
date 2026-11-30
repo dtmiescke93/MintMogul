@@ -45,7 +45,8 @@ async function retailLoad(){
   $("rt-handoffs").innerHTML=h.length?h.map(x=>{
     const c0=c.find(y=>y.id===x.candidate_id), s0=s.find(y=>y.id===x.supplier_id);
     let draft=x.listing_draft||{};if(typeof draft==="string"){try{draft=JSON.parse(draft)}catch(e){draft={}}}
-    return '<article class="rt-handoff"><div class="rt-handoff-head"><div><b>'+escR(c0?.title||"Candidate #"+x.candidate_id)+'</b><div class="sub">'+escR(x.marketplace.toUpperCase())+' · '+escR(s0?.supplier_name||"Supplier #"+x.supplier_id)+'</div></div><span class="pill '+(x.status==="rejected"?"bad":x.status==="outcome_recorded"?"good":"warn")+'">'+escR(statusLabel(x.status))+'</span></div>'+
+    const premium=String(c0?.category||"").startsWith("HIGH-TICKET | ");
+    return '<article class="rt-handoff"><div class="rt-handoff-head"><div><b>'+escR(c0?.title||"Candidate #"+x.candidate_id)+'</b><div class="sub">'+(premium?'<span class="pill info">HIGH TICKET</span> ':'')+escR(x.marketplace.toUpperCase())+' · '+escR(s0?.supplier_name||"Supplier #"+x.supplier_id)+'</div></div><span class="pill '+(x.status==="rejected"?"bad":x.status==="outcome_recorded"?"good":"warn")+'">'+escR(statusLabel(x.status))+'</span></div>'+
       '<div class="rt-econ"><span>Plan quantity <b>'+fmtN(x.quantity)+'</b></span><span>Expected revenue <b>'+fmt$(x.expected_revenue,2)+'</b></span><span>Expected profit <b>'+fmt$(x.expected_profit,2)+'</b></span></div>'+
       '<details><summary>View listing draft & fulfillment checklist</summary><pre>'+escR(JSON.stringify(draft,null,2))+'</pre></details>'+
       (x.status==="owner_review_required"?'<button class="btn sm" onclick="retailDecide('+x.id+',\'approve_for_manual_review\')">Approve manual review</button> <button class="btn sm danger" onclick="retailDecide('+x.id+',\'reject\')">Reject</button>':'')+
