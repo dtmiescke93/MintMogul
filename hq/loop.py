@@ -40,9 +40,10 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
         try:
             for s in bus.new_mintmogul_sales(mm_db, last):
                 if last:                              # first run only sets the bookmark (no flood of old sales)
-                    bus.announce_sale("MintMogul", float(s["amount"]), s["memo"] or "sale")
+                    bus.announce_sale("MintMogul", float(s["amount"]), s["memo"] or "sale", event_key="mintmogul:ledger:" + str(s["id"]))
                 last = max(last, s["id"])
             mdb.set_setting("hq_mm_last_sale", last or 1)
+            status_relay = bus.dispatch_pending(limit=25)
         except Exception as e:
             mdb.log("warn", "hq", f"MintMogul sale feed: {e}")
     total_rev = round((mm or {}).get("revenue", 0) + md["revenue"], 2)
