@@ -12,6 +12,8 @@ The MIDAS Retail Ops page is an evidence-first product sourcing workflow for Ama
 
 These are specialist roles coordinated by deterministic Python logic. They are not separate paid LLM sessions.
 
+The High-Ticket / High-Reward division is a separate lane with its own 18 marketplace specialists and tighter gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md) for thresholds, capital controls and operating details.
+
 ## Operating loop
 
 1. Search-result discovery creates unverified leads. Search snippets are not proof of demand or stockouts.
