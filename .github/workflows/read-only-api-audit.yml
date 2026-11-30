@@ -1,0 +1,121 @@
+name: read-only-api-audit
+# Read-only credential checks. Never prints secret values or performs writes/publishing.
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/read-only-api-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check configured API credentials (read-only)
+        env:
+          OPENAI: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI: ${{ secrets.GEMINI_API_KEY }}
+          GROQ: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS: ${{ secrets.CEREBRAS_API_KEY }}
+          MISTRAL: ${{ secrets.MISTRAL_API_KEY }}
+          OPENROUTER: ${{ secrets.OPENROUTER_API_KEY }}
+          SAMBANOVA: ${{ secrets.SAMBANOVA_API_KEY }}
+          NVIDIA: ${{ secrets.NVIDIA_API_KEY }}
+          TOGETHER: ${{ secrets.TOGETHER_API_KEY }}
+          COHERE: ${{ secrets.COHERE_API_KEY }}
+          ZAI: ${{ secrets.ZAI_API_KEY }}
+          LONGCAT: ${{ secrets.LONGCAT_API_KEY }}
+          HF: ${{ secrets.HF_TOKEN }}
+          REPLICATE: ${{ secrets.REPLICATE_API_TOKEN }}
+          PRINTIFY: ${{ secrets.PRINTIFY_TOKEN }}
+          GUMROAD: ${{ secrets.GUMROAD_TOKEN }}
+          FLY: ${{ secrets.FLY_API_TOKEN }}
+          CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+        shell: bash
+        run: |
+          set +e
+          check() {
+            name="$1"; key="$2"; url="$3"; shift 3
+            if [ -z "$key" ]; then echo "SKIP $name (credential absent)"; return; fi
+            code=$(curl --silent --show-error --max-time 20 -o /dev/null -w "%{http_code}" "$@" "$url" 2>/dev/null)
+            if [ "$code" = "200" ]; then echo "PASS $name (HTTP 200)"
+            else echo "CHECK $name (HTTP ${code:-network-error})"; fi
+          }
+          check OPENAI "$OPENAI" https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI"
+          check ANTHROPIC "$ANTHROPIC" https://api.anthropic.com/v1/models -H "x-api-key: $ANTHROPIC" -H "anthropic-version: 2023-06-01"
+          check GEMINI "$GEMINI" "https://generativelanguage.googleapis.com/v1beta/models?key=$GEMINI"
+          check GROQ "$GROQ" https://api.groq.com/openai/v1/models -H "Authorization: Bearer $GROQ"
+          check CEREBRAS "$CEREBRAS" https://api.cerebras.ai/v1/models -H "Authorization: Bearer $CEREBRAS"
+          check MISTRAL "$MISTRAL" https://api.mistral.ai/v1/models -H "Authorization: Bearer $MISTRAL"
+          check OPENROUTER "$OPENROUTER" https://openrouter.ai/api/v1/key -H "Authorization: Bearer $OPENROUTER"
+          check SAMBANOVA "$SAMBANOVA" https://api.sambanova.ai/v1/models -H "Authorization: Bearer $SAMBANOVA"
+          check NVIDIA "$NVIDIA" https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer $NVIDIA"
+          check TOGETHER "$TOGETHER" https://api.together.xyz/v1/models -H "Authorization: Bearer $TOGETHER"
+          check COHERE "$COHERE" https://api.cohere.com/v1/models -H "Authorization: Bearer $COHERE"
+          check ZAI "$ZAI" https://api.z.ai/api/paas/v4/models -H "Authorization: Bearer $ZAI"
+          check LONGCAT "$LONGCAT" https://api.longcat.chat/openai/v1/models -H "Authorization: Bearer $LONGCAT"
+          check HUGGINGFACE "$HF" https://huggingface.co/api/whoami-v2 -H "Authorization: Bearer $HF"
+          check REPLICATE "$REPLICATE" https://api.replicate.com/v1/models -H "Authorization: Bearer $REPLICATE"
+          check PRINTIFY "$PRINTIFY" https://api.printify.com/v1/shops.json -H "Authorization: Bearer $PRINTIFY"
+          check GUMROAD "$GUMROAD" https://api.gumroad.com/v2/user -H "Authorization: Bearer $GUMROAD"
+          check FLY "$FLY" "https://api.machines.dev/v1/apps?org_slug=dtmiescke93-gmail-com" -H "Authorization: Bearer $FLY"
+          if [ -n "$CLOUDFLARE" ] && [ -n "$CF_ACCOUNT" ]; then
+            check CLOUDFLARE "$CLOUDFLARE" "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/tokens/verify" -H "Authorization: Bearer $CLOUDFLARE"
+          else
+            echo "SKIP CLOUDFLARE (token or account ID absent)"
+          fi
+          echo "NOTE: PASS proves the credential reached the provider's read-only endpoint; it does not prove product actions, billing status, quotas, or live deployment."
+
+      - name: Verify Oracle OCI API credentials (read-only)
+        env:
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$OCI_CONFIG" ] || [ -z "$OCI_API_KEY" ]; then
+            echo "SKIP ORACLE OCI (config or private key absent)"
+            exit 0
+          fi
+          python -m pip install --quiet oci
+          python - <<'PY'
+          import os, pathlib, tempfile
+          import oci
+          config_text = os.environ["OCI_CONFIG"]
+          key_text = os.environ["OCI_API_KEY"]
+          if "-----BEGIN" not in key_text or "PRIVATE KEY-----" not in key_text:
+              print("CHECK ORACLE OCI (OCI_API_KEY is not PEM private-key content)")
+              raise SystemExit(0)
+          with tempfile.TemporaryDirectory() as td:
+              cfg_path = pathlib.Path(td) / "config"
+              key_path = pathlib.Path(td) / "key.pem"
+              cfg_path.write_text(config_text)
+              key_path.write_text(key_text)
+              key_path.chmod(0o600)
+              try:
+                  cfg = oci.config.from_file(file_location=str(cfg_path), profile_name="DEFAULT")
+                  cfg["key_file"] = str(key_path)
+                  required = ("user", "fingerprint", "tenancy", "region")
+                  missing = [k for k in required if not cfg.get(k)]
+                  if missing:
+                      print("CHECK ORACLE OCI (config missing required fields: " + ",".join(missing) + ")")
+                      raise SystemExit(0)
+                  client = oci.identity.IdentityClient(cfg)
+                  response = client.get_tenancy(cfg["tenancy"])
+                  if response.status == 200:
+                      print("PASS ORACLE OCI (identity API authenticated)")
+                  else:
+                      print("CHECK ORACLE OCI (HTTP " + str(response.status) + ")")
+              except Exception as exc:
+                  status = getattr(exc, "status", None)
+                  code = getattr(exc, "code", None)
+                  print("CHECK ORACLE OCI (" + str(code or status or type(exc).__name__) + ")")
+          PY
