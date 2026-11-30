@@ -10,6 +10,7 @@ order, so the Bayesian decisions, the Board's first-dollar sprint and the brain 
 """
 import re
 import time
+import uuid
 
 from . import connectors
 
@@ -65,13 +66,24 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
                 ON CONFLICT(day,product_id) DO UPDATE SET orders=orders+excluded.orders""", (time.strftime("%Y-%m-%d"), pid, qty))
     if key:
         db.set_setting(SEEN_KEY, (seen + [key])[-5000:])
+    # Prefer Goldloop's durable outbox so the event is recorded before notifications/n8n.
+    # The legacy direct relay remains a fallback for standalone MIDAS deployments where
+    # the repository-level HQ package or shared outbox is unavailable.
     try:
-        from . import notify
-        notify.send(f"Sale! ${amount:.2f} on {channel}", f"{(title or 'product #' + str(pid))[:80]}", 4, ("moneybag", "tada"))
-        from . import n8n
-        n8n.emit("sale", {"title": title, "amount": amount, "qty": qty, "channel": channel, "product_id": pid})
+        from hq import bus
+        event_key = (
+            f"midas:sale:{channel}:{sale_id}"
+            if sale_id else f"midas:sale:manual:{uuid.uuid4().hex}"
+        )
+        bus.announce_sale("MIDAS", amount, title or f"product #{pid}", event_key=event_key)
     except Exception:
-        pass
+        try:
+            from . import notify
+            notify.send(f"Sale! ${amount:.2f} on {channel}", f"{(title or 'product #' + str(pid))[:80]}", 4, ("moneybag", "tada"))
+            from . import n8n
+            n8n.emit("sale", {"title": title, "amount": amount, "qty": qty, "channel": channel, "product_id": pid})
+        except Exception:
+            pass
     db.log("win", "sales", f"REAL sale ${amount:.2f} on {channel}: {(title or 'product #' + str(pid))[:60]}"
            + ("" if pid else " (no matching product; booked to the business)"))
     return {"ok": True, "product_id": pid, "duplicate": False}
