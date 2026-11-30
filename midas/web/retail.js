@@ -73,7 +73,7 @@ async function retailAddSupplier(){
 }
 async function retailRun(){
  const b=$("rt-run-status");b.textContent="Running all research, sourcing, audit and handoff teams…";
- try{const r=await api("/api/retail",{action:"run"});b.textContent="Run #"+r.run_id+" complete · "+r.candidates_seen+" candidates · "+r.suppliers_checked+" supplier offers checked · "+r.qualified_supplier_matches+" qualified matches · "+r.handoffs_created+" handoffs. No orders or listings were submitted.";await retailLoad();}
+ try{const r=await api("/api/retail",{action:"run"});b.textContent="Run #"+r.run_id+" complete · "+r.candidates_seen+" candidates · "+r.suppliers_checked+" supplier offers checked · "+r.qualified_supplier_matches+" qualified matches · "+r.handoffs_created+" handoffs. External scans: "+JSON.stringify(r.summary?.external_scans||{})+". No orders or listings were submitted.";await retailLoad();}
  catch(e){b.textContent="Run failed: "+e.message;}
 }
 async function retailDecide(id,action){
