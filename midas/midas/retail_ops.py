@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS retail_suppliers (
  verified INTEGER DEFAULT 0, verified_at REAL DEFAULT 0, exact_match INTEGER DEFAULT 0, evidence_url TEXT DEFAULT '',
  notes TEXT DEFAULT '', margin REAL DEFAULT 0, profit_unit REAL DEFAULT 0,
  expected_revenue REAL DEFAULT 0, expected_profit REAL DEFAULT 0, roi REAL DEFAULT 0,
+ downside_profit_unit REAL DEFAULT 0, downside_margin REAL DEFAULT 0, break_even_price REAL DEFAULT 0,
  status TEXT DEFAULT 'unverified', created REAL NOT NULL, updated REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS retail_handoffs (
@@ -116,6 +117,9 @@ def ensure(db):
         columns = {row[1] for row in db.conn.execute("PRAGMA table_info(retail_suppliers)").fetchall()}
         if "verified_at" not in columns:
             db.conn.execute("ALTER TABLE retail_suppliers ADD COLUMN verified_at REAL DEFAULT 0")
+        for column in ("downside_profit_unit", "downside_margin", "break_even_price"):
+            if column not in columns:
+                db.conn.execute(f"ALTER TABLE retail_suppliers ADD COLUMN {column} REAL DEFAULT 0")
         db.conn.commit()
 
 def _clean(value, limit=500):
@@ -314,9 +318,10 @@ def _analyse_supplier(db, c, s):
     if high_ticket and e["roi"] < HIGH_TICKET_MIN_ROI:
         flags.append("high-ticket ROI below 35% screening floor")
     status = "qualified" if not flags else "needs_review"
-    db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,status=?,updated=?
-            WHERE id=?""",
-         (e["margin"],e["profit_unit"],e["expected_revenue"],e["expected_profit"],e["roi"],status,time.time(),s["id"]))
+    db.x("""UPDATE retail_suppliers SET margin=?,profit_unit=?,expected_revenue=?,expected_profit=?,roi=?,
+            downside_profit_unit=?,downside_margin=?,break_even_price=?,status=?,updated=? WHERE id=?""",
+         (e["margin"],e["profit_unit"],e["expected_revenue"],e["expected_profit"],e["roi"],
+          e["downside_profit_unit"],e["downside_margin"],e["break_even_price"],status,time.time(),s["id"]))
     return {"status":status,"flags":flags,**e}
 
 def _listing_draft(c, s, e):
