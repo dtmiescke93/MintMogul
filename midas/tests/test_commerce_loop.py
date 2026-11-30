@@ -102,3 +102,43 @@ def test_retail_candidate_events_enter_goldloop_outbox(monkeypatch, tmp_path):
     assert result["events_attempted"] >= 3
     assert outbox.stats()["pending"] >= 3
     db.close()
+
+
+
+def test_retail_supplier_requires_supplier_owned_direct_fulfillment():
+    from midas import retail_ops
+
+    db = DB(":memory:", quiet=True)
+    candidate = retail_ops.add_candidate(db, {
+        "marketplace": "amazon",
+        "title": "Supplier Direct Test Product",
+        "product_url": "https://www.amazon.com/dp/B000000002",
+        "sale_price": 100.0,
+        "sold_30d": 50,
+        "stockout_days": 10,
+        "seller_count": 2,
+        "evidence_urls": ["https://research.example/evidence-a", "https://market.example/evidence-b"],
+    })["candidate"]
+
+    supplier = retail_ops.add_supplier(db, {
+        "candidate_id": candidate["id"],
+        "supplier_name": "Unverified fulfillment model supplier",
+        "supplier_url": "https://supplier.example/catalog/item",
+        "unit_cost": 30.0,
+        "shipping_total": 5.0,
+        "stock_qty": 100,
+        "moq": 1,
+        "verified": True,
+        "exact_match": True,
+        "evidence_url": "https://supplier.example/stock-proof",
+    })["supplier"]
+    blocked = retail_ops._analyse_supplier(db, candidate, supplier)
+    assert blocked["status"] == "needs_review"
+    assert any("supplier-owned" in flag for flag in blocked["flags"])
+
+    db.x("UPDATE retail_suppliers SET fulfillment_model='supplier_direct_dropship' WHERE id=?",
+         (supplier["id"],))
+    supplier = db.one("SELECT * FROM retail_suppliers WHERE id=?", (supplier["id"],))
+    approved_model = retail_ops._analyse_supplier(db, candidate, supplier)
+    assert approved_model["status"] == "qualified"
+    db.close()
