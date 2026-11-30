@@ -70,7 +70,17 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
     # The legacy direct relay remains a fallback for standalone MIDAS deployments where
     # the repository-level HQ package or shared outbox is unavailable.
     try:
-        from hq import bus
+        try:
+            from hq import bus
+        except ModuleNotFoundError as exc:
+            if exc.name != "hq":
+                raise
+            import sys
+            from pathlib import Path
+            repo_root = str(Path(__file__).resolve().parents[2])
+            if repo_root not in sys.path:
+                sys.path.insert(0, repo_root)
+            from hq import bus
         event_key = (
             f"midas:sale:{channel}:{sale_id}"
             if sale_id else f"midas:sale:manual:{uuid.uuid4().hex}"
