@@ -38,6 +38,8 @@ jobs:
           FLY: ${{ secrets.FLY_API_TOKEN }}
           CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
         shell: bash
         run: |
           set +e
@@ -72,3 +74,48 @@ jobs:
             echo "SKIP CLOUDFLARE (token or account ID absent)"
           fi
           echo "NOTE: PASS proves the credential reached the provider's read-only endpoint; it does not prove product actions, billing status, quotas, or live deployment."
+
+      - name: Verify Oracle OCI API credentials (read-only)
+        env:
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$OCI_CONFIG" ] || [ -z "$OCI_API_KEY" ]; then
+            echo "SKIP ORACLE OCI (config or private key absent)"
+            exit 0
+          fi
+          python -m pip install --quiet oci
+          python - <<'PY'
+          import os, pathlib, tempfile
+          import oci
+          config_text = os.environ["OCI_CONFIG"]
+          key_text = os.environ["OCI_API_KEY"]
+          if "-----BEGIN" not in key_text or "PRIVATE KEY-----" not in key_text:
+              print("CHECK ORACLE OCI (OCI_API_KEY is not PEM private-key content)")
+              raise SystemExit(0)
+          with tempfile.TemporaryDirectory() as td:
+              cfg_path = pathlib.Path(td) / "config"
+              key_path = pathlib.Path(td) / "key.pem"
+              cfg_path.write_text(config_text)
+              key_path.write_text(key_text)
+              key_path.chmod(0o600)
+              try:
+                  cfg = oci.config.from_file(file_location=str(cfg_path), profile_name="DEFAULT")
+                  cfg["key_file"] = str(key_path)
+                  required = ("user", "fingerprint", "tenancy", "region")
+                  missing = [k for k in required if not cfg.get(k)]
+                  if missing:
+                      print("CHECK ORACLE OCI (config missing required fields: " + ",".join(missing) + ")")
+                      raise SystemExit(0)
+                  client = oci.identity.IdentityClient(cfg)
+                  response = client.get_tenancy(cfg["tenancy"])
+                  if response.status == 200:
+                      print("PASS ORACLE OCI (identity API authenticated)")
+                  else:
+                      print("CHECK ORACLE OCI (HTTP " + str(response.status) + ")")
+              except Exception as exc:
+                  status = getattr(exc, "status", None)
+                  code = getattr(exc, "code", None)
+                  print("CHECK ORACLE OCI (" + str(code or status or type(exc).__name__) + ")")
+          PY
