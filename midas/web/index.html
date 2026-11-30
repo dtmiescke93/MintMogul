@@ -159,7 +159,9 @@
             <div class="studio-note">Best result: upload a transparent PNG cutout. If your photo has a background, remove it first with <a href="https://bg0.dev/" target="_blank" rel="noopener">BG0 (free, runs in your browser)</a>, then upload its transparent PNG here. Image stays on this device.</div>
             <label>Retail image format<select class="in" id="rs-format"><option value="square">Amazon / Walmart main image · 1:1</option><option value="portrait">Retail gallery · 4:5</option><option value="landscape">Wide detail / banner · 16:9</option></select></label>
             <label>Background style<select class="in" id="rs-background"><option value="white">Pure white · marketplace hero</option><option value="warm">Warm neutral studio</option><option value="cool">Cool light-gray studio</option><option value="dark">Premium dark studio</option></select></label>
-            <label>Product scale <input class="in" id="rs-scale" type="range" min="45" max="88" value="72"></label>
+            <label>Product scale <input class="in" id="rs-scale" type="range" min="55" max="90" value="80"></label>
+            <label>Studio lighting<select class="in" id="rs-lighting"><option value="softbox">Softbox · natural retail lighting</option><option value="bright">Bright catalog lighting</option><option value="premium">Premium contrast lighting</option></select></label>
+            <label>Ground shadow <input class="in" id="rs-shadow" type="range" min="0" max="100" value="55"></label>
             <label>Product title (optional)<input class="in" id="rs-title" maxlength="70" placeholder="Accurate product name"></label>
             <label>Feature line (secondary graphic only)<input class="in" id="rs-feature" maxlength="90" placeholder="e.g. Adjustable brightness · USB-C charging"></label>
             <div class="studio-actions"><button class="btn primary" id="rs-download">Export retail image</button><button class="btn" id="rs-download-detail">Export feature graphic</button></div>
