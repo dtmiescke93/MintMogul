@@ -365,7 +365,7 @@ def _external_marketplace_discovery(db):
             url = _url(item.get('url') or item.get('link'))
             title = _clean(item.get('title'), 180)
             host = urlparse(url).netloc.lower() if url else ''
-            valid = (market == 'amazon' and host.endswith('amazon.com') and ('/dp/' in url or '/gp/product/' in url)) or (market == 'walmart' and host.endswith('walmart.com') and '/ip/' in url) or (market == 'ebay' and host.endswith('ebay.com') and '/itm/' in url)
+            valid = (market == 'amazon' and (host == 'amazon.com' or host.endswith('.amazon.com')) and ('/dp/' in url or '/gp/product/' in url)) or (market == 'walmart' and (host == 'walmart.com' or host.endswith('.walmart.com')) and '/ip/' in url) or (market == 'ebay' and (host == 'ebay.com' or host.endswith('.ebay.com')) and '/itm/' in url)
             if not valid or len(title) < 8:
                 continue
             checked += 1
