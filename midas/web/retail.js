@@ -6,10 +6,11 @@ const val=id=>$(id)?.value??"";
 const num=id=>Math.max(0,Number(val(id))||0);
 const pct=n=>(Number(n||0)*100).toFixed(1)+"%";
 const escR=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let DATA={candidates:[],suppliers:[],handoffs:[],agents:[],runs:[]};
+let DATA={candidates:[],suppliers:[],handoffs:[],agents:[],runs:[]}, PROGRAMS=[];
 const statusLabel=s=>String(s||"—").replace(/_/g," ");
 async function retailLoad(){
   const d=await api("/api/retail"); DATA=d||DATA;
+  try { const p=await api("/api/programs"); PROGRAMS=p?.programs||[]; } catch(e) { PROGRAMS=[]; }
   const c=DATA.candidates||[],s=DATA.suppliers||[],h=DATA.handoffs||[];
   const counts=DATA.counts||{};
   const highTicket=c.filter(x=>String(x.category||"").startsWith("HIGH-TICKET | "));
@@ -31,6 +32,12 @@ async function retailLoad(){
   const con=DATA.connections||{};
   const labels=[["Amazon catalog research API",con.amazon_product_research],["Walmart Assortment Growth API",con.walmart_assortment_growth],["eBay completed-sale research API",con.ebay_completed_sales_research],["eBay seller listing API",con.ebay_seller_api],["CJ Dropshipping supplier API",con.cj_supplier_api]];
   $("rt-connectors").innerHTML='<div class="table-wrap"><table class="tbl"><tr><th>Connection</th><th>Status</th><th>What it enables</th></tr>'+labels.map((x,i)=>'<tr><td class="name">'+x[0]+'</td><td>'+(x[1]?'<span class="pill good">Credentials found</span>':'<span class="pill warn">Not configured</span>')+'</td><td>'+(i===0?'Amazon product research feed':i===1?'Seller-account demand and assortment gaps':i===2?'Completed-sale research adapter not integrated':i===3?'eBay seller listing / order operations':'CJ catalog is used by the Walmart gap scanner')+'</td></tr>').join("")+'</table></div><div class="sub">Important: Amazon product-catalog research and eBay completed-sale research adapters are not integrated yet. eBay seller credentials are not sold-comps data. No API secrets are displayed here.</div>';
+  const pg=PROGRAMS;
+  const howLabel={setup:"Owner enrollment",api:"API / credentials",auto:"Platform-metric tracked",wallet:"Paid / owner approval"};
+  $("rt-programs").innerHTML='<div class="sub">Existing MIDAS program tracker. “Eligible” means only that its local rule passes; it does not mean the retailer approved the application or the API is connected.</div>'+
+    '<div class="table-wrap"><table class="tbl"><tr><th>Retailer</th><th>Program</th><th>Purpose</th><th>Activation path</th><th>Status</th></tr>'+
+    pg.map(p=>'<tr><td>'+escR(p.site)+'</td><td class="name">'+escR(p.program)+'</td><td>'+escR(p.what)+'</td><td>'+escR(howLabel[p.how]||p.how)+'</td><td>'+(p.asked?'<span class="pill good">Owner task queued</span>':p.qualifies?'<span class="pill info">Local rule qualifies</span>':'<span class="pill warn">Not yet eligible</span>')+'</td></tr>').join("")+
+    '</table></div><div class="sub mt">'+pg.length+' tracked program records. See COMMERCE_PROGRAM_ECOSYSTEM.md for additional programs and integrations not yet in this tracker. No enrollment or paid action is submitted automatically.</div>';
   const wg=DATA.walmart_gaps||[];
   $("rt-external-walmart").innerHTML=wg.length?'<div class="table-wrap"><table class="tbl"><tr><th>Walmart recommendation</th><th>Supplier lead</th><th class="num">Price</th><th class="num">Supplier margin</th><th>Status</th></tr>'+wg.slice(-30).reverse().map(x=>'<tr><td class="name">'+escR(x.title)+'<div class="sub">'+escR(x.gap||"Assortment gap")+' · GTIN '+escR(x.gtin||"—")+'</div></td><td>'+escR(x.best_source?.source||"—")+'</td><td class="num">'+fmt$(x.price,2)+'</td><td class="num">'+pct(x.best_source?.margin)+'</td><td>'+escR(statusLabel(x.status))+'</td></tr>').join("")+'</table></div>':'<div class="empty">No Walmart gap recommendations saved. Run the loop; the Seller Center scanner will run only if its API credentials are configured.</div>';
   $("rt-high-ticket-candidates").innerHTML='<tr><th>Marketplace / premium product</th><th class="num">Price</th><th class="num">Sold 30d</th><th class="num">Scarcity days</th><th>Status</th></tr>'+
