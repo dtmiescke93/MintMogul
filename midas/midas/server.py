@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import re
 import re as _re
 
-from . import agent, avenues, brain, config, connectors, evolve, lab, llm, organic, publisher, scanner, selfheal
+from . import agent, avenues, brain, config, connectors, evolve, lab, llm, organic, publisher, retail_ops, scanner, selfheal
 from .db import get_db
 from .engine import get_engine
 
@@ -334,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "auth"})
             route = {
                 "/api/overview": lambda: overview(),
-                "/api/retail": lambda: __import__("midas.retail_ops", fromlist=["snapshot"]).snapshot(get_db()),
+                "/api/retail": lambda: retail_ops.snapshot(get_db()),
                 "/api/products": lambda: products(q.get("status")),
                 "/api/pipeline": lambda: pipeline(),
                 "/api/creatives": lambda: get_db().q(
