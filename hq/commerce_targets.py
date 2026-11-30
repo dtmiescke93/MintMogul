@@ -74,11 +74,31 @@ def _platform_records() -> list[dict[str, Any]]:
     } for key, name, _category, adapter, auth, _mode in PLATFORM_ADAPTERS]
 
 
-def snapshot() -> dict[str, Any]:
+def snapshot(db=None) -> dict[str, Any]:
     """Return all program/platform targets plus every registered retail source."""
     from midas import retail_ops
 
     programs = _program_records()
+    if db is not None:
+        from midas import programs as program_module
+        live_status = {
+            (row["site"], row["program"]): row
+            for row in program_module.status(db)
+        }
+        for target in programs:
+            current = live_status.get((target["platform"], target["name"]), {})
+            target["qualifies_now"] = bool(current.get("qualifies", False))
+            target["owner_task_created"] = bool(current.get("asked", False))
+            target["runtime_state"] = (
+                "owner_task_created" if target["owner_task_created"]
+                else "qualified_pending_owner_task" if target["qualifies_now"]
+                else "not_yet_qualified"
+            )
+    else:
+        for target in programs:
+            target["qualifies_now"] = None
+            target["owner_task_created"] = None
+            target["runtime_state"] = "not_evaluated"
     platforms = _platform_records()
     sources = [{
         "id": "source:" + key,
