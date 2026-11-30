@@ -62,7 +62,7 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
     status["event_outbox"] = bus.outbox.stats()
     try:
         from hq.commerce_targets import snapshot as commerce_targets_snapshot
-        status["commerce_integration_catalog"] = commerce_targets_snapshot()
+        status["commerce_integration_catalog"] = commerce_targets_snapshot(mdb)
     except Exception as e:
         mdb.log("warn", "hq", f"commerce integration catalog: {e}")
     try:
