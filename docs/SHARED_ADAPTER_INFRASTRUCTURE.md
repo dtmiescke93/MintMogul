@@ -70,3 +70,22 @@ separately; their presence does not authorize their write-capable methods.
 No credentials were added, no accounts were enrolled, no API calls were made, and no
 paid service was activated in this phase. The hard rule remains: supplier-direct or
 supplier-owned inventory only; no user-owned stock or home fulfillment.
+
+
+## First provider read-adapter wave
+
+`hq/commerce_adapters.py` now wraps the existing Shopify, Etsy, Amazon SP-API,
+Walmart Marketplace, eBay Sell and CJdropshipping connectors behind a strict read
+allowlist. Available operations are limited to sales/order reporting, Walmart
+assortment/restock reporting and CJ supplier catalog search. Existing create/list,
+publish, offer, order and ad methods are not exposed through these HQ facades.
+
+All six wrappers deliberately ship with `terms_reviewed=False` and
+`approved_read_only=False`. The shared runtime blocks calls until both gates are
+explicitly reviewed and approved. Tests use fakes only; no provider network call is
+made by importing or testing the adapters.
+
+The credential inventory was reconciled to the actual connector environment-variable
+names for Amazon SP-API, Walmart, eBay, Etsy, Shopify, Meta catalog, Printify and
+CJdropshipping. This avoids the dangerous state where the dashboard says credentials
+are configured under names the code never reads.
