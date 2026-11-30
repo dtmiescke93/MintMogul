@@ -252,8 +252,19 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     fulfillment = 0.0
     returns = float(c["sale_price"]) * 0.05
     fee = float(c["sale_price"]) * fee_rate
-    profit = float(c["sale_price"]) - landed - fee - fulfillment - returns
-    margin = profit / float(c["sale_price"]) if c["sale_price"] else -1
+    sale_price = float(c["sale_price"] or 0)
+    profit = sale_price - landed - fee - fulfillment - returns
+    margin = profit / sale_price if sale_price else -1
+    # Conservative downside case: sale price -10%, inbound freight +20%, and
+    # return/refund reserve doubled from 5% to 10%. This is a screening stress,
+    # not a substitute for current account-specific fee and fulfillment quotes.
+    downside_price = sale_price * 0.90
+    downside_landed = float(s["unit_cost"] or 0) + freight * 1.20
+    downside_fee = downside_price * fee_rate
+    downside_returns = downside_price * 0.10
+    downside_profit = downside_price - downside_landed - downside_fee - fulfillment - downside_returns
+    downside_margin = downside_profit / downside_price if downside_price else -1
+    break_even_price = (landed + fulfillment) / max(0.0001, 1 - fee_rate - 0.05)
     expected_units = min(qty, max(0, int(c["sold_30d"] * capture_rate)))
     if str(c["category"] or "").startswith(HIGH_TICKET_PREFIX):
         qty = min(qty, HIGH_TICKET_MAX_START_UNITS)
@@ -264,7 +275,9 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     return {"quantity":qty,"landed_unit_cost":round(landed,2),"fee_rate_assumption":fee_rate,
             "profit_unit":round(profit,2),"margin":round(margin,4),"expected_units_30d":expected_units,
             "expected_revenue":round(revenue,2),"expected_profit":round(expected_profit,2),
-            "roi":round(roi,4)}
+            "roi":round(roi,4),"break_even_price":round(break_even_price,2),
+            "downside_profit_unit":round(downside_profit,2),"downside_margin":round(downside_margin,4),
+            "downside_sale_price":round(downside_price,2)}
 
 def _analyse_supplier(db, c, s):
     e = _economics(c,s,_capture_rate(db,c))
@@ -294,6 +307,8 @@ def _analyse_supplier(db, c, s):
     if e["expected_units_30d"] < 1: flags.append("forecast demand below one unit")
     if e["margin"] < (HIGH_TICKET_MIN_MARGIN if high_ticket else MIN_MARGIN):
         flags.append(f"margin below {int((HIGH_TICKET_MIN_MARGIN if high_ticket else MIN_MARGIN)*100)}% screening floor")
+    if e["downside_profit_unit"] <= 0:
+        flags.append("downside stress case is not profitable after 10% lower sale price, 20% higher inbound freight and doubled return reserve")
     if high_ticket and e["profit_unit"] < HIGH_TICKET_MIN_PROFIT:
         flags.append("high-ticket net profit below $150 per unit")
     if high_ticket and e["roi"] < HIGH_TICKET_MIN_ROI:
