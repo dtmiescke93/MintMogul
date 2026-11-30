@@ -116,7 +116,7 @@ def score_candidate(c):
     demand = min(sold / 60, 1) * 0.42
     scarcity = min(oos / 21, 1) * 0.25
     trend_score = min(max(trend, 0), 50) / 50 * 0.13
-    competition = 0.12 if sellers <= 2 else 0.07 if sellers <= 5 else 0.02
+    competition = 0.12 if 1 <= sellers <= 2 else 0.07 if 3 <= sellers <= 5 else 0.02 if sellers > 5 else 0
     proof = min(evidence, 2) / 2 * 0.08
     return round(min(1.0, demand + scarcity + trend_score + competition + proof), 4)
 
