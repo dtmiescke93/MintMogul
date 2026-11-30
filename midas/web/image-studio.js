@@ -6,8 +6,7 @@
   if(!file||!canvas||!ctx)return;
   var source=null, sourceUrl=null;
   var sizes={square:[1,1],portrait:[4,5],landscape:[16,9]};
-  function dims(){var d=sizes[$("rs-format").value]||sizes.square;var n=Number($("rs-resolution").value)||2000;return [n,Math.round(n*d[1]/d[0])];}
-  function applyPreset(){var p=$("rs-preset").value;if(p==="gallery")$("rs-format").value="portrait";else if(p==="banner")$("rs-format").value="landscape";else $("rs-format").value="square";if(p==="amazon"||p==="walmart")$("rs-background").value="white";render(false);}
+  function applyPreset(){var p=$("rs-preset").value;if(p==="gallery")$("rs-format").value="portrait";else if(p==="banner")$("rs-format").value="landscape";else $("rs-format").value="square";if(p==="amazon"||p==="walmart"){$("rs-background").value="white";$("rs-lighting").value="none";$("rs-shadow").value="0";}render(false);}
   function status(s){$("rs-status").textContent=s;}
   function dims(){var d=sizes[$("rs-format").value]||sizes.square;var n=Number($("rs-resolution").value)||2000;return [n,Math.round(n*d[1]/d[0])];}
   function background(w,h,kind){
@@ -38,13 +37,14 @@
     var sw=source.width*ratio,sh=source.height*ratio;
     var x=(w-sw)/2+w*(Number($("rs-x").value)||0)/100,y=(h-sh)/2+h*(Number($("rs-y").value)||0)/100-(detail?35:0);
     if(!detail){
-      var shadow=(Number($("rs-shadow").value)||0)/100;
+      var retailHero=$("rs-preset").value==="amazon"||$("rs-preset").value==="walmart";
+      var shadow=retailHero?0:(Number($("rs-shadow").value)||0)/100;
       if(shadow>0){ctx.save();ctx.filter="blur("+(12+shadow*28)+"px)";var sg=ctx.createRadialGradient(w/2,y+sh*.96,2,w/2,y+sh*.96,sw*.48);sg.addColorStop(0,"rgba(20,24,30,"+(.12+shadow*.28)+")");sg.addColorStop(1,"rgba(20,24,30,0)");ctx.fillStyle=sg;ctx.beginPath();ctx.ellipse(w/2,y+sh*.96,sw*.48,Math.max(12,sh*.065),0,0,Math.PI*2);ctx.fill();ctx.restore();}
     }
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
     ctx.save();ctx.filter="brightness("+(Number($("rs-brightness").value)||100)+"%) contrast("+(Number($("rs-contrast").value)||100)+"%) saturate("+(Number($("rs-saturation").value)||100)+"%)";ctx.translate(x+sw/2,y+sh/2);ctx.rotate(angle);ctx.drawImage(source,-sw/2,-sh/2,sw,sh);ctx.restore();
     if(!detail){
-      var lighting=$("rs-lighting").value;
+      var lighting=($("rs-preset").value==="amazon"||$("rs-preset").value==="walmart")?"none":$("rs-lighting").value;
       if(lighting==="softbox"||lighting==="bright"){
         var lx=ctx.createRadialGradient(w*.22,h*.12,5,w*.35,h*.3,w*.72);
         lx.addColorStop(0,lighting==="bright"?"rgba(255,255,255,.30)":"rgba(255,255,255,.19)");lx.addColorStop(1,"rgba(255,255,255,0)");ctx.fillStyle=lx;ctx.fillRect(0,0,w,h);
