@@ -219,3 +219,35 @@ def test_scarcity_alone_does_not_outscore_verified_sales(db):
         "price_trend_pct": 8, "evidence_urls": ["https://one.example/a", "https://two.example/b"],
     }
     assert retail_ops.score_candidate(proven_sales) > retail_ops.score_candidate(scarce_only)
+
+
+def test_candidate_intake_supports_stores_resale_and_liquidation_channels(db):
+    cases = [
+        ("target", "https://www.target.com/p/example-product"),
+        ("mercari", "https://www.mercari.com/us/item/m123456789/"),
+        ("bulq", "https://www.bulq.com/example-lot"),
+        ("amazon_renewed", "https://www.amazon.com/dp/EXAMPLE-RENEWED"),
+        ("facebook_marketplace", "https://www.facebook.com/marketplace/item/123456789"),
+    ]
+    for index, (channel, url) in enumerate(cases):
+        result = retail_ops.add_candidate(db, {
+            "marketplace": channel,
+            "title": f"Cross-channel test product {index}",
+            "product_url": url,
+        })
+        assert result["candidate"]["marketplace"] == channel
+
+
+def test_candidate_rejects_domain_mismatch_for_registered_channel(db):
+    with pytest.raises(ValueError, match="domain"):
+        retail_ops.add_candidate(db, {
+            "marketplace": "target",
+            "title": "Wrong domain test product",
+            "product_url": "https://www.ebay.com/itm/123456",
+        })
+
+
+def test_scout_directory_covers_more_than_original_three_marketplaces():
+    channels = {agent["marketplace"] for agent in retail_ops.AGENTS if agent["marketplace"] != "all"}
+    assert len(channels) >= 50
+    assert {"target", "mercari", "bulq", "amazon_renewed"} <= channels

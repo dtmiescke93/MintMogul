@@ -1,10 +1,10 @@
 # High-Ticket / High-Reward Sourcing Division
 
-The High-Ticket division is a separate research lane inside MIDAS Retail Ops for premium, professional and commercial products sold on Amazon, Walmart and eBay.
+The High-Ticket division is a separate research lane inside MIDAS Retail Ops for premium, professional and commercial products discovered across the broader registered retail, resale, outlet and non-auction liquidation source universe.
 
 ## Dedicated team structure
 
-Each marketplace has three discovery specialists:
+Each registered source channel has dedicated premium discovery specialists:
 - Scarcity / availability scout
 - High-value demand and completed-sales analyst
 - Premium competition, price-volatility and authenticity auditor
@@ -14,9 +14,9 @@ Each marketplace also has three sourcing specialists:
 - Inventory, exact-model, serial, provenance and warranty verifier
 - Capital-risk and unit-economics analyst
 
-The existing shared opportunity manager, restock planner, listing builder, sales monitor and quality auditor coordinate both lanes. The total directory is 41 specialist roles (23 standard-lane roles plus 18 high-ticket roles).
+The existing shared opportunity manager, restock planner, listing builder, sales monitor and quality auditor coordinate both lanes. The specialist directory expands dynamically with the registered source universe; roles are deterministic workflow specialists, not separately billed AI model sessions.
 
-These are deterministic specialist roles in the MIDAS workflow, not 41 separately billed AI model sessions.
+These are deterministic specialist roles in the MIDAS workflow, not separately billed AI model sessions.
 
 ## High-ticket qualification gates
 
@@ -45,7 +45,7 @@ Existing restricted-product checks continue to apply. The quality review must re
 
 ## Search and evidence
 
-The external discovery pass runs targeted premium-product searches for Amazon, Walmart and eBay. It stores search results as unverified leads only. It also runs distributor-focused search for high-ticket candidates. Search presence does not prove current inventory, authorization, authenticity, exact model, completed sales or stockout duration.
+The external discovery pass runs targeted premium-product searches across the relevant registered retail, commercial and non-auction liquidation channels. It stores search results as unverified leads only. It also runs distributor-focused search for high-ticket candidates. Search presence does not prove current inventory, authorization, authenticity, exact model, completed sales or stockout duration.
 
 Manual intake requires the full evidence set. Automatically discovered leads remain in the evidence-needed state until the owner supplies the required price, sales, scarcity and independent evidence.
 
