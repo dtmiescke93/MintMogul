@@ -21,7 +21,6 @@
   function loadResearch(){renderCalc();searchLinks();renderSaved();}
   if(typeof TITLES!=="undefined")TITLES.research="Product Research";
   if(typeof LOADERS!=="undefined")LOADERS.research=loadResearch;
-  var nav=document.querySelector('#nav button[data-page="research"]');if(nav)nav.addEventListener("click",function(){go("research");});
   ["cost","ship","sale","fee","pay","fulfill","ad","returns"].forEach(function(k){$r("r-"+k).addEventListener("input",renderCalc);});
   $r("r-name").addEventListener("input",searchLinks);$r("r-save").addEventListener("click",save);$r("r-clear").addEventListener("click",clearForm);$r("r-search").addEventListener("input",renderSaved);loadResearch();
 })();
