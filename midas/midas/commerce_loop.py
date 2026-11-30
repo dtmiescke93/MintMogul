@@ -48,13 +48,12 @@ def daily_live(db, guarded) -> dict:
     for name, fn, args in tasks:
         started = time.time()
         try:
-            results[name] = guarded(name, fn, *args)
+            out = guarded(name, fn, *args)
+            results[name] = out if out is not None else {"no_result": True, "note": "stage returned no result or its circuit breaker skipped execution"}
         except Exception as exc:
             results[name] = {"error": f"{type(exc).__name__}: {exc}"[:300]}
             db.log("error", "commerce-loop", f"{name} failed: {exc}")
-        if results[name] is None:
-            results[name] = {"guarded": True}
-        db.log("info", "commerce-loop", f"daily stage {name} completed in {time.time()-started:.2f}s")
+        db.log("info", "commerce-loop", f"daily stage {name} invoked in {time.time()-started:.2f}s")
     return {"stages": results, "pipeline": snapshot(db)}
 
 
