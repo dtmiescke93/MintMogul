@@ -339,7 +339,7 @@ class Handler(BaseHTTPRequestHandler):
             route = {
                 "/api/overview": lambda: overview(),
                 "/api/retail": lambda: retail_ops.snapshot(get_db()),
-                "/api/programs": lambda: {"programs": programs.status(get_db()), "summary": {"total": len(programs.status(get_db())), "qualified": sum(1 for p in programs.status(get_db()) if p["qualifies"]), "owner_tasks_queued": sum(1 for p in programs.status(get_db()) if p["asked"])}},
+                "/api/programs": lambda: programs_payload(),
                 "/api/products": lambda: products(q.get("status")),
                 "/api/pipeline": lambda: pipeline(),
                 "/api/creatives": lambda: get_db().q(
