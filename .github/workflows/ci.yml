@@ -16,6 +16,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      - name: Install MIDAS test dependencies used by shared imports
+        run: pip install -r midas/requirements-optional.txt
       - name: Static analysis (ruff)
         run: ruff check mintmogul catalog tests 2>&1 | tee ruff.log
         shell: bash -o pipefail {0}
