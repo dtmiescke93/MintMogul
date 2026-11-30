@@ -295,9 +295,9 @@ def snapshot(db):
         ebay = connectors.get("ebay")
         cj = connectors.get("cj_dropshipping")
         connections = {
-            "amazon_product_research": bool(config.secret("AMAZON_ACCESS_KEY") and config.secret("AMAZON_SECRET_KEY") and config.secret("AMAZON_ASSOC_TAG")),
+            "amazon_product_research": False,
             "walmart_assortment_growth": bool(wm and wm.configured()),
-            "ebay_app_credentials": bool(config.secret("EBAY_CLIENT_ID") and config.secret("EBAY_CLIENT_SECRET")),
+            "ebay_completed_sales_research": False,
             "ebay_seller_api": bool(ebay and ebay.configured()),
             "cj_supplier_api": bool(cj and cj.configured()),
         }
