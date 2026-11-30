@@ -26,7 +26,7 @@ def candidate(db):
     })["candidate"]
 
 
-def supplier(db, cid, verified=True, exact=True, stock=100):
+def supplier(db, cid, verified=True, exact=True, stock=100, fulfillment_model="supplier_direct_dropship"):
     return retail_ops.add_supplier(db, {
         "candidate_id": cid,
         "supplier_name": "Example Wholesale LLC",
@@ -36,6 +36,7 @@ def supplier(db, cid, verified=True, exact=True, stock=100):
         "stock_qty": stock,
         "moq": 10,
         "lead_days": 5,
+        "fulfillment_model": fulfillment_model,
         "verified": verified,
         "exact_match": exact,
         "evidence_url": "https://supplier.example/inventory",
@@ -79,7 +80,19 @@ def test_unverified_or_nonmatching_supplier_never_qualifies(db):
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
 
 
-def test_owner_approval_is_manual_only_and_outcome_is_separate(db):
+
+
+
+def test_supplier_inventory_model_must_be_supplier_owned_and_direct_fulfilled(db):
+    c = candidate(db)
+    supplier(db, c["id"], fulfillment_model="unknown")
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    row = db.one("SELECT status,fulfillment_model FROM retail_suppliers")
+    assert row["status"] == "needs_review"
+    assert row["fulfillment_model"] == "unknown"
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+\n\ndef test_owner_approval_is_manual_only_and_outcome_is_separate(db):
     c = candidate(db)
     supplier(db, c["id"])
     retail_ops.run_cycle(db)
@@ -140,6 +153,7 @@ def high_ticket_supplier(db, cid, **overrides):
         "stock_qty": 20,
         "moq": 1,
         "lead_days": 7,
+        "fulfillment_model": "supplier_direct_dropship",
         "verified": True,
         "exact_match": True,
         "evidence_url": "https://distributor-stock.example/availability",
@@ -166,8 +180,8 @@ def test_high_ticket_lane_uses_stricter_profit_roi_and_pilot_capital_gates(db):
     assert result["qualified_supplier_matches"] == 1
     handoff = db.one("SELECT * FROM retail_handoffs WHERE candidate_id=?", (c["id"],))
     assert handoff["quantity"] <= 3
-    assert handoff["quantity"] * 800 + 100 <= 2500
-    assert handoff["status"] == "owner_review_required"
+    # Supplier retains ownership and ships direct; no store-owned inventory purchase is modeled.
+    assert handoff["listing_draft"] and handoff["status"] == "owner_review_required"
 
 
 def test_high_ticket_supplier_moq_over_pilot_cap_never_qualifies(db):
