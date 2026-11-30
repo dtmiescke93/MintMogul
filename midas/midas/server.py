@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import re
 import re as _re
 
-from . import agent, avenues, brain, config, connectors, evolve, lab, llm, organic, publisher, retail_ops, scanner, selfheal
+from . import agent, avenues, brain, config, connectors, evolve, lab, llm, organic, publisher, retail_ops, scanner, selfheal, programs
 from .db import get_db
 from .engine import get_engine
 
@@ -335,6 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             route = {
                 "/api/overview": lambda: overview(),
                 "/api/retail": lambda: retail_ops.snapshot(get_db()),
+                "/api/programs": lambda: {"programs": programs.status(get_db()), "summary": {"total": len(programs.status(get_db())), "qualified": sum(1 for p in programs.status(get_db()) if p["qualifies"]), "owner_tasks_queued": sum(1 for p in programs.status(get_db()) if p["asked"])}},
                 "/api/products": lambda: products(q.get("status")),
                 "/api/pipeline": lambda: pipeline(),
                 "/api/creatives": lambda: get_db().q(
