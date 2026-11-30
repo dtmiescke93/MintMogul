@@ -17,15 +17,15 @@ if _MIDAS_PATH not in sys.path:
 # These are distinct platform-level adapter surfaces. Program entries (90) are loaded
 # from midas.programs.P; platform surfaces (9) are separate from those program records.
 PLATFORM_ADAPTERS = (
-    ("amazon", "Amazon Seller / SP-API", "marketplace", "midas.midas.connectors", "oauth", "read_only"),
-    ("walmart", "Walmart Marketplace / Supplier", "marketplace", "midas.midas.connectors", "oauth", "read_only"),
-    ("ebay", "eBay fixed-price Buy / Sell APIs", "marketplace", "midas.midas.connectors", "oauth", "read_only"),
-    ("meta", "Facebook / Instagram Commerce", "social_commerce", "midas.midas.connectors", "oauth", "read_only"),
-    ("target_plus", "Target Plus", "marketplace", "midas.midas.syndicate", "owner_enrollment", "read_only"),
-    ("tiktok_shop", "TikTok Shop", "social_commerce", "midas.midas.syndicate", "owner_enrollment", "read_only"),
-    ("etsy", "Etsy Open API", "marketplace", "midas.midas.connectors", "oauth", "read_only"),
-    ("shopify", "Shopify Admin API / Collective", "commerce_platform", "midas.midas.connectors", "token", "read_only"),
-    ("cj_dropshipping", "CJdropshipping supplier catalog", "supplier", "midas.midas.connectors", "api_key", "read_only"),
+    ("amazon", "Amazon Seller / SP-API", "marketplace", "midas.connectors", "oauth", "read_only"),
+    ("walmart", "Walmart Marketplace / Supplier", "marketplace", "midas.connectors", "oauth", "read_only"),
+    ("ebay", "eBay fixed-price Buy / Sell APIs", "marketplace", "midas.connectors", "oauth", "read_only"),
+    ("meta", "Facebook / Instagram Commerce", "social_commerce", "midas.connectors", "oauth", "read_only"),
+    ("target_plus", "Target Plus", "marketplace", "midas.syndicate", "owner_enrollment", "read_only"),
+    ("tiktok_shop", "TikTok Shop", "social_commerce", "midas.syndicate", "owner_enrollment", "read_only"),
+    ("etsy", "Etsy Open API", "marketplace", "midas.connectors", "oauth", "read_only"),
+    ("shopify", "Shopify Admin API / Collective", "commerce_platform", "midas.connectors", "token", "read_only"),
+    ("cj_dropshipping", "CJdropshipping supplier catalog", "supplier", "midas.connectors", "api_key", "read_only"),
 )
 
 
@@ -33,7 +33,7 @@ def _program_records() -> list[dict[str, Any]]:
     from midas import programs
 
     records = []
-    for site, name, description, cost, unlock, how, used_by in programs.P:
+    for site, name, description, cost, _unlock, how, used_by in programs.P:
         key = "program:" + site.lower().replace(" ", "_") + ":" + (
             name.lower().replace("/", "_").replace(" ", "_").replace("&", "and").replace("(", "").replace(")", "")
             .replace(",", "").replace(":", "").replace("+", "plus").replace("-", "_")
@@ -71,7 +71,7 @@ def _platform_records() -> list[dict[str, Any]]:
         "status": "scaffolded",
         "enabled": False,
         "write_access": False,
-    } for key, name, category, adapter, auth, mode in PLATFORM_ADAPTERS]
+    } for key, name, _category, adapter, auth, _mode in PLATFORM_ADAPTERS]
 
 
 def snapshot() -> dict[str, Any]:
