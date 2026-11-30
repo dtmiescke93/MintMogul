@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MIDAS · Market Intelligence, Design & Autonomous Selling</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="research.css">
 </head>
 <body>
 <div class="app">
@@ -16,6 +17,7 @@
     <nav class="nav" id="nav">
       <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Overview</button>
       <button data-page="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
+      <button data-page="research"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M8 10h5M10.5 7.5v5"/></svg>Product Research</button>
       <button data-page="pipeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c3 3 5 6 5 9a5 5 0 01-10 0c0-1.5.5-2.8 1.5-4 .3 1.6 1.2 2.6 2.5 3 0-3 0-5 1-8z"/></svg>Pipeline</button>
       <button data-page="marketing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1zM16 8a5 5 0 010 8M19 5a9 9 0 010 14"/></svg>Marketing</button>
       <button data-page="organic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21c-4-3-7-6.5-7-10.5A7 7 0 0112 3a7 7 0 017 7.5c0 4-3 7.5-7 10.5z"/><path d="M12 7v7M9 11l3 3 3-3"/></svg>Organic</button>
@@ -95,6 +97,62 @@
         <button data-f="testing">Testing</button><button data-f="dormant">Dormant</button><button data-f="paused">Paused</button><button data-f="killed">Killed</button>
       </div>
       <div class="card"><div class="table-wrap"><table class="tbl" id="prod-tbl"></table></div></div>
+    </section>
+
+    <!-- PRODUCT RESEARCH DESK -->
+    <section class="page" id="p-research">
+      <div class="research-hero">
+        <div><div class="research-eyebrow">MINTMOGUL · SOURCING INTELLIGENCE</div><h2>Product Research Desk</h2><p>Find a product, capture real supplier and resale evidence, and calculate what is left after every cost. Saved locally on this phone.</p></div>
+        <div class="research-zero"><b>$0 MODE</b><span>No purchases, paid APIs or publishing</span></div>
+      </div>
+      <div class="research-links card">
+        <div><b>Live marketplace research</b><span class="sub">Search the actual listings and compare supplier offers with resale evidence.</span></div>
+        <div class="research-shortcuts">
+          <a id="rs-google" target="_blank" rel="noopener">Google Shopping</a><a id="rs-ebay" target="_blank" rel="noopener">eBay</a><a id="rs-amazon" target="_blank" rel="noopener">Amazon</a><a id="rs-aliexpress" target="_blank" rel="noopener">AliExpress</a><a id="rs-cj" target="_blank" rel="noopener">CJ Dropshipping</a>
+        </div>
+      </div>
+      <div class="research-grid">
+        <div class="card research-form">
+          <div class="card-head"><div><h3>Build a product case</h3><div class="sub">Enter values from the listings you open above. Nothing is invented.</div></div></div>
+          <label>Product name<input class="in" id="r-name" placeholder="e.g. rechargeable motion-sensor cabinet lights"></label>
+          <label>Product type<select class="in" id="r-type"><option>Physical product</option><option>Dropshipping</option><option>Wholesale / resale</option><option>Print on demand</option><option>Digital product</option><option>Software / API</option><option>Agent-to-agent product</option><option>Affiliate offer</option></select></label>
+          <div class="research-two">
+            <label>Supplier price ($)<input class="in" id="r-cost" type="number" min="0" step=".01" placeholder="0.00"></label>
+            <label>Shipping to customer ($)<input class="in" id="r-ship" type="number" min="0" step=".01" placeholder="0.00"></label>
+            <label>Expected selling price ($)<input class="in" id="r-sale" type="number" min="0" step=".01" placeholder="0.00"></label>
+            <label>Platform fee (%)<input class="in" id="r-fee" type="number" min="0" max="100" step=".1" value="13"></label>
+            <label>Payment fee (%)<input class="in" id="r-pay" type="number" min="0" max="100" step=".1" value="3"></label>
+            <label>Fulfillment / packaging ($)<input class="in" id="r-fulfill" type="number" min="0" step=".01" value="0"></label>
+            <label>Ad cost per sale ($)<input class="in" id="r-ad" type="number" min="0" step=".01" value="0"></label>
+            <label>Returns / refund reserve ($)<input class="in" id="r-returns" type="number" min="0" step=".01" value="0"></label>
+          </div>
+          <label>Product image URL <span class="sub">Paste the image address from the actual listing</span><input class="in" id="r-image" type="url" placeholder="https://..."></label>
+          <label>Supplier listing URL<input class="in" id="r-supplier-url" type="url" placeholder="https://..."></label>
+          <label>Resale evidence URL<input class="in" id="r-resale-url" type="url" placeholder="Link to sold comps or marketplace listing"></label>
+          <label>Resale price evidence<select class="in" id="r-evidence"><option value="estimate">Estimate only</option><option value="asking">Active asking price</option><option value="sold">Verified sold/completed listing</option></select></label>
+          <label>Research notes<textarea class="in" id="r-notes" rows="3" placeholder="Condition, sales volume, supplier rating, delivery time, competition..."></textarea></label>
+          <div class="research-actions"><button class="btn primary" id="r-save">Save product case</button><button class="btn ghost" id="r-clear">Clear form</button></div>
+          <div class="sub" id="r-form-note">A sold listing is stronger evidence than an active asking price. Verify shipping, condition and fees before trusting the margin.</div>
+        </div>
+        <div class="research-side">
+          <div class="card">
+            <div class="card-head"><div><h3>Live unit economics</h3><div class="sub">Updates as you type</div></div><span class="pill info">Calculator</span></div>
+            <div class="research-profit" id="r-profit">$0.00</div><div class="sub">Estimated net profit per sale</div>
+            <div class="research-metrics"><div><span>Net margin</span><b id="r-margin">—</b></div><div><span>ROI on product cost</span><b id="r-roi">—</b></div><div><span>Break-even sale price</span><b id="r-break">—</b></div><div><span>Total cost per order</span><b id="r-total">—</b></div></div>
+            <div class="research-warning" id="r-warning">Enter a supplier cost and selling price to calculate profit.</div>
+          </div>
+          <div class="card">
+            <h3>Evidence standard</h3>
+            <div class="research-evidence"><b class="ev-good">VERIFIED</b><span>Supplier price and completed/sold resale evidence linked and checked.</span></div>
+            <div class="research-evidence"><b class="ev-mid">PARTIAL</b><span>One source missing, or resale value is only an active asking price.</span></div>
+            <div class="research-evidence"><b class="ev-low">ESTIMATE</b><span>Modelled price or margin without source evidence. Never treat as proven profit.</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="card mt">
+        <div class="card-head"><div><h3>Saved product cases</h3><div class="sub" id="r-count">Stored on this device only · no backend required</div></div><input class="in research-search" id="r-search" placeholder="Filter saved products..."></div>
+        <div id="r-saved" class="research-saved"><div class="empty">No researched products saved yet.</div></div>
+      </div>
     </section>
 
     <!-- PIPELINE -->
@@ -287,5 +345,6 @@
 <div class="toast" id="toast"></div>
 <script src="demo.js"></script>
 <script src="app.js"></script>
+<script src="research.js"></script>
 </body>
 </html>
