@@ -235,6 +235,12 @@ class Engine:
         g("skills", self.run_skills)
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)
+        if not self.lab and self.cycle % 10 == 0:
+            from . import retail_ops
+            g("retail_sourcing", retail_ops.run_cycle, db)
+        if not self.lab and self.cycle % 60 == 0:
+            from . import retail_ops
+            g("retail_external_scan", retail_ops.run_cycle, db, True)
         g("pipeline", self.rank_pipeline)
         if self.cycle % 50 == 0:
             g("maintenance", db.retain)
