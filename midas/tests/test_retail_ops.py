@@ -176,3 +176,11 @@ def test_high_ticket_supplier_moq_over_pilot_cap_never_qualifies(db):
     result = retail_ops.run_cycle(db)
     assert result["qualified_supplier_matches"] == 0
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+
+
+def test_high_ticket_low_profit_margin_and_roi_never_qualify(db):
+    c = high_ticket_candidate(db)
+    high_ticket_supplier(db, c["id"], unit_cost=1500, shipping_total=100)
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
