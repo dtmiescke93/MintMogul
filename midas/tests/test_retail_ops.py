@@ -225,7 +225,7 @@ def test_candidate_intake_supports_stores_resale_and_liquidation_channels(db):
     cases = [
         ("target", "https://www.target.com/p/example-product"),
         ("mercari", "https://www.mercari.com/us/item/m123456789/"),
-        ("b_stock", "https://www.bstock.com/auction/example"),
+        ("bulq", "https://www.bulq.com/example-lot"),
         ("amazon_renewed", "https://www.amazon.com/dp/EXAMPLE-RENEWED"),
         ("facebook_marketplace", "https://www.facebook.com/marketplace/item/123456789"),
     ]
@@ -250,4 +250,4 @@ def test_candidate_rejects_domain_mismatch_for_registered_channel(db):
 def test_scout_directory_covers_more_than_original_three_marketplaces():
     channels = {agent["marketplace"] for agent in retail_ops.AGENTS if agent["marketplace"] != "all"}
     assert len(channels) >= 50
-    assert {"target", "mercari", "b_stock", "amazon_renewed"} <= channels
+    assert {"target", "mercari", "bulq", "amazon_renewed"} <= channels
