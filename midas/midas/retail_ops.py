@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS retail_suppliers (
  id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id INTEGER NOT NULL, supplier_name TEXT NOT NULL,
  supplier_url TEXT DEFAULT '', unit_cost REAL DEFAULT 0, shipping_total REAL DEFAULT 0,
  stock_qty INTEGER DEFAULT 0, moq INTEGER DEFAULT 1, lead_days INTEGER DEFAULT 0,
+ fulfillment_model TEXT DEFAULT 'unknown',
  verified INTEGER DEFAULT 0, exact_match INTEGER DEFAULT 0, evidence_url TEXT DEFAULT '',
  notes TEXT DEFAULT '', margin REAL DEFAULT 0, profit_unit REAL DEFAULT 0,
  expected_revenue REAL DEFAULT 0, expected_profit REAL DEFAULT 0, roi REAL DEFAULT 0,
@@ -176,6 +177,9 @@ def ensure(db):
                                     ("scout_last_seen", "REAL DEFAULT 0")):
             if column not in candidate_columns:
                 db.conn.execute(f"ALTER TABLE retail_candidates ADD COLUMN {column} {declaration}")
+        supplier_columns = {row[1] for row in db.conn.execute("PRAGMA table_info(retail_suppliers)").fetchall()}
+        if "fulfillment_model" not in supplier_columns:
+            db.conn.execute("ALTER TABLE retail_suppliers ADD COLUMN fulfillment_model TEXT DEFAULT 'unknown'")
         db.conn.commit()
 
 def _clean(value, limit=500):
@@ -301,13 +305,17 @@ def add_supplier(db, data):
     verified = bool(data.get("verified"))
     exact = bool(data.get("exact_match"))
     evidence = _url(data.get("evidence_url"))
+    fulfillment_model = _clean(data.get("fulfillment_model") or "unknown", 40).lower()
+    allowed_fulfillment = {"unknown", "supplier_direct_dropship", "supplier_owned_3pl"}
+    if fulfillment_model not in allowed_fulfillment:
+        raise ValueError("fulfillment_model must be unknown, supplier_direct_dropship, or supplier_owned_3pl")
     now = time.time()
     sid = db.x("""INSERT INTO retail_suppliers(candidate_id,supplier_name,supplier_url,unit_cost,shipping_total,
-        stock_qty,moq,lead_days,verified,exact_match,evidence_url,notes,status,created,updated)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        stock_qty,moq,lead_days,fulfillment_model,verified,exact_match,evidence_url,notes,status,created,updated)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (cid,name,_url(data.get("supplier_url")),max(0,float(data.get("unit_cost") or 0)),
          max(0,float(data.get("shipping_total") or 0)),stock,moq,max(0,int(data.get("lead_days") or 0)),
-         int(verified),int(exact),evidence,_clean(data.get("notes"),1000),
+         fulfillment_model,int(verified),int(exact),evidence,_clean(data.get("notes"),1000),
          "pending_analysis",now,now))
     return {"ok": True, "supplier": _row(db.one("SELECT * FROM retail_suppliers WHERE id=?", (sid,)))}
 
@@ -359,11 +367,16 @@ def _analyse_supplier(db, c, s):
     proof_count = len({urlparse(x).netloc.lower() for x in proof_urls if _url(x)})
     flags = []
     high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
+    fulfillment_model = (s["fulfillment_model"] or "unknown").lower()
+    if fulfillment_model not in {"supplier_direct_dropship", "supplier_owned_3pl"}:
+        flags.append("fulfillment must be confirmed as supplier-owned stock shipped direct or held at a supplier-owned/contracted 3PL; user-owned inventory is not allowed")
     if high_ticket:
         if float(c["sale_price"] or 0) < HIGH_TICKET_MIN_PRICE: flags.append("high-ticket price below $500")
-        if float(s["unit_cost"] or 0) * int(s["moq"]) + float(s["shipping_total"] or 0) > HIGH_TICKET_MAX_PILOT_CAPITAL:
+        if fulfillment_model not in {"supplier_direct_dropship", "supplier_owned_3pl"} and (
+            float(s["unit_cost"] or 0) * int(s["moq"]) + float(s["shipping_total"] or 0) > HIGH_TICKET_MAX_PILOT_CAPITAL
+        ):
             flags.append("supplier MOQ exceeds $2,500 pilot-capital cap")
-        if e["quantity"] <= 0: flags.append("no initial order quantity fits the $2,500 pilot-capital cap")
+        if e["quantity"] <= 0: flags.append("no fulfillable quantity confirmed for supplier-direct model")
         if int(c["sold_30d"] or 0) < 5: flags.append("high-ticket completed sales below 5 in 30 days")
         if int(c["stockout_days"] or 0) < 7: flags.append("high-ticket scarcity evidence below 7 days")
         if proof_count < HIGH_TICKET_MIN_EVIDENCE: flags.append("high-ticket lane requires 3 independent evidence domains")
@@ -394,7 +407,8 @@ def _listing_draft(c, s, e):
         "description": "Draft only. Confirm product specifications, condition, brand authorization, shipping promise and marketplace policy before publishing.",
         "source_product_url": c["product_url"], "supplier_url": s["supplier_url"],
         "image_url": c["image_url"], "suggested_price": c["sale_price"],
-        "planned_quantity": e["quantity"], "fulfillment_note": "Owner must verify fulfillment eligibility and inventory location.",
+        "planned_quantity": e["quantity"], "fulfillment_model": s["fulfillment_model"] or "unknown",
+        "fulfillment_note": "Supplier must retain inventory ownership and ship directly to the customer, or hold supplier-owned stock at an approved contracted 3PL. Any model requiring the store owner to buy, own, or store inventory is ineligible.",
         "publish_status": "NOT_PUBLISHED"
     }
 
