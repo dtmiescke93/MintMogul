@@ -22,6 +22,26 @@ The registry persists probe status, timestamps, latency, consecutive failures, a
 error class in its own SQLite database. It performs no network calls itself. All integrations
 remain disabled by default.
 
+## Dedicated Grok/X intelligence lane
+
+`hq.grok_x` is a separate, opt-in xAI Responses API client using the `x_search`
+server-side tool. It is not registered in or used by `hq.freebrain`, so it cannot
+be selected as a general-purpose LLM fallback. It is read-only: no X publishing,
+replies, likes, follows, DMs, ads, or account-management operations are implemented.
+
+Required deployment settings:
+- `XAI_API_KEY`: xAI API key, stored only in the deployment secret manager.
+- `GROK_X_ENABLED=true`: explicit runtime opt-in; otherwise every search is rejected.
+- `GROK_X_MAX_REQUESTS_PER_DAY`: request-count guard (defaults to 2).
+- `GROK_X_MODEL`: optional model override (defaults to `grok-4.7`).
+
+The client limits each request to at most two model turns and records xAI-reported
+post/profile fetch counts and estimated X Search charges. This request-count guard is
+not a guaranteed dollar cap: fetched-item counts vary and token charges are additional.
+xAI currently documents X Search pricing per fetched post and user profile; review
+current pricing before enabling. Do not enable this lane without an owner-approved
+spending limit and monitoring. No credentials are created or activated by this commit.
+
 ## Adapter contract required before activation
 
 Each future adapter must:
