@@ -421,6 +421,8 @@ def record_outcome(db, data):
     outcome["actual_profit"] = round(outcome["actual_revenue"]-outcome["actual_cost"],2)
     db.x("UPDATE retail_handoffs SET outcome=?,status='outcome_recorded',updated=? WHERE id=?",
          (json.dumps(outcome),time.time(),hid))
+    candidate = db.one("SELECT c.marketplace,c.category FROM retail_candidates c JOIN retail_handoffs h ON h.candidate_id=c.id WHERE h.id=?", (hid,))
+    db.x("INSERT INTO retail_learning(marketplace,category,samples,planned_units,units_sold,revenue,profit,returns,updated) VALUES(?,?,1,?,?,?,?,?,?) ON CONFLICT(marketplace,category) DO UPDATE SET samples=samples+1,planned_units=planned_units+excluded.planned_units,units_sold=units_sold+excluded.units_sold,revenue=revenue+excluded.revenue,profit=profit+excluded.profit,returns=returns+excluded.returns,updated=excluded.updated", (candidate["marketplace"],candidate["category"] or "",int(row["quantity"]),outcome["units_sold"],outcome["actual_revenue"],outcome["actual_profit"],outcome["returns"],time.time()))
     return {"ok":True,"outcome":outcome}
 
 def supplier_search_links(candidate):
