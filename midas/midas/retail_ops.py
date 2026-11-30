@@ -332,7 +332,10 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     qty = min(int(s["stock_qty"]), max(int(s["moq"]), math.ceil(int(c["sold_30d"]) * capture_rate)))
     high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
     if high_ticket:
-        if float(s["unit_cost"] or 0) > 0:
+        # The pilot-capital ceiling applies only to inventory the store would own.
+        # Supplier-direct / supplier-owned-3PL models do not require buying stock.
+        fulfillment_model = (s["fulfillment_model"] or "unknown").lower()
+        if fulfillment_model not in {"supplier_direct_dropship", "supplier_owned_3pl"} and float(s["unit_cost"] or 0) > 0:
             capital_units = max(0, math.floor((HIGH_TICKET_MAX_PILOT_CAPITAL - float(s["shipping_total"] or 0)) / float(s["unit_cost"])))
             qty = min(qty, HIGH_TICKET_MAX_START_UNITS, capital_units)
         if qty < int(s["moq"]):
