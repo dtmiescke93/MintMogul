@@ -1,6 +1,8 @@
-"""Goldloop free brain: one LLM router for the whole system (MIDAS, MintMogul, the video learner).
+"""Goldloop free-first brain: one LLM router for the whole system (MIDAS, MintMogul, the video learner).
 
-$0 by construction: only providers with a standing free tier, only their free models.
+Default routes prioritize free tiers and self-hosted models. Optional metered providers are
+strictly opt-in and must never be described as free. DeepSeek API is metered; local DeepSeek
+models can instead be served through the existing Ollama provider without API token charges.
   gemini      Google AI Studio free tier (Flash / Flash-Lite / Gemma). Also reads video, images, audio.
   groq        free plan (gpt-oss-120b, llama...), plus free Whisper speech-to-text
   cerebras    free tier (~1M tokens/day)
@@ -44,6 +46,9 @@ P = {
                      "fast": ["meta/llama-3.1-8b-instruct"]}),
     "mistral":     ("https://api.mistral.ai/v1", "MISTRAL_API_KEY", 400,
                     {"smart": ["mistral-medium-latest", "mistral-small-latest"], "fast": ["mistral-small-latest"]}),
+    # Optional metered DeepSeek API. Disabled unless DEEPSEEK_ENABLED=true; 5 requests/day by default.
+    "deepseek":    ("https://api.deepseek.com", "DEEPSEEK_API_KEY", 5,
+                    {"smart": ["deepseek-flash"], "fast": ["deepseek-flash"], "long": ["deepseek-v4-pro"]}),
     # OpenRouter ':free' models: 20/min and 50/day (1,000/day once $10 of credits was ever bought: set OPENROUTER_DAILY=950)
     "openrouter":  ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY FREE_LLM_API_KEY", int(os.environ.get("OPENROUTER_DAILY", "45")),
                     {"smart": ["openrouter/free"], "fast": ["openrouter/free"]}),   # live list of $0 models + the free router
@@ -72,11 +77,11 @@ DAILY = {n: v[2] for n, v in P.items()}
 _KEYED = [n for n in P if n not in NO_KEY]
 # provider preference per task (best free quality first, then the most generous quotas, no-key last)
 ROUTES = {
-    "smart": ["gemini", "omniroute", "groq", "cerebras", "sambanova", "nvidia", "openrouter", "mistral", "zai", "huggingface",
+    "smart": ["gemini", "omniroute", "groq", "cerebras", "sambanova", "nvidia", "openrouter", "mistral", "zai", "huggingface", "deepseek",
               "ollamacloud", "longcat", "cloudflare", "cohere", "ollama", "llm7", "ovh", "pollinations"],
-    "fast": ["groq", "omniroute", "cerebras", "sambanova", "gemini", "longcat", "zai", "cloudflare", "nvidia", "mistral",
+    "fast": ["groq", "omniroute", "cerebras", "sambanova", "gemini", "longcat", "zai", "cloudflare", "nvidia", "mistral", "deepseek",
              "openrouter", "ollamacloud", "huggingface", "cohere", "ollama", "llm7", "pollinations", "ovh"],
-    "long": ["gemini", "omniroute", "mistral", "nvidia", "groq", "openrouter", "zai", "longcat", "huggingface", "ollamacloud", "ollama", "llm7"],
+    "long": ["gemini", "omniroute", "mistral", "nvidia", "groq", "openrouter", "zai", "longcat", "huggingface", "ollamacloud", "ollama", "llm7", "deepseek"],
     "vision": ["gemini"],
 }
 
@@ -102,6 +107,8 @@ def _base(p):
 
 def _key(p):
     """The key for p, 'nokey' for keyless providers (unless switched off), '' when not set up."""
+    if p == "deepseek" and _env("DEEPSEEK_ENABLED", "false").lower() not in ("1", "true", "yes", "on"):
+        return ""
     if p in NO_KEY:
         return "nokey" if _env("BRAIN_NO_KEY_PROVIDERS", "on").lower() not in ("0", "off", "false") else ""
     if p == "cloudflare" and not _env("CLOUDFLARE_ACCOUNT_ID"):
@@ -235,7 +242,12 @@ def _order(route):
 def _one(p, m, messages, temperature, max_tokens, json_mode):
     """One call. Returns (text, finish_reason) or raises."""
     body = {"model": m, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
-    if json_mode and p in ("gemini", "groq", "cerebras", "mistral", "openrouter", "sambanova", "nvidia"):
+    if p == "deepseek":
+        # DeepSeek thinking mode ignores temperature; omit it rather than sending a misleading setting.
+        body.pop("temperature", None)
+        body["thinking"] = {"type": "enabled"}
+        body["reasoning_effort"] = "high"
+    if json_mode and p in ("gemini", "groq", "cerebras", "mistral", "openrouter", "sambanova", "nvidia", "deepseek"):
         body["response_format"] = {"type": "json_object"}
     out = _http("POST", _base(p) + "/chat/completions", _key(p), body,
                 headers={"HTTP-Referer": "https://github.com/dtmiescke93/MintMogul", "X-Title": "Goldloop"}
@@ -283,7 +295,7 @@ CONTINUE = ("Your previous answer was cut off. Continue EXACTLY where it stopped
 
 def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=False, providers=None, private=False,
          max_handoffs=6, race=False):
-    """Returns (text, 'provider/model[+...]') or (None, None) when every free tier is busy. Never raises.
+    """Returns (text, 'provider/model[+...]') or (None, None) when no eligible provider answers. Never raises.
 
     Seamless handoff: if an answer is cut off (token limit) or its provider dies mid-task, the partial answer is
     handed to the next free model, which continues from the exact spot. The pieces are joined into one answer.
