@@ -14,7 +14,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DB = Path(os.environ.get("GOLDLOOP_OUTBOX_DB", os.environ.get("MINTMOGUL_DATA", "/data"))) / "goldloop_outbox.sqlite3"
+DEFAULT_DB = (
+    Path(os.environ["GOLDLOOP_OUTBOX_DB"])
+    if os.environ.get("GOLDLOOP_OUTBOX_DB")
+    else Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "goldloop_outbox.sqlite3"
+)
 
 
 def _connect(path: str | Path | None = None) -> sqlite3.Connection:
