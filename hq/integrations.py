@@ -79,6 +79,7 @@ SPECS = (
     IntegrationSpec("pexels", "media", ("PEXELS_API_KEY",), None, "api_key"),
     IntegrationSpec("pixabay", "media", ("PIXABAY_API_KEY",), None, "api_key"),
     IntegrationSpec("freesound", "media", ("FREESOUND_API_KEY",), None, "oauth"),
+    IntegrationSpec("grok_x", "x_intelligence", ("XAI_API_KEY",), "hq.grok_x", "bearer", notes="Separate metered X intelligence; disabled until GROK_X_ENABLED=true."),
 )
 
 
