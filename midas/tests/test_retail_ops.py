@@ -184,3 +184,23 @@ def test_high_ticket_low_profit_margin_and_roi_never_qualify(db):
     result = retail_ops.run_cycle(db)
     assert result["qualified_supplier_matches"] == 0
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+
+
+def test_stale_supplier_verification_never_qualifies(db):
+    c = candidate(db)
+    s = supplier(db, c["id"], verified=True, exact=True)
+    db.x("UPDATE retail_suppliers SET verified_at=? WHERE id=?",
+         (retail_ops.time.time() - 73 * 3600, s["id"]))
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
+    assert db.one("SELECT status FROM retail_suppliers")["status"] == "needs_review"
+
+
+def test_missing_owner_verification_timestamp_never_qualifies(db):
+    c = candidate(db)
+    s = supplier(db, c["id"], verified=True, exact=True)
+    db.x("UPDATE retail_suppliers SET verified_at=0 WHERE id=?", (s["id"],))
+    result = retail_ops.run_cycle(db)
+    assert result["qualified_supplier_matches"] == 0
+    assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
