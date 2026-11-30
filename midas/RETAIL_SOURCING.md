@@ -1,13 +1,12 @@
 # Retail Sourcing Loop
 
-The MIDAS Retail Ops page is an evidence-first product sourcing workflow for Amazon, Walmart and eBay. It is designed for research and owner-reviewed execution, not autonomous spending.
+The MIDAS Retail Ops page is an evidence-first product sourcing workflow covering a broad, extensible source universe: major retailers, marketplaces, resale apps, outlet/refurbishment programs, independent storefronts and liquidation/auction venues. It is designed for research and owner-reviewed execution, not autonomous spending.
 
 ## Agent organization
 
-- Amazon discovery: Stockout Scout, Demand Analyst, Competition Auditor.
-- Walmart discovery: Availability Scout, Demand Analyst, Competition Auditor.
-- eBay discovery: Scarcity Scout, Sell-through Analyst, Competition Auditor.
-- Each marketplace has a Distributor/Wholesale Hunter, Inventory Verifier and Unit Economics Analyst.
+- Every registered source channel receives dedicated product-discovery, demand/sell-through and competition/price scout roles; premium channels also receive high-ticket discovery roles.
+- The source registry includes Amazon, Walmart, eBay, Target, Best Buy, Home Depot, Lowe's, Costco, Sam's Club, Macy's, Kohl's, Wayfair, Newegg, B&H Photo, Staples, Office Depot, Menards, Harbor Freight, Tractor Supply, Chewy, AutoZone, Advance Auto Parts, GameStop, IKEA, Nordstrom, Dick's Sporting Goods, Academy Sports, REI, Bass Pro Shops, Cabela's, Petco, Walgreens, CVS, Ulta, Sephora, Etsy, Temu, AliExpress, Alibaba, Mercari, Poshmark, Depop, OfferUp, Facebook Marketplace, Craigslist, TikTok Shop, Whatnot, StockX, GOAT, Reverb, Grailed, B-Stock, Liquidation.com, Direct Liquidation, BULQ, GovDeals, Public Surplus, HiBid, ShopGoodwill, Via Trading, Shopify storefronts and store-specific outlet/refurbished programs.
+- New sources are added through the central registry rather than hard-coded into the scoring engine.
 - Shared roles: Opportunity Manager, Restock Planner, Listing Builder, Sales Monitor and Quality/Compliance Auditor.
 
 These are specialist roles coordinated by deterministic Python logic. They are not separate paid LLM sessions.
@@ -16,14 +15,15 @@ The High-Ticket / High-Reward division is a separate lane with its own 18 market
 
 ## Better product discovery and ranking
 
-The scouts search each marketplace through separate demand lenses rather than relying on one generic "out of stock" query:
+The scouts search each registered source through demand lenses appropriate to the source type rather than relying on one generic "out of stock" query:
 
 - Bestseller / customer-favorite signals.
 - Recent purchase-velocity and repeat-sale signals.
 - Scarcity and stockout signals.
 - Price-strength / price-history signals.
-- eBay completed-sale and sell-through signals.
-- A separate premium/high-ticket search set for commercial equipment and specialist products.
+- Completed-sale and sell-through signals for resale, auction and liquidation venues.
+- Clearance, open-box, refurbished and outlet-program signals.
+- A separate premium/high-ticket search set for commercial equipment and specialist products across relevant channels.
 
 When the same product URL appears in multiple independent search-intent families, the scout records those repeat sightings and signal types. The discovery score weights observed sales most heavily, then independent evidence, cross-signal consistency, seller competition and pricing strength. Scarcity is deliberately a smaller supporting factor; an unavailable product with no buyers should not outrank a product with proven sell-through.
 
@@ -31,7 +31,7 @@ Search-result sightings remain discovery signals, not proof. The ranking is a pr
 
 ## Operating loop
 
-1. Search-result discovery creates unverified leads. Search snippets are not proof of demand or stockouts.
+1. Search-result discovery runs across the registered source universe using two focused searches per channel, plus a separate high-ticket pass for relevant channels. Search-result leads remain unverified; snippets are not proof of demand, completed sales or stockouts.
 2. Walmart Seller Center Assortment Growth is queried when Walmart Seller Center API credentials are configured.
 3. Wholesale supplier search filters out retail arbitrage sources. CJ catalog search is used by the existing Walmart supplier scanner when configured.
 4. A candidate is not eligible for sourcing qualification until it has owner-supplied completed sales in the last 30 days, a positive stockout duration, and at least two evidence URLs on independent domains.
@@ -58,9 +58,9 @@ Search-result sightings remain discovery signals, not proof. The ranking is a pr
 ## Current integration limits
 
 - Walmart: reuses the existing Seller Center Assortment Growth API integration when configured. Assortment recommendations are not proof of completed sales or exact stockout duration.
-- Amazon: no Product Advertising / catalog research adapter is currently integrated. Search results are unverified leads only.
-- eBay: existing seller API credentials are for seller operations; an eBay completed-sale / Marketplace Insights research adapter is not integrated.
+- Direct catalog / sales APIs are not connected for most stores and programs. Search discovery is broad web-index research, not a live authenticated catalog feed.
+- eBay and other resale venues: seller-operation credentials do not automatically provide completed-sale research. A source-specific completed-sale adapter must be integrated where officially available.
 - Supplier search results and CJ catalog prices do not prove current inventory, exact match, authorization or final shipping. Owner verification is mandatory.
-- Marketplace fee percentages and expected sales capture are estimates. Confirm category/account fees, fulfillment, taxes, returns, shipping and supplier terms before making any purchase decision.
+- The 15% fallback fee is a generic screening placeholder for channels without an exact fee model. It is not a verified fee for the source or eventual selling destination. Confirm destination marketplace/category/account fees, fulfillment, taxes, returns, shipping and supplier terms before any purchase decision.
 
 The existing $0 and no-publishing safeguards remain unchanged.
