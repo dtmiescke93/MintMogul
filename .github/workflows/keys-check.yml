@@ -73,7 +73,12 @@ jobs:
               for i, app in enumerate(("gmail", "pinterest", "facebook", "instagram", "youtube")):
                   r = post({"jsonrpc": "2.0", "id": 2 + i, "method": "tools/call", "params": {"name": "COMPOSIO_MANAGE_CONNECTIONS", "arguments": {"toolkits": [{"name": app, "action": "list"}]}}})
                   text = " ".join(c.get("text", "") for c in (r.get("result") or {}).get("content", []))
-                  print(f"WORKS COMPOSIO {app} connected" if '"active"' in text else f"FAILS COMPOSIO {app}: " + (text or json.dumps(r))[:160])
+                  if '"active"' in text:
+                      print(f"WORKS COMPOSIO {app} connected")
+                  elif '"initiated"' in text or '"pending"' in text or "pending completion" in text:
+                      print(f"PENDING COMPOSIO {app} (account authorization still needed)")
+                  else:
+                      print(f"CHECK COMPOSIO {app}: " + (text or json.dumps(r))[:160])
           except Exception as e:
               print("FAILS COMPOSIO_CONNECT_KEY:", str(e)[:200])
           PY
