@@ -214,7 +214,8 @@ def add_candidate(db, data):
             max(0,int(data.get("sold_30d") or 0)), max(0,int(data.get("stockout_days") or 0)),
             max(0,int(data.get("seller_count") or 0)), float(data.get("price_trend_pct") or 0),
             max(1 if data.get("scout_signal_type") else 0, int(data.get("scout_hits") or 0)),
-            json.dumps(sorted(set(data.get("scout_signal_types") or []))),
+            json.dumps(sorted(set(data.get("scout_signal_types") or []) |
+                               ({_clean(data.get("scout_signal_type"), 40)} if data.get("scout_signal_type") else set()))),
             now if data.get("scout_signal_type") else float(data.get("scout_last_seen") or 0),
             json.dumps(evidence), _clean(data.get("notes"),1200), now, now)
     try:
@@ -400,9 +401,21 @@ def _external_marketplace_discovery(db):
         ],
     }
     premium_queries = {
-        'amazon': 'site:amazon.com/dp commercial equipment professional power tools premium electronics high value bestseller',
-        'walmart': 'site:walmart.com/ip commercial equipment professional tools premium electronics popular',
-        'ebay': 'site:ebay.com/itm industrial equipment professional tools specialty hardware completed sales',
+        'amazon': [
+            ('premium_bestseller', 'site:amazon.com/dp commercial equipment professional tools premium electronics best seller'),
+            ('premium_velocity', 'site:amazon.com/dp commercial equipment "bought in past month"'),
+            ('premium_scarcity', 'site:amazon.com/dp industrial equipment professional tools unavailable out of stock'),
+        ],
+        'walmart': [
+            ('premium_bestseller', 'site:walmart.com/ip commercial equipment professional tools customer favorite'),
+            ('premium_velocity', 'site:walmart.com/ip premium electronics commercial equipment high demand'),
+            ('premium_scarcity', 'site:walmart.com/ip industrial equipment professional tools out of stock'),
+        ],
+        'ebay': [
+            ('premium_sell_through', 'site:ebay.com/itm industrial equipment professional tools completed sold listings'),
+            ('premium_velocity', 'site:ebay.com/itm commercial equipment sold multiple times'),
+            ('premium_scarcity', 'site:ebay.com/itm specialty hardware rare hard to find high demand'),
+        ],
     }
     added = checked = repeat_sightings = 0
     for market, intents in discovery_queries.items():
@@ -436,9 +449,10 @@ def _external_marketplace_discovery(db):
             except ValueError:
                 pass
     premium_added = 0
-    for market, query in premium_queries.items():
+    for market, intents in premium_queries.items():
+      for signal_type, query in intents:
         try:
-            results = browser.search(query)[:12]
+            results = browser.search(query)[:8]
         except Exception:
             continue
         for item in results:
@@ -450,10 +464,13 @@ def _external_marketplace_discovery(db):
                 continue
             checked += 1
             try:
-                add_candidate(db, {'marketplace': market, 'title': title, 'category': 'HIGH-TICKET | unverified',
+                result = add_candidate(db, {'marketplace': market, 'title': title, 'category': 'HIGH-TICKET | unverified',
                     'product_url': url, 'evidence_urls': [url], 'discovery_lead': True,
-                    'notes': 'High-ticket search lead only. Price, completed sales, stockout, authenticity and supplier stock are unverified. Requires owner evidence before qualification. Search query: ' + query})
-                premium_added += 1
+                    'scout_signal_type': signal_type,
+                    'notes': 'High-ticket search lead only. Search intent: ' + signal_type +
+                    '. Price, completed sales, stockout, authenticity and supplier stock are unverified. Requires owner evidence before qualification. Search query: ' + query})
+                if not result.get("duplicate_seen"):
+                    premium_added += 1
             except ValueError:
                 pass
     return {'search_results_checked': checked, 'unverified_product_leads_added': added,
