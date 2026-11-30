@@ -37,6 +37,10 @@ supervisor every 5 minutes in its own process:
 - **One view**: the dashboard opens with the Goldloop card (both engines' revenue, profit, health, growth fund);
   `/api/hq` serves it. One supervisor, one Fly machine, one volume, one n8n, one watchdog, one backup.
 
+## Complete operating map
+
+The end-to-end architecture for MintMogul, MIDAS, Goldloop/HQ, retail sourcing, publishing, affiliate, freelance, real-estate and n8n lanes is documented in [docs/GOLDLOOP_END_TO_END.md](docs/GOLDLOOP_END_TO_END.md). This is the canonical map of what is wired, partial, owner-gated and not yet verified. Auctions are excluded.
+
 ## MIDAS lives here too (`midas/`)
 This repo runs **two businesses in one container**: MintMogul (above) and **MIDAS**, which makes and sells kids'
 coloring books under **Wigglebee Books** (research -> build -> audit every page -> covers + listings -> sell -> learn).
