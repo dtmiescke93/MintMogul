@@ -11,7 +11,7 @@ The MIDAS Retail Ops page is an evidence-first product sourcing workflow coverin
 
 These are specialist roles coordinated by deterministic Python logic. They are not separate paid LLM sessions.
 
-The High-Ticket / High-Reward division is a separate lane with its own 18 marketplace specialists and tighter gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md) for thresholds, capital controls and operating details.
+The High-Ticket / High-Reward division is a separate lane with dedicated specialists across the registered source channels and tighter gates. See [HIGH_TICKET_SOURCING.md](HIGH_TICKET_SOURCING.md) for thresholds, capital controls and operating details.
 
 ## Better product discovery and ranking
 
