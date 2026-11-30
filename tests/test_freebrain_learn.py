@@ -82,7 +82,8 @@ def test_learner_saves_lessons_tools_and_skill(monkeypatch, tmp_path):
 
 def test_repo_lessons_from_the_owners_videos_are_valid():
     rows = learn.all_lessons()
-    done = [r for r in rows if not r.get("pending")]           # pending = waiting for a free AI key
+    # pending = waiting for a free AI key; rows without a title are plain notes (e.g. a playbook), not video lessons
+    done = [r for r in rows if not r.get("pending") and r.get("title")]
     assert len(done) >= 3 and all(r.get("tool", {}).get("steps") for r in done)
 
 
