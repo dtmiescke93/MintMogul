@@ -243,3 +243,20 @@ Non-auction fixed-price marketplaces, standard retail stores, authorized wholesa
 9. Add dashboard drill-down from company KPI → lane → product → source evidence → supplier → order → actual profit.
 10. Only after all gates and CI pass, consider merging the stacked PR chain and deploying.
 
+
+
+## 8. Durable Goldloop event outbox (implemented in this change)
+
+`hq/outbox.py` adds a stdlib-only SQLite/WAL event queue shared by the Goldloop process. It provides:
+
+- stable idempotency keys (duplicate publishes return the original event);
+- atomic claims with expiring leases, so crashed workers do not permanently strand work;
+- acknowledgement only by the worker holding the current lease token;
+- bounded exponential retry and a dead-letter state after repeated failures;
+- pending / processing / delivered / dead counters for the HQ status document.
+
+`hq/bus.py` now persists MintMogul's verified, non-simulated ledger sale events before attempting phone notification and n8n delivery. Event keys use the MintMogul ledger row ID, preventing repeated HQ cycles from creating duplicate event records. The HQ cycle drains due events and exposes outbox counters in its status output.
+
+**Current coverage is intentionally narrower than the target architecture:** this first implementation durably relays MintMogul real-sale notifications. It does not yet atomically write events inside MintMogul or MIDAS source transactions, and it does not yet publish every retail, Studio, freelance, real-estate, affiliate, order, refund or fulfillment transition. Those require source-database migrations and lane-specific event publishers. The outbox therefore improves delivery durability, but it is not yet a complete transactional outbox across all engines. Delivery is at-least-once: downstream handlers must remain idempotent.
+
+The outbox database defaults to `$MINTMOGUL_DATA/goldloop_outbox.sqlite3` (or `/data/goldloop_outbox.sqlite3`) and can be overridden with `GOLDLOOP_OUTBOX_DB`. On a multi-instance deployment, all workers must share a durable filesystem/database; separate local disks do not form a shared queue.
