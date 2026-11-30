@@ -111,7 +111,7 @@ The Goldloop layer is the coordinator and reviewer, not a replacement for each l
 - `daily_live()`: routes the existing daily syndication, marketplace setup, Walmart gap/stock checks, program eligibility tasks, real-estate desks and replica research through the existing self-healing stage guard.
 - `snapshot()`: exposes candidate stages, owner-review handoffs, program status, real ledger totals, learning segments, latest run and safety policy.
 
-The MIDAS engine now calls this coordinator at the existing cadence: sourcing each 10 cycles; broader external discovery each 60 cycles; coordinated marketplace operations once per 288 cycles while in live mode. Existing live sales synchronization remains a separate idempotent step before daily operations. This avoids running duplicate syncs or changing the engine's existing schedule.
+The MIDAS engine now calls this coordinator at the existing cadence: sourcing each 10 cycles; broader external discovery each 60 cycles; coordinated marketplace operations once per 288 cycles while in live mode. Existing live sales synchronization remains a separate idempotent step before daily operations. This avoids running duplicate syncs or changing the engine's existing schedule. The 5-minute Goldloop HQ cycle also reads the same coordinator snapshot into its company status, so retail pipeline health is visible alongside both businesses' consolidated real P&L.
 
 Authenticated endpoint: `GET /api/commerce-loop`.
 Retail Ops dashboard now includes the unified pipeline counts and program/ledger summary.
