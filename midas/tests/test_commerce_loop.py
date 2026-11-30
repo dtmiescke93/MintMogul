@@ -64,3 +64,20 @@ def test_daily_commerce_stages_are_routed_through_guard(monkeypatch):
     assert guarded_calls == expected
     assert "pipeline" in result
     db.close()
+
+
+
+def test_program_registry_publishes_idempotent_goldloop_events(monkeypatch, tmp_path):
+    from hq import outbox
+
+    monkeypatch.setattr(outbox, "DEFAULT_DB", tmp_path / "events.sqlite3")
+    db = DB(":memory:", quiet=True)
+    published = commerce_loop._publish_program_events(db)
+    stats = outbox.stats()
+    assert published >= 180
+    assert stats["pending"] >= 180
+    # Re-running the same daily status emits no duplicate outbox rows.
+    second = commerce_loop._publish_program_events(db)
+    assert second == 0
+    assert outbox.stats()["pending"] == stats["pending"]
+    db.close()
