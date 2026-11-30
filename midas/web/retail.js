@@ -72,7 +72,7 @@ async function retailRun(){
  catch(e){b.textContent="Run failed: "+e.message;}
 }
 async function retailDecide(id,action){
- try{const r=await api("/api/retail",{action:"decide",handoff_id:id,action:action});toast(r.message||r.status);await retailLoad();}
+ try{const r=await api("/api/retail",{action:"decide",handoff_id:id,decision:action});toast(r.message||r.status);await retailLoad();}
  catch(e){toast(e.message);}
 }
 async function retailOutcome(id){
