@@ -10,7 +10,37 @@ import math
 import time
 from urllib.parse import quote_plus, urlparse
 
-MARKETPLACES = ("amazon", "walmart", "ebay")
+# Broad source universe: retailers, marketplaces, resale apps, outlet programs and liquidation venues.
+# Search presence is a lead only; every channel still needs source-specific verification.
+MARKETPLACE_DOMAINS = {
+    "amazon": ("amazon.com",), "walmart": ("walmart.com",),
+    "ebay": ("ebay.com",), "target": ("target.com",),
+    "best_buy": ("bestbuy.com",), "home_depot": ("homedepot.com",),
+    "lowes": ("lowes.com",), "costco": ("costco.com",),
+    "sams_club": ("samsclub.com",), "macys": ("macys.com",),
+    "kohls": ("kohls.com",), "wayfair": ("wayfair.com",),
+    "newegg": ("newegg.com",), "bh_photo": ("bhphotovideo.com",),
+    "staples": ("staples.com",), "officedepot": ("officedepot.com",),
+    "menards": ("menards.com",), "harbor_freight": ("harborfreight.com",),
+    "tractor_supply": ("tractorsupply.com",), "chewy": ("chewy.com",),
+    "autozone": ("autozone.com",), "advance_auto": (" shop.advanceautoparts.com", "advanceautoparts.com"),
+    "gamestop": ("gamestop.com",), "ikea": ("ikea.com",),
+    "etsy": ("etsy.com",), "temu": ("temu.com",),
+    "aliexpress": ("aliexpress.com",), "alibaba": ("alibaba.com",),
+    "mercari": ("mercari.com",), "poshmark": ("poshmark.com",),
+    "depop": ("depop.com",), "offerup": ("offerup.com",),
+    "facebook_marketplace": ("facebook.com",), "craigslist": ("craigslist.org",),
+    "tiktok_shop": ("tiktok.com",), "whatnot": ("whatnot.com",),
+    "stockx": ("stockx.com",), "goat": ("goat.com",),
+    "reverb": ("reverb.com",), "grailed": ("grailed.com",),
+    "b_stock": ("bstock.com",), "liquidation_com": ("liquidation.com",),
+    "direct_liquidation": ("directliquidation.com",), "bulq": ("bulq.com",),
+    "govdeals": ("govdeals.com",), "public_surplus": ("publicsurplus.com",),
+    "hibid": ("hibid.com",), "shopgoodwill": ("shopgoodwill.com",),
+    "via_trading": ("viatrading.com",), "shopify": ("myshopify.com",),
+}
+MARKETPLACES = tuple(MARKETPLACE_DOMAINS)
+
 MIN_MARGIN = 0.18
 MIN_EVIDENCE = 2
 CAPTURE_RATE = 0.20
@@ -65,8 +95,18 @@ AGENTS = [
     {"id": "restock-planner", "marketplace": "all", "stage": "handoff", "name": "Restock Planner", "job": "Prepare a conservative purchase quantity and owner-review draft"},
     {"id": "listing-builder", "marketplace": "all", "stage": "handoff", "name": "Listing Builder", "job": "Prepare marketplace-specific listing drafts; never publish"},
     {"id": "sales-monitor", "marketplace": "all", "stage": "learning", "name": "Sales Monitor", "job": "Record actual sell-through, fees, returns and stock outcomes"},
-    {"id": "quality-auditor", "marketplace": "all", "stage": "quality", "name": "Quality and Compliance Auditor", "job": "Reject weak evidence, restricted goods and unsafe sourcing"},
 ]
+# Give every additional source channel its own discovery, demand and competition specialists.
+AGENTS.extend(
+    {"id": f"{channel}-scout-{i}", "marketplace": channel, "stage": "discovery",
+     "name": name, "job": job}
+    for channel in MARKETPLACES if channel not in {"amazon", "walmart", "ebay"}
+    for i, (name, job) in enumerate((
+        ("Product Discovery Scout", "Find rising, scarce, clearance and high-demand catalog opportunities"),
+        ("Demand / Sell-Through Analyst", "Seek completed sales, purchase velocity, trend and repeat-demand evidence"),
+        ("Competition / Price Auditor", "Compare active offers, seller depth, price history and resale spread"),
+    ), 1)
+)
 
 DDL = """
 CREATE TABLE IF NOT EXISTS retail_candidates (
@@ -170,7 +210,7 @@ def add_candidate(db, data):
     ensure(db)
     market = _clean(data.get("marketplace"), 20).lower()
     if market not in MARKETPLACES:
-        raise ValueError("marketplace must be amazon, walmart or ebay")
+        raise ValueError("unknown source channel; use a registered store, marketplace, resale or liquidation venue")
     title = _clean(data.get("title"), 180)
     high_ticket = str(data.get("segment") or "").lower() == "high_ticket" or str(data.get("category") or "").startswith(HIGH_TICKET_PREFIX)
     category = _clean(data.get("category"),100)
@@ -195,9 +235,9 @@ def add_candidate(db, data):
     if not product_url:
         raise ValueError("a direct marketplace product or listing URL is required")
     host = urlparse(product_url).netloc.lower()
-    expected_host = {"amazon": "amazon.com", "walmart": "walmart.com", "ebay": "ebay.com"}[market]
-    if host != expected_host and not host.endswith("." + expected_host):
-        raise ValueError("product URL must belong to the selected marketplace")
+    allowed_hosts = MARKETPLACE_DOMAINS[market]
+    if not any(host == domain or host.endswith("." + domain) for domain in allowed_hosts):
+        raise ValueError("product URL domain does not match the selected source channel")
     evidence = list(dict.fromkeys(_url(x) for x in (data.get("evidence_urls") or [])[:8]))
     evidence = [x for x in evidence if x]
     now = time.time()
@@ -275,7 +315,9 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
     if qty <= 0: qty = 0
     freight = float(s["shipping_total"]) / qty if qty else 0
     landed = float(s["unit_cost"]) + freight
-    fee_rate = {"amazon": 0.15, "walmart": 0.15, "ebay": 0.135}[c["marketplace"]]
+    # Generic channel-level screening placeholder. Real selling fees depend on the final
+    # destination marketplace, category, account and fulfillment program.
+    fee_rate = {"amazon": 0.15, "walmart": 0.15, "ebay": 0.135}.get(c["marketplace"], 0.15)
     # Fee rates are conservative placeholders. Actual category/account fees must replace them before buying.
     fulfillment = 0.0
     returns = float(c["sale_price"]) * 0.05
@@ -353,68 +395,59 @@ def _external_marketplace_discovery(db):
         from hq import browser
     except Exception as exc:
         return {'skipped': 'free web search unavailable: ' + type(exc).__name__}
+    # Run the same evidence lenses across the complete registered source universe.
+    # Different source types need different language: resale/auction venues emphasize sold/completed;
+    # retail catalogs emphasize bestsellers, recent purchases, clearance and availability.
     discovery_queries = {
-        'amazon': [
-            ('bestseller', 'site:amazon.com/dp best sellers popular products'),
-            ('velocity', 'site:amazon.com/dp "bought in past month" trending products'),
-            ('scarcity', 'site:amazon.com/dp currently unavailable temporarily out of stock high demand'),
-            ('price_power', 'site:amazon.com/dp price history price increase bestseller'),
-        ],
-        'walmart': [
-            ('bestseller', 'site:walmart.com/ip best sellers popular products customer favorites'),
-            ('velocity', 'site:walmart.com/ip trending high demand most purchased products'),
-            ('scarcity', 'site:walmart.com/ip out of stock unavailable popular product'),
-            ('price_power', 'site:walmart.com/ip price increase popular product'),
-        ],
-        'ebay': [
-            ('sell_through', 'site:ebay.com/itm sold completed listings high sell through'),
-            ('velocity', 'site:ebay.com/itm sold last 30 days popular'),
-            ('scarcity', 'site:ebay.com/itm rare hard to find high demand item'),
-            ('price_power', 'site:ebay.com/itm sold price trend completed sales'),
-        ],
+        market: [
+            ("bestseller", f"site:{domains[0]} best sellers popular products top selling"),
+            ("velocity", f"site:{domains[0]} bought recently sold multiple times trending demand"),
+            ("scarcity", f"site:{domains[0]} out of stock unavailable low stock hard to find"),
+            ("price_power", f"site:{domains[0]} price history price increase clearance discount"),
+        ]
+        for market, domains in MARKETPLACE_DOMAINS.items()
     }
+    for market in ("ebay", "mercari", "poshmark", "depop", "offerup", "facebook_marketplace",
+                   "craigslist", "stockx", "goat", "reverb", "whatnot", "grailed", "hibid",
+                   "b_stock", "liquidation_com", "direct_liquidation", "bulq", "govdeals",
+                   "public_surplus", "shopgoodwill"):
+        domain = MARKETPLACE_DOMAINS[market][0]
+        discovery_queries[market] = [
+            ("completed_sales", f"site:{domain} sold completed listings recent sales"),
+            ("sell_through", f"site:{domain} sold multiple times high demand resale"),
+            ("scarcity", f"site:{domain} rare hard to find limited supply"),
+            ("price_power", f"site:{domain} sold prices auction results market value"),
+        ]
     premium_queries = {
-        'amazon': [
-            ('premium_bestseller', 'site:amazon.com/dp commercial equipment professional tools premium electronics best seller'),
-            ('premium_velocity', 'site:amazon.com/dp commercial equipment "bought in past month"'),
-            ('premium_scarcity', 'site:amazon.com/dp industrial equipment professional tools unavailable out of stock'),
-        ],
-        'walmart': [
-            ('premium_bestseller', 'site:walmart.com/ip commercial equipment professional tools customer favorite'),
-            ('premium_velocity', 'site:walmart.com/ip premium electronics commercial equipment high demand'),
-            ('premium_scarcity', 'site:walmart.com/ip industrial equipment professional tools out of stock'),
-        ],
-        'ebay': [
-            ('premium_sell_through', 'site:ebay.com/itm industrial equipment professional tools completed sold listings'),
-            ('premium_velocity', 'site:ebay.com/itm commercial equipment sold multiple times'),
-            ('premium_scarcity', 'site:ebay.com/itm specialty hardware rare hard to find high demand'),
-        ],
+        market: [
+            ("premium_demand", f"site:{domains[0]} professional commercial equipment premium products best seller"),
+            ("premium_velocity", f"site:{domains[0]} industrial equipment bought recently sold multiple times"),
+            ("premium_scarcity", f"site:{domains[0]} specialist equipment unavailable scarce high value"),
+        ]
+        for market, domains in MARKETPLACE_DOMAINS.items()
     }
     added = checked = repeat_sightings = 0
     for market, intents in discovery_queries.items():
       for signal_type, query in intents:
         try:
-            results = browser.search(query)[:10]
+            results = browser.search(query)[:8]
         except Exception:
             continue
         for item in results:
             url = _url(item.get('url') or item.get('link'))
             title = _clean(item.get('title'), 180)
             host = urlparse(url).netloc.lower() if url else ''
-            if not url or len(title) < 8:
-                continue
-            valid = (market == 'amazon' and (host == 'amazon.com' or host.endswith('.amazon.com')) and ('/dp/' in url or '/gp/product/' in url)) or (
-                market == 'walmart' and (host == 'walmart.com' or host.endswith('.walmart.com')) and '/ip/' in url) or (
-                market == 'ebay' and (host == 'ebay.com' or host.endswith('.ebay.com')) and '/itm/' in url)
-            if not valid:
+            allowed = MARKETPLACE_DOMAINS[market]
+            valid = url and any(host == domain or host.endswith("." + domain) for domain in allowed)
+            if not valid or len(title) < 8:
                 continue
             checked += 1
             try:
                 result = add_candidate(db, {'marketplace': market, 'title': title, 'product_url': url,
                     'evidence_urls': [url], 'scout_signal_type': signal_type,
-                    'notes': 'Free web-search discovery lead. Search intent: ' + signal_type +
-                    '. Search snippet: ' + _clean(item.get('snippet') or item.get('description'), 500) +
-                    '. Stockout status, completed sales, exact model and current price are NOT verified. Search query: ' + query})
+                    'notes': 'Unverified source-channel discovery lead. Search intent: ' + signal_type +
+                    '. Snippet: ' + _clean(item.get('snippet') or item.get('description'), 500) +
+                    '. Current price, sales, availability, exact model and authenticity remain unverified. Search query: ' + query})
                 if result.get("duplicate_seen"):
                     repeat_sightings += 1
                 else:
@@ -425,14 +458,15 @@ def _external_marketplace_discovery(db):
     for market, intents in premium_queries.items():
       for signal_type, query in intents:
         try:
-            results = browser.search(query)[:8]
+            results = browser.search(query)[:5]
         except Exception:
             continue
         for item in results:
             url = _url(item.get('url') or item.get('link'))
             title = _clean(item.get('title'), 180)
             host = urlparse(url).netloc.lower() if url else ''
-            valid = (market == 'amazon' and (host == 'amazon.com' or host.endswith('.amazon.com')) and ('/dp/' in url or '/gp/product/' in url)) or (market == 'walmart' and (host == 'walmart.com' or host.endswith('.walmart.com')) and '/ip/' in url) or (market == 'ebay' and (host == 'ebay.com' or host.endswith('.ebay.com')) and '/itm/' in url)
+            allowed = MARKETPLACE_DOMAINS[market]
+            valid = url and any(host == domain or host.endswith("." + domain) for domain in allowed)
             if not valid or len(title) < 8:
                 continue
             checked += 1
@@ -440,13 +474,14 @@ def _external_marketplace_discovery(db):
                 result = add_candidate(db, {'marketplace': market, 'title': title, 'category': 'HIGH-TICKET | unverified',
                     'product_url': url, 'evidence_urls': [url], 'discovery_lead': True,
                     'scout_signal_type': signal_type,
-                    'notes': 'High-ticket search lead only. Search intent: ' + signal_type +
-                    '. Price, completed sales, stockout, authenticity and supplier stock are unverified. Requires owner evidence before qualification. Search query: ' + query})
+                    'notes': 'High-ticket discovery lead only. Search intent: ' + signal_type +
+                    '. Price, completed sales, stockout, authenticity and supplier stock are unverified. Search query: ' + query})
                 if not result.get("duplicate_seen"):
                     premium_added += 1
             except ValueError:
                 pass
-    return {'search_results_checked': checked, 'unverified_product_leads_added': added,
+    return {'source_channels_scanned': len(discovery_queries),
+            'search_results_checked': checked, 'unverified_product_leads_added': added,
             'repeat_sightings_across_search_intents': repeat_sightings,
             'high_ticket_search_leads_added': premium_added}
 
