@@ -20,7 +20,7 @@ python3 -m unittest discover -s tests -v   # 21 tests
 
 ## Retail sourcing loop
 
-The MIDAS dashboard includes an evidence-first Amazon/Walmart/eBay sourcing workflow. See [RETAIL_SOURCING.md](RETAIL_SOURCING.md) for agent roles, evidence gates, scheduling, data integrations and current limitations.
+The MIDAS dashboard includes an evidence-first Amazon/Walmart/eBay sourcing workflow. Its retail and daily marketplace tasks now run through `midas/commerce_loop.py`; the authenticated `/api/commerce-loop` endpoint and Retail Ops dashboard expose the unified lifecycle. See the repository-wide [Goldloop end-to-end operating map](../docs/GOLDLOOP_END_TO_END.md) for how this connects to MintMogul, Studio, channels, sales, programs, HQ, freelance and the other business lanes. See [RETAIL_SOURCING.md](RETAIL_SOURCING.md) for agent roles, evidence gates, scheduling, data integrations and current limitations.
 ## v4: makes the real products + video ads (Studio)
 
 **Children's coloring and activity books, built start to finish.** For every coloring, activity or journal product it
