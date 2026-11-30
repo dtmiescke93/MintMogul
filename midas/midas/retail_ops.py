@@ -113,7 +113,7 @@ def ensure(db):
     with db.lock:
         db.conn.executescript(DDL)
         # Forward-compatible migration for databases created before supplier verification timestamps.
-        columns = {row["name"] for row in db.q("PRAGMA table_info(retail_suppliers)")}
+        columns = {row["name"] for row in db.conn.execute("PRAGMA table_info(retail_suppliers)").fetchall()}
         if "verified_at" not in columns:
             db.conn.execute("ALTER TABLE retail_suppliers ADD COLUMN verified_at REAL DEFAULT 0")
         db.conn.commit()
