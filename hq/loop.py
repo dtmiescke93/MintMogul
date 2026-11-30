@@ -60,6 +60,11 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
                   "midas": {**brand.BUSINESSES["midas"], "pnl": md,
                             "health": _health(f"http://127.0.0.1:{midas_port or os.environ.get('MIDAS_PORT', '8787')}/health")}}}
     status["event_outbox"] = bus.outbox.stats()
+    try:
+        from hq.integrations import IntegrationRegistry
+        status["integrations"] = IntegrationRegistry().summary()
+    except Exception as e:
+        mdb.log("warn", "hq", f"integration registry status: {e}")
     try:                                              # one Goldloop view of the complete MIDAS retail lifecycle
         from midas import commerce_loop
         status["commerce"] = commerce_loop.snapshot(mdb)
