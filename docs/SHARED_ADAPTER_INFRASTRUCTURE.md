@@ -36,3 +36,13 @@ pretending that an unimplemented provider adapter is already connected.
 - `enabled`: operational activation approved; defaults to false.
 
 Never upgrade a status because a package, secret name, URL, or workflow file merely exists.
+
+
+## Exact 99-target reconciliation
+
+The commerce target catalog is generated from the canonical MIDAS program registry:
+- 90 existing seller, fulfillment, brand, advertising, creator, publishing and affiliate program records.
+- 9 distinct platform adapter surfaces: Amazon, Walmart, eBay fixed-price, Meta, Target Plus, TikTok Shop, Etsy, Shopify and CJdropshipping.
+- Retail discovery sources are reported separately from the 99 targets, so a store domain is not incorrectly counted as an authenticated API integration.
+
+All 99 targets appear in the Goldloop status snapshot. Program qualification continues to use MIDAS's existing predicates. Platform adapter records remain scaffold-only. Every target is disabled and read-only; no network call is made by catalog loading. Auction sources remain excluded.
