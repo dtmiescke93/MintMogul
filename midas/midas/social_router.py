@@ -51,7 +51,7 @@ def _text(product):
             d = json.loads(d or "{}")
         except ValueError:
             d = {}
-    return " ".join(str(x) for x in (product.get("niche"), product.get("avenue"), product.get("title"),
+    return " ".join(str(x) for x in (product.get("niche"), product.get("avenue"), product.get("name"), product.get("title"),
                                       (d or {}).get("niche"), (d or {}).get("line"))).lower()
 
 
@@ -86,7 +86,7 @@ def send_to_n8n(db, account, channel, product, payload):
     """Account B: hand the post to n8n, which posts with its own stored logins."""
     from . import n8n
     ok = n8n.emit("social_post", {"account": account, "brand": routes(db).get(account, {}).get("label", account),
-                                  "channel": channel, "product_id": product.get("id"), "title": product.get("title"),
+                                  "channel": channel, "product_id": product.get("id"), "title": product.get("name") or product.get("title"),
                                   "ts": time.time(), **payload})
     if not ok:
         raise RuntimeError("n8n not set up (N8N_WEBHOOK_URL / N8N_SHARED_SECRET) for brand " + account)

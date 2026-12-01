@@ -20,3 +20,16 @@ Not possible via Composio: threads, tiktok, x/twitter (no managed sign-in).
 ## Waiting on
 - Oracle free server (oracle-grab robot retries every 30 min) or Fly as fallback
 - eBay developer approval; Walmart (free EIN first, then Marketplace application)
+
+## Later: AI voice, legal only (owner said "we will get back to that")
+- No cold robocalls: AI/prerecorded voice needs prior express written consent (TCPA; FCC 2024 ruling). Up to $1,500/call.
+- Option 1: AI receptionist answering INBOUND calls from sellers/buyers (needs a phone number service, few $/month).
+- Option 2: /sell page consent checkbox ("you may call or text me, including with an automated or AI voice"),
+  then AI callbacks only to people who ticked it.
+
+## Strategy agreed (Dec 1): fine-tune once running
+- Go live on Fly now (~$4/mo), move to Oracle when the robot gets a server.
+- One brand (MintMogul) testing 2-3 niches; brand B (n8n) only after a niche hits ~10 sales.
+- Buyer-intent channels first: Pinterest, Etsy, Gumroad, eBay/Walmart; social video second.
+- Real estate hands-off (email only); owner just taps yes + e-signs.
+- Monday scorecard to phone (built: midas/scorecard.py): grow sellers, drop niches with no sales in 3 weeks.

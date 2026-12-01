@@ -204,6 +204,9 @@ class Engine:
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
             from . import site
             g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
+            if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
+                from . import scorecard
+                g("scorecard", scorecard.send, db)
             if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)

@@ -24,3 +24,10 @@ def test_brand_b_goes_to_n8n(tmp_path, monkeypatch):
     monkeypatch.setattr(N, "emit", lambda ev, data: sent.update(ev=ev, **data) or True)
     out = SR.send_to_n8n(db, "B", "pinterest", {"id": 9, "title": "Gift box"}, {"text": "hi"})
     assert "n8n" in out and sent["ev"] == "social_post" and sent["account"] == "B" and sent["channel"] == "pinterest"
+
+
+def test_router_reads_real_product_rows(tmp_path):
+    db = DB(tmp_path / "r.db", quiet=True)
+    SR.set_routes(db, b_niches="mugs")
+    pid = db.insert("products", name="Funny coffee mugs", avenue="pod", niche="", status="live")
+    assert SR.account_for(db, dict(db.one("SELECT * FROM products WHERE id=?", (pid,)))) == "B"
