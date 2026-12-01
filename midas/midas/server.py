@@ -222,9 +222,15 @@ def _hq_status():
 
 def _rate_ok(ip, per_min=20):
     now = time.time()
+    if len(_HITS) > 5000:                      # forget idle visitors so the table can't grow forever
+        for k in [k for k, v in _HITS.items() if not v or now - v[-1] > 120]:
+            _HITS.pop(k, None)
     h = [t for t in _HITS.get(ip, []) if now - t < 60]
     _HITS[ip] = h + [now]
     return len(h) < per_min
+
+
+PUBLIC_MAX_BODY = 16_000                     # public forms (subscribe/buyers/sellers/join) never need more than this
 
 
 def _run_job(name, fn):
@@ -242,6 +248,13 @@ def _run_job(name, fn):
     return jid
 
 
+def _dashboard_password():
+    """DASHBOARD_PASSWORD (Fly deploy) or MIDAS_DASHBOARD_PASSWORD (Oracle deploy copies secrets by their own name).
+    Too-short passwords are refused: the dashboard then stays private to the server instead of opening weakly."""
+    pw = config.secret("DASHBOARD_PASSWORD") or config.secret("MIDAS_DASHBOARD_PASSWORD") or ""
+    return pw if len(str(pw)) >= 12 else ""
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MIDAS/1.0"
 
@@ -254,20 +267,35 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(data)
 
-    def _body(self):
+    def _ip(self):
+        """The visitor's real address. Behind Fly's proxy every request comes from the proxy, so lockouts and
+        rate limits would hit everyone at once; Fly puts the true address in Fly-Client-IP (only trusted on Fly)."""
+        import os
+        if os.environ.get("FLY_APP_NAME"):
+            fwd = (self.headers.get("Fly-Client-IP") or "").strip()
+            if fwd:
+                return fwd[:64]
+        return self.client_address[0]
+
+    def _body(self, limit=MAX_BODY):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_BODY:
-            raise ValueError(f"request too large ({n // 1_000_000} MB > {MAX_BODY // 1_000_000} MB)")
+        if n < 0 or n > limit:
+            raise ValueError(f"request too large ({n} bytes > {limit})")
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
     def _auth(self):
-        pw = config.secret("DASHBOARD_PASSWORD")
+        pw = _dashboard_password()
         if not pw:
-            return True
-        ip = self.client_address[0]
+            return True                                    # no password -> server only listens on 127.0.0.1 (see serve)
+        ip = self._ip()
+        if len(_FAILS) > 5000:
+            _FAILS.clear()
         fails = _FAILS.get(ip, [0, 0.0])
         if fails[0] >= 10 and time.time() - fails[1] < 900:
             return False                                   # 10 wrong passwords -> locked for 15 minutes
@@ -296,7 +324,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/sell"):     # public seller page, in the seller's language (worldwide, consent-based)
             from . import site, re_desk, re_global
             cfg = re_desk._cfg(get_db())
-            lang = (parse_qs(u.query).get("lang") or ["en"])[0][:2]
+            lang = (parse_qs(u.query).get("lang") or ["en"])[0][:2].lower()
+            lang = lang if _re.match(r"^[a-z]{2}$", lang) else "en"
             L = re_global.SELL_PAGE.get(lang) or re_global.SELL_PAGE["en"]
             opts = "".join(f"<option value='{c}'>{r['name']}</option>" for c, r in sorted(re_global.COUNTRIES.items(), key=lambda x: x[1]['name'])
                            if r["mode"] != "blocked")
@@ -437,11 +466,13 @@ class Handler(BaseHTTPRequestHandler):
     def _hook(self, action):
         """n8n -> MIDAS. Only HMAC-signed requests are accepted (shared secret N8N_SHARED_SECRET)."""
         from . import n8n
+        if not _rate_ok("hook:" + self._ip(), 120):         # check the rate before reading anything
+            return self._send(429, {"error": "slow down"})
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
+        if n < 0 or n > 2_000_000:
             return self._send(413, {"error": "too large"})
         raw = self.rfile.read(n) if n else b""
-        if not _rate_ok("hook:" + self.client_address[0], 120) or not n8n.verify(raw, self.headers.get("X-Midas-Signature")):
+        if not n8n.verify(raw, self.headers.get("X-Midas-Signature")):
             return self._send(401, {"error": "bad signature"})
         try:
             data = json.loads(raw or b"{}")
@@ -456,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/hook/"):
             return self._hook(u.path.split("/", 2)[2][:40])
         if u.path in ("/books/join", "/free/join"):  # parent sign-up form on the public store
-            if not _rate_ok("join:" + self.client_address[0], 10):
+            if not _rate_ok("join:" + self._ip(), 10):
                 return self._send(429, b"Slow down", "text/plain")
             from . import site
             n = int(self.headers.get("Content-Length") or 0)
@@ -466,10 +497,10 @@ class Handler(BaseHTTPRequestHandler):
                    "<h1>Almost!</h1><p>Please enter a valid email and tick the box.</p>") + "<p><a href='/books/'>Back to the books</a></p>"
             return self._send(200 if ok else 400, site._layout("Thanks!", "", msg, "/books/").encode(), "text/html; charset=utf-8")
         if u.path == "/api/sellers":       # public: a seller anywhere asks to be contacted (consent required)
-            if not _rate_ok("sellers:" + self.client_address[0], 10):
+            if not _rate_ok("sellers:" + self._ip(), 10):
                 return self._send(429, {"error": "slow down"})
             try:
-                b = self._body()
+                b = self._body(PUBLIC_MAX_BODY)
                 email = str(b.get("contact", "")).strip().lower()[:200]
                 if not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent") or not b.get("address"):
                     return self._send(400, {"error": "address, valid email and consent required"})
@@ -481,10 +512,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self._send(400, {"error": "bad request"})
         if u.path == "/api/buyers":        # public: real estate buyers join the deal list (every buyer gets every deal)
-            if not _rate_ok("buyers:" + self.client_address[0], 10):
+            if not _rate_ok("buyers:" + self._ip(), 10):
                 return self._send(429, {"error": "slow down"})
             try:
-                b = self._body()
+                b = self._body(PUBLIC_MAX_BODY)
                 email = str(b.get("email", "")).strip().lower()[:200]
                 name = str(b.get("name", "")).strip()[:100]
                 if not name or not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent"):
@@ -495,10 +526,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self._send(400, {"error": "bad request"})
         if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
-            if not _rate_ok(self.client_address[0]):
+            if not _rate_ok(self._ip()):
                 return self._send(429, {"error": "slow down"})
             try:
-                b = self._body()
+                b = self._body(PUBLIC_MAX_BODY)
                 email = str(b.get("email", "")).strip().lower()[:200]
                 if not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent"):
                     return self._send(400, {"error": "valid email and consent required"})
@@ -708,7 +739,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(host=None, port=8787):
     if host is None:
         # safe default: only this machine can reach the dashboard unless a password protects it
-        host = "0.0.0.0" if config.secret("DASHBOARD_PASSWORD") else "127.0.0.1"
+        host = "0.0.0.0" if _dashboard_password() else "127.0.0.1"
     if host not in ("127.0.0.1", "localhost") and not config.secret("DASHBOARD_PASSWORD"):
         print("  WARNING: dashboard is reachable from the network WITHOUT a password. "
               "Set DASHBOARD_PASSWORD in Settings or data/secrets.json.", flush=True)
