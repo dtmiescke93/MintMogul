@@ -529,6 +529,20 @@ def t_marketplace_sale(product_id, amount, site="facebook", ship_to=None, qty=1)
 
 
 
+
+def t_social_brands(action="show", a_niches="", b_niches="", a_label="", b_label="", product_id=0):
+    """Two brands posting to separate social accounts. Brand A posts via Composio, brand B via your own n8n.
+    action: show | set (a_niches / b_niches comma lists, optional labels) | which (product_id).
+    A product is only ever posted by one brand (no duplicate posts across accounts)."""
+    from . import social_router
+    db = get_db()
+    if action == "set":
+        return social_router.set_routes(db, a_niches or None, b_niches or None, a_label or None, b_label or None)
+    if action == "which":
+        p = db.one("SELECT * FROM products WHERE id=?", (int(product_id),))
+        return {"brand": social_router.account_for(db, dict(p))} if p else {"error": "no such product"}
+    return social_router.routes(db)
+
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
                          url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
     """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
@@ -712,6 +726,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "social_brands": (t_social_brands, "two brands, separate social accounts: show | set niches | which product"),
     "global_real_estate": (t_global_real_estate, "worldwide real estate without licences: summary|rules|confirm|add|import|run|reply|agreement|paid|leads|programs"),
     "real_estate": (t_real_estate, "real estate teams. list|run|outbox|send (id or all)|approve_offer|signed|assigned|pass|"
                     "rules|seller_reply (id, buyer_contact=their message)|buyer_offer (id, buyer_name, amount)|setup "

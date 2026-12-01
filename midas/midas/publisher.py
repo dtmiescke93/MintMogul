@@ -31,6 +31,14 @@ def _product_link(db, pid):
 
 
 def pinterest(db, c):
+    from . import social_router
+    prod = db.one("SELECT * FROM products WHERE id=?", (c["product_id"],)) or {"id": c["product_id"], "title": c["title"]}
+    acct = social_router.account_for(db, dict(prod))
+    if not social_router.claim(db, c["product_id"], acct):
+        return None                                      # already posted by the other brand: never duplicate
+    if acct != "A":                                      # brand B posts through its own n8n logins
+        return social_router.send_to_n8n(db, acct, "pinterest", dict(prod),
+                                         {"text": c["body"][:500], "link": _product_link(db, c["product_id"])})
     tok, board = config.secret("PINTEREST_TOKEN"), config.secret("PINTEREST_BOARD_ID")
     from . import gmail_composio as cx
     via_composio = not tok and bool(config.secret("COMPOSIO_CONNECT_KEY"))

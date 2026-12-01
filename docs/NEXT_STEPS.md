@@ -13,7 +13,7 @@ Not possible via Composio: threads, tiktok, x/twitter (no managed sign-in).
 - Facebook Page posts, Instagram posts (public image URLs from /pub), YouTube uploads (file upload flow)
 - Daily Google Sheets report; Drive storage for RE packets; Stripe payment links; Dropbox Sign for contracts
 
-## Second social account via n8n (account B)
+## Second social account via n8n (account B) — router BUILT (midas/social_router.py)
 - Run n8n on the Oracle server (free) or Fly (~$3/mo); owner signs account B into n8n's own credentials.
 - MIDAS emits signed events (N8N_SHARED_SECRET) -> n8n posts as account B. Neither side shares logins.
 
