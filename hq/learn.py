@@ -230,6 +230,12 @@ def all_lessons(include_live=True):
     if include_live:
         for r in _read(LIVE):
             rows[r.get("id")] = r
+    # Older notes can predate the structured lesson/tool schema. Keep them searchable,
+    # but do not label them as completed agent-ready lessons until a reusable procedure exists.
+    for row in rows.values():
+        if not row.get("pending") and not (row.get("tool") or {}).get("steps"):
+            row["pending"] = True
+            row["pending_reason"] = "legacy_record_needs_structured_tool"
     return list(rows.values())
 
 

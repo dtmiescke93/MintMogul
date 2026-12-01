@@ -40,11 +40,15 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
         try:
             for s in bus.new_mintmogul_sales(mm_db, last):
                 if last:                              # first run only sets the bookmark (no flood of old sales)
-                    bus.announce_sale("MintMogul", float(s["amount"]), s["memo"] or "sale")
+                    bus.announce_sale("MintMogul", float(s["amount"]), s["memo"] or "sale", event_key="mintmogul:ledger:" + str(s["id"]))
                 last = max(last, s["id"])
             mdb.set_setting("hq_mm_last_sale", last or 1)
         except Exception as e:
             mdb.log("warn", "hq", f"MintMogul sale feed: {e}")
+    try:
+        bus.dispatch_pending(limit=25)
+    except Exception as e:
+        mdb.log("warn", "hq", f"Goldloop event relay: {e}")
     total_rev = round((mm or {}).get("revenue", 0) + md["revenue"], 2)
     total_net = round((mm or {}).get("net_profit", 0) + md["net_profit"], 2)
     status = {"brand": brand.name(), "ts": time.time(),
@@ -55,6 +59,27 @@ def cycle(data_dir=None, midas_port=None, mm_port=None):
                                 "health": _health(f"http://127.0.0.1:{mm_port or os.environ.get('PORT', '8080')}/health")},
                   "midas": {**brand.BUSINESSES["midas"], "pnl": md,
                             "health": _health(f"http://127.0.0.1:{midas_port or os.environ.get('MIDAS_PORT', '8787')}/health")}}}
+    status["event_outbox"] = bus.outbox.stats()
+    try:
+        from hq.commerce_targets import snapshot as commerce_targets_snapshot
+        status["commerce_integration_catalog"] = commerce_targets_snapshot(mdb)
+    except Exception as e:
+        mdb.log("warn", "hq", f"commerce integration catalog: {e}")
+    try:
+        from hq.adapter_contract import AdapterRuntime
+        status["adapter_runtime"] = AdapterRuntime().audit_summary()
+    except Exception as e:
+        mdb.log("warn", "hq", f"adapter runtime status: {e}")
+    try:
+        from hq.integrations import IntegrationRegistry
+        status["integrations"] = IntegrationRegistry().summary()
+    except Exception as e:
+        mdb.log("warn", "hq", f"integration registry status: {e}")
+    try:                                              # one Goldloop view of the complete MIDAS retail lifecycle
+        from midas import commerce_loop
+        status["commerce"] = commerce_loop.snapshot(mdb)
+    except Exception as e:
+        mdb.log("warn", "hq", f"commerce pipeline snapshot: {e}")
     try:                                              # what worked becomes what's next (daily)
         from hq import feeder
         nxt = feeder.run(mdb)

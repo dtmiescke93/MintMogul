@@ -241,6 +241,11 @@ def hunt(db, n=None, offline=False, rng=None):
             continue
         seen.add(fp)
         ok, why = guardrails.check_product(idea["title"], idea.get("niche", ""), avenue=idea["avenue"])
+        # Branded resale may be lawful, but a raw LLM idea is not proof of genuine,
+        # authorized stock. Do not queue it until supplier evidence is verified.
+        if ok and "brand goods:" in why:
+            ok = False
+            why = "brand resale held until genuine stock and an authorized/legitimate supplier are verified"
         lf = brain.lift(db, {"avenue": idea["avenue"], "niche": idea.get("niche"), "title": idea["title"],
                              "est_price": idea.get("price")})
         sc, margin, price, cost = score(idea, avg_sig, s["aggression"], lf, rng)

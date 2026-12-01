@@ -29,6 +29,22 @@ def _real(n):
     return lambda m: m["real_revenue"] >= n
 
 
+# These programs require the seller to buy, own, import or warehouse inventory.
+# They remain visible in the historical program catalog but are never offered as eligible
+# opportunities under MIDAS's supplier-owned, direct-fulfillment operating model.
+INVENTORY_MODEL_EXCLUDED = {
+    "Fulfillment by Amazon (FBA)",
+    "Multi-Channel Fulfillment (MCF)",
+    "Walmart Fulfillment Services (WFS)",
+    "Multichannel Solutions",
+    "Cross Border: Imports",
+    "Amazon Warehousing & Distribution (AWD)",
+    "Global Logistics",
+    "WFS Multichannel Solutions",
+    "Fulfilled by TikTok",
+}
+
+
 P = [
     # ------------------------------------------------------------------ Amazon
     ("Amazon", "Individual selling plan", "sell with no monthly fee ($0.99/item)", "per sale", _on("Amazon"), "setup", "syndicate"),
@@ -159,7 +175,7 @@ def daily(db, board=None):
     new = []
     for site, name, what, cost, unlock, how, used_by in P:
         key = f"{site}: {name}"
-        if key in asked or how in ("auto", "api") or not unlock(m):
+        if key in asked or name in INVENTORY_MODEL_EXCLUDED or how in ("auto", "api") or not unlock(m):
             continue
         if how == "wallet" and wallet <= 0:
             continue                                          # paid programs only from real profit
@@ -174,5 +190,13 @@ def status(db):
     """Every program, whether MIDAS qualifies yet, and what it's waiting for."""
     m = metrics(db)
     asked = set(db.get_setting("_programs_asked") or [])
-    return [{"site": s, "program": n, "what": w, "cost": c, "how": h, "used_by": u,
-             "qualifies": bool(f(m)), "asked": f"{s}: {n}" in asked} for s, n, w, c, f, h, u in P]
+    return [{
+        "site": s, "program": n, "what": w, "cost": c, "how": h, "used_by": u,
+        "qualifies": bool(f(m)) and n not in INVENTORY_MODEL_EXCLUDED,
+        "eligible_for_inventory_free_model": n not in INVENTORY_MODEL_EXCLUDED,
+        "ineligibility_reason": (
+            "Requires seller-owned inventory, import, or platform warehousing; excluded by the supplier-direct-only policy"
+            if n in INVENTORY_MODEL_EXCLUDED else ""
+        ),
+        "asked": f"{s}: {n}" in asked,
+    } for s, n, w, c, f, h, u in P]
