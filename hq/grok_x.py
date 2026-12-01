@@ -94,7 +94,7 @@ def search_x(prompt: str, *, max_turns: int = 1, allowed_handles: list[str] | No
     req = urllib.request.Request(API_URL, data=json.dumps(body).encode("utf-8"), method="POST",
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=90) as response:  # nosec B310 - fixed HTTPS API_URL, caller cannot set URL
+        with urllib.request.urlopen(req, timeout=90) as response:  # noqa: S310  # nosec B310 - fixed HTTPS API_URL
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # Do not expose response bodies that might contain provider or account details.
