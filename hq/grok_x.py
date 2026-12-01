@@ -64,9 +64,13 @@ def search_x(prompt: str, *, max_turns: int = 1, allowed_handles: list[str] | No
         raise ValueError("prompt must contain 1-12000 characters")
     if not 1 <= int(max_turns) <= 2:
         raise ValueError("max_turns must be between 1 and 2")
+    if allowed_handles is not None and (
+        not isinstance(allowed_handles, list) or len(allowed_handles) > 20
+    ):
+        raise ValueError("allowed_handles must be a list of at most 20 X handles")
+    if any(not isinstance(handle, str) for handle in (allowed_handles or [])):
+        raise ValueError("allowed X handles must be strings")
     handles = list(dict.fromkeys(h.strip().lstrip("@") for h in (allowed_handles or []) if h.strip()))
-    if len(handles) > 20:
-        raise ValueError("at most 20 allowed X handles")
     if from_date and to_date and from_date >= to_date:
         raise ValueError("to_date must be later than from_date")
 
