@@ -50,7 +50,10 @@ owner taps approve -> supplier ships direct. Needs: domain (northvalesupply.com?
 
 **HARD RULE (owner): genuine products only, never fakes.**
 - Brand-name items only from authorized distributors / brand wholesale programs / suppliers that guarantee authenticity.
-- Price sanity check: brand item far below normal wholesale = presumed counterfeit, skip.
+- Price check, TRIPLE-checked (owner rule): the item must pass all three, any fail or missing reference = decline:
+  1. brand's official MSRP (brand site) — genuine wholesale is roughly 40–60% of MSRP; far below = presumed fake;
+  2. prices at major authorized retailers (e.g. Target, Best Buy, the brand's store) — far below what they charge = suspicious;
+  3. the supplier's own price history + other legit suppliers for the same item — sudden drop or big outlier = suspicious.
 - High-risk categories (designer bags, sneakers, luxury watches, cosmetics, branded electronics) blocked unless the
   supplier is on the owner's authorized list.
 - Check supplier rating, age, authenticity guarantee, real invoices. Can't verify -> decline the sale.
