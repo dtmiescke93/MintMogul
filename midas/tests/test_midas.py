@@ -1453,6 +1453,7 @@ def test_real_estate_teams_source_underwrite_audit_and_respect_state_law(tmp_pat
     from midas import realestate as R
     from midas.db import DB
     db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("re_hands_off", False)                  # this test covers the letters + owner-call mode
     assert R.rules(db, "WI")["allowed"] and not R.rules(db, "PA")["allowed"]
     db.set_setting("re_licensed_states", ["PA"])
     assert R.rules(db, "PA")["allowed"] and "PA" in R.legal_states(db)
@@ -1552,6 +1553,7 @@ def test_real_estate_sales_team_packets_outbox_and_profit_rules(tmp_path, monkey
     from midas.db import DB
     monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
     db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("re_hands_off", False)                  # this test covers the letters + owner-call mode
     db.set_setting("re_company", "Northside Home Buyers")
     replies = {"Read this seller": None}
     monkeypatch.setattr(D, "_ask", lambda prompt, default: replies.get("intent") if prompt.startswith("Read this seller")

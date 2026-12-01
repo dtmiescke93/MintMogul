@@ -21,11 +21,20 @@ from pathlib import Path
 ROUNDS = 3
 
 
+def hands_off(db):
+    """Owner's choice: no phone calls and no paper mail. Outreach is email only (listing agents, sellers who
+    asked through /sell/, published contact emails); signing by e-signature; closing by the title company.
+    On by default; setting re_hands_off = false brings back the owner's own calls and mailed letters."""
+    v = db.get_setting("re_hands_off")
+    return True if v is None else str(v).lower() in ("1", "true", "yes", "on")
+
+
 def _cfg(db):
     from . import config
     return {"company": db.get_setting("re_company") or config.secret("RE_COMPANY") or "Your Company Name",
             "signer": db.get_setting("re_signer") or config.secret("RE_SIGNER") or "Your Name",
-            "email": config.secret("FROM_EMAIL") or "you@example.com", "phone": config.secret("RE_PHONE") or "",
+            "email": config.secret("FROM_EMAIL") or "you@example.com",
+            "phone": "" if hands_off(db) else (config.secret("RE_PHONE") or ""),   # hands-off: email only, no calls
             "address": config.secret("BUSINESS_ADDRESS") or "",
             "min_fee": float(db.get_setting("re_min_fee") or 3000), "target_fee": float(db.get_setting("re_target_fee") or 15000)}
 
@@ -158,8 +167,8 @@ def deal_sheet(db, deal, cfg, price):
             ["Type", (deal.get("ptype") or "").replace("_", " ")], ["Assignment price", _money(price)],
             ["Estimated value (ARV)", _money(u.get("arv"))], ["Estimated repairs", _money(u.get("repairs"))],
             ["Nearby sales median", _money(v.get("comps_median"))], ["Closing", "title company, per contract dates"]]
-    blocks = [rows, (deal.get("dispo") or {}).get("notice") or "", f"Reply to this email or call {cfg['phone']} to make an offer. "
-              "First signed assignment with earnest money secures it."]
+    blocks = [rows, (deal.get("dispo") or {}).get("notice") or "", (f"Reply to this email or call {cfg['phone']} to make an offer. " if cfg["phone"] else "Reply to this email to make an offer. ")
+              + "First signed assignment with earnest money secures it."]
     return _pdf(_dir(db, deal) / "deal_sheet.pdf", "Investment Opportunity", blocks, cfg)
 
 
@@ -219,6 +228,9 @@ def send(db, item_id="all", smtp=None):
             i["status"] = "sent"
         elif i["channel"] == "post":
             Board(db).add_human_task("re_post", f"{i['subject'][:70]} (text ready in the outbox)")
+        elif hands_off(db):                     # no printing, stamps or post office in hands-off mode
+            i["status"], i["error"] = "skipped", "hands-off mode: paper mail is off (email-only outreach)"
+            continue
         else:
             Board(db).add_human_task("re_mail", f"Print + mail {Path(i['files'][0]).name if i['files'] else 'letter'} to {(i['to'] or '')[:40]}")
             i["status"] = "sent"

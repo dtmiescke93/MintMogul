@@ -423,7 +423,7 @@ class Compliance:
         if "STOP" not in offer["letter"]:
             issues.append("opt-out line missing")
         return {"ok": not issues, "issues": issues, "rules": r,
-                "outreach": "mail letters only by default; phone calls by the owner after a Do Not Call scrub; never "
+                "outreach": "hands-off by default: email only (agents, opted-in sellers); no calls, no paper mail; never "
                             "robocalls or automated texts without written consent"}
 
 
@@ -470,9 +470,14 @@ def work(db, max_deals=20):
                 cfg = re_desk._cfg(db)
                 if d.get("listed"):                                  # on the market: offer goes to the listing agent
                     item = re_hunt.agent_offer(db, d, cfg)
-                else:                                                # off market: letter + value report to the owner
+                elif re_desk.hands_off(db) and "@" not in str(d.get("owner_email") or d.get("mailing_address") or ""):
+                    d["stage"], d["why_parked"] = "parked", "hands-off: no email for this owner (no calls, no paper mail)"
+                    moved += 1
+                    continue
+                else:                                                # off market: offer + value report to the owner
                     item = re_desk.prepare_offer(db, d)
-                    d["call_script"] = re_hunt.call_script(d, cfg)
+                    if not re_desk.hands_off(db):
+                        d["call_script"] = re_hunt.call_script(d, cfg)
                 d["outbox_item"] = item["id"] if item else None
                 b.add_human_task("re_offer", f"Real estate: read + Send offer for {d['address'][:40]} "
                                  f"(${d['underwriting'].get('offer_low', 0):,.0f}-{d['underwriting'].get('offer_high', 0):,.0f})")
