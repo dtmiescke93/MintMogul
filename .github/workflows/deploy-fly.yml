@@ -61,7 +61,7 @@ jobs:
           [ -n "$OWNER" ] || missing="$missing MINTMOGUL_OWNER_TOKEN"
           if [ -n "$missing" ]; then echo "::error::Add these repository secrets first:$missing"; exit 1; fi
           echo "$APP" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "::error::app name: lowercase letters, digits, dashes"; exit 1; }
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1   # v1.6, pinned
       - name: Create app and volume if they don't exist
         run: |
           flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org "$ORG"
