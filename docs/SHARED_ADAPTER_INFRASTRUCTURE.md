@@ -69,8 +69,9 @@ terms review and contract tests. Existing connector classes in MIDAS are audited
 separately; their presence does not authorize their write-capable methods.
 
 No credentials were added, no accounts were enrolled, no API calls were made, and no
-paid service was activated in this phase. The hard rule remains: supplier-direct or
-supplier-owned inventory only; no user-owned stock or home fulfillment.
+paid service was activated in this phase. Inventory rule (owner's choice): no home fulfillment;
+seller-owned stock is allowed only in a marketplace warehouse (e.g. Walmart WFS) inside the capped
+stock budget in walmart_gaps. Setting inventory_free_only=true switches to supplier-direct only.
 
 
 ## First provider read-adapter wave

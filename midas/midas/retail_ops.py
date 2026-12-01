@@ -12,6 +12,7 @@ from urllib.parse import quote_plus, urlparse
 
 # Broad source universe: retailers, marketplaces, resale apps, outlet programs and non-auction liquidation suppliers.
 # Search presence is a lead only; every channel still needs source-specific verification.
+SCAN_SOURCES_PER_RUN = 8          # sources searched per external scan (2-4 searches each)
 MARKETPLACE_DOMAINS = {
     "amazon": ("amazon.com",), "walmart": ("walmart.com",), "tiktok_shop": ("shop.tiktok.com", "tiktok.com"),
     "ebay": ("ebay.com",), "target": ("target.com",),
@@ -492,6 +493,14 @@ def _external_marketplace_discovery(db):
         ]
         for market in premium_channels
     }
+    # Rotate a small batch of sources per run (polite to free search engines; protects Google/Tavily free quotas).
+    # Every source is still covered: about 4 runs/day x 8 sources = all ~60 sources every 2 days.
+    order = sorted(discovery_queries)
+    start = int(db.get_setting("retail_scan_cursor") or 0) % max(1, len(order))
+    batch = (order + order)[start:start + SCAN_SOURCES_PER_RUN]
+    db.set_setting("retail_scan_cursor", start + SCAN_SOURCES_PER_RUN)
+    discovery_queries = {m: discovery_queries[m] for m in batch}
+    premium_queries = {m: q for m, q in premium_queries.items() if m in batch}
     added = checked = repeat_sightings = 0
     for market, intents in discovery_queries.items():
       for signal_type, query in intents:
@@ -560,7 +569,7 @@ def _external_supplier_hunt(db):
         return {'skipped': 'supplier search unavailable: ' + type(exc).__name__}
     cj = connectors.get('cj_dropshipping')
     cj = cj if cj and cj.configured() else None
-    candidates = db.q("SELECT * FROM retail_candidates WHERE status IN ('new','needs_evidence','sourcing') ORDER BY updated DESC LIMIT 6")
+    candidates = db.q("SELECT * FROM retail_candidates WHERE status IN ('new','needs_evidence','sourcing') ORDER BY updated DESC LIMIT 3")
     checked = added = 0
     for c in candidates:
         try:

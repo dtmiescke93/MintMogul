@@ -16,8 +16,5 @@ def test_vault_seeds_from_repo_and_keeps_server_learning(tmp_path, monkeypatch):
     (v / "videos" / "a.md").write_text("server edit")                      # server's own work is never overwritten
     (v / "lessons.jsonl").write_text(json.dumps({"id": "b", "v": 2}) + "\n" + json.dumps({"id": "c", "v": 1}) + "\n")
     vault.ensure(tmp_path / "data")
-    rows = {
-        json.loads(line)["id"]: json.loads(line)["v"]
-        for line in (v / "lessons.jsonl").read_text().splitlines()
-    }
+    rows = {json.loads(line)["id"]: json.loads(line)["v"] for line in (v / "lessons.jsonl").read_text().splitlines()}
     assert rows == {"a": 1, "b": 2, "c": 1} and (v / "videos" / "a.md").read_text() == "server edit"

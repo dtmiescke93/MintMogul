@@ -204,7 +204,7 @@ class Engine:
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
             from . import site
             g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
-            if self.cycle % 288 == 1:                        # one coordinated daily commerce batch
+            if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)
             if s.get("ads_structure", "team") == "team":
@@ -222,7 +222,7 @@ class Engine:
         g("skills", self.run_skills)
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)
-        if not self.lab and self.cycle % 60 == 0:
+        if not self.lab and self._due("commerce_external_scan", 6 * 3600):   # web search leads: 4x/day, small rotating batch
             from . import commerce_loop
             g("commerce_external_scan", commerce_loop.sourcing_tick, db, True)
         elif not self.lab and self.cycle % 10 == 0:
@@ -922,6 +922,16 @@ class Engine:
                 continue
             name = m.SKILL.get("name", m.__name__)
             selfheal.guard(self.db, f"skill:{name}", m.run, SkillContext(self, name), lab=self.lab)
+
+    def _due(self, name, every_seconds):
+        """Wall-clock gate: True at most once per every_seconds (survives restarts; cycle counts don't)."""
+        key = f"last_run_{name}"
+        last = float(self.db.get_setting(key) or 0)
+        now = time.time()
+        if now - last < every_seconds:
+            return False
+        self.db.set_setting(key, now)
+        return True
 
     def rank_pipeline(self):
         """Top 5 diversified opportunities become 'next to push'."""
