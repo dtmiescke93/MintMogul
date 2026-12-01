@@ -824,7 +824,8 @@ def test_starter_ad_money_is_capped_focused_and_one_time():
     db.set_setting("starter_ad_usd", 0)
     db.book(funded[0], "revenue", 30, sim)                    # a sale: now ads are funded by profit, starter rule off
     w = eng.wallet()
-    assert not w["pre_sale"] and w["available"] == round(30 * w["reinvest_pct"] - 10, 2)
+    # never below $0: earned share of profit minus what ads already spent, floored at zero
+    assert not w["pre_sale"] and w["available"] == max(0.0, round(30 * w["reinvest_pct"] - 10, 2))
 
 
 def test_ad_team_runs_one_pooled_campaign_by_the_playbook(tmp_path, monkeypatch):
