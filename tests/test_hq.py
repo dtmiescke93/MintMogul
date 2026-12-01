@@ -17,7 +17,8 @@ def test_company_loop_one_pnl_growth_fund_and_sale_stream(tmp_path, monkeypatch)
     mm.x("INSERT INTO ledger (ts,kind,amount,order_id,product_id,marketplace,simulated,memo) VALUES (1,'revenue',40,NULL,NULL,'x402',0,'API pack')")
     mm.x("INSERT INTO ledger (ts,kind,amount,order_id,product_id,marketplace,simulated,memo) VALUES (1,'revenue',999,NULL,NULL,'x402',1,'paper')")
     sales = []
-    monkeypatch.setattr(bus, "announce_sale", lambda biz, amt, what: sales.append((biz, amt)))
+    monkeypatch.setenv("GOLDLOOP_OUTBOX_DB", str(tmp_path / "outbox.sqlite3"))
+    monkeypatch.setattr(bus, "announce_sale", lambda biz, amt, what, event_key=None: sales.append((biz, amt)))
     s = loop.cycle(tmp_path, midas_port=1, mm_port=1)
     assert s["businesses"]["mintmogul"]["pnl"]["revenue"] == 40              # simulated money never counts
     assert s["company"]["growth_fund_to_midas"] == 8                          # 20% of MintMogul's real profit

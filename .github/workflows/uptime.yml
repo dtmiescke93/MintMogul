@@ -1,0 +1,35 @@
+name: uptime
+# Every 3 hours: is MIDAS answering? If not, this run fails (GitHub emails you) and your phone gets an
+# ntfy alert. Checks HEALTH_URLS (comma list) if set, otherwise the Fly app. Quiet until something is deployed.
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      URLS: ${{ secrets.HEALTH_URLS }}
+      HOST: ${{ secrets.ORACLE_HOST }}
+      NTFY: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - run: |
+          explicit=1
+          if [ -z "$URLS" ]; then
+            explicit=0
+            URLS="https://mintmogul.fly.dev/health"
+            [ -n "$HOST" ] && URLS="http://$HOST/health,$URLS"
+          fi
+          down=""; up=0
+          for u in ${URLS//,/ }; do
+            code=$(curl -s -o /dev/null -m 20 -w "%{http_code}" "$u" || echo 000)
+            echo "$u -> $code"
+            if [ "$code" = 200 ]; then up=$((up+1)); else down="$down $u($code)"; fi
+          done
+          if [ -z "$down" ]; then echo "All up"; exit 0; fi
+          if [ "$explicit" = 0 ] && [ "$up" = 0 ]; then echo "Nothing deployed yet (set HEALTH_URLS once live)."; exit 0; fi
+          [ -n "$NTFY" ] && curl -s -m 15 -H "Title: MIDAS is DOWN" -H "Priority: 5" -d "Not answering:$down" "https://ntfy.sh/$NTFY" >/dev/null
+          echo "::error::Down:$down"; exit 1

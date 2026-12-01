@@ -207,6 +207,9 @@ class Engine:
             if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
                 from . import scorecard
                 g("scorecard", scorecard.send, db)
+            if self._due("nightly_backup", 86400):        # database snapshots (last 7 kept; copied off-server nightly)
+                from . import backup
+                g("backup", backup.snapshot, db)
             if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)

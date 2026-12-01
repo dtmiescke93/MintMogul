@@ -14,15 +14,24 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DB = (
-    Path(os.environ["GOLDLOOP_OUTBOX_DB"])
-    if os.environ.get("GOLDLOOP_OUTBOX_DB")
-    else Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "goldloop_outbox.sqlite3"
-)
+def _default_db() -> Path:
+    """Resolved on every call (not at import) so the data folder can change, e.g. in tests. If /data isn't
+    writable (a developer machine or CI), fall back to the repository's own data/ folder instead of crashing."""
+    if DEFAULT_DB is not None:                 # explicit override (tests set this)
+        return Path(DEFAULT_DB)
+    if os.environ.get("GOLDLOOP_OUTBOX_DB"):
+        return Path(os.environ["GOLDLOOP_OUTBOX_DB"])
+    base = Path(os.environ.get("MINTMOGUL_DATA", "/data"))
+    if not os.environ.get("MINTMOGUL_DATA") and not os.access(base if base.exists() else base.parent, os.W_OK):
+        base = Path(__file__).resolve().parent.parent / "data"
+    return base / "goldloop_outbox.sqlite3"
+
+
+DEFAULT_DB = None   # kept for compatibility; use _default_db()
 
 
 def _connect(path: str | Path | None = None) -> sqlite3.Connection:
-    target = Path(path or DEFAULT_DB)
+    target = Path(path or _default_db())
     target.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(target), timeout=15, isolation_level=None)
     con.row_factory = sqlite3.Row

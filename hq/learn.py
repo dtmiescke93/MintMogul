@@ -230,12 +230,11 @@ def all_lessons(include_live=True):
     if include_live:
         for r in _read(LIVE):
             rows[r.get("id")] = r
-    # Older notes can predate the structured lesson/tool schema. Keep them searchable,
-    # but do not label them as completed agent-ready lessons until a reusable procedure exists.
+    # Notes without a step-by-step tool are still real advice: keep them visible to agents, just labelled.
+    # (Marking them "pending" hid every summary-only lesson, including fresh ones pulled from the live learner.)
     for row in rows.values():
-        if not row.get("pending") and not (row.get("tool") or {}).get("steps"):
-            row["pending"] = True
-            row["pending_reason"] = "legacy_record_needs_structured_tool"
+        if not (row.get("tool") or {}).get("steps"):
+            row.setdefault("summary_only", True)
     return list(rows.values())
 
 
