@@ -29,6 +29,10 @@ When the same product URL appears in multiple independent search-intent families
 
 Search-result sightings remain discovery signals, not proof. The ranking is a prioritization score, not a guaranteed probability of winning or a substitute for completed-sale data, current competition checks and real supplier quotes.
 
+## Supplier verification and profitability
+
+See [SUPPLIER_AND_PROFIT_VALIDATION.md](SUPPLIER_AND_PROFIT_VALIDATION.md) for supplier due diligence, the 72-hour verification freshness rule, exact-match evidence requirements, landed-cost calculations and downside checks.
+
 ## Operating loop
 
 1. Search-result discovery runs across the registered source universe using two focused searches per channel, plus a separate high-ticket pass for relevant channels. Search-result leads remain unverified; snippets are not proof of demand, completed sales or stockouts.
