@@ -103,7 +103,8 @@ def radar(db=None, fetch=None, signals=None):
         scores[theme] = scores.get(theme, 0) + w
         evidence.setdefault(theme, []).append(s["source"])
     for i, th in enumerate(seasonal()):
-        scores[th] = scores.get(th, 0) + (1.5 if i < 2 else 0.8)
+        # Seasonality is a prior, not a substitute for stronger observed demand.
+        scores[th] = scores.get(th, 0) + (0.75 if i < 2 else 0.35)
         evidence.setdefault(th, []).append("season")
     for th in ("puppies and kitties", "dinosaurs", "princesses", "unicorns", "superheroes"):   # evergreen best-sellers
         scores[th] = scores.get(th, 0) + 0.6
