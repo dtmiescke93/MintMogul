@@ -16,6 +16,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      # MIDAS channel and overseer modules are imported by the cross-engine integration tests.
+      - run: pip install -r midas/requirements-optional.txt
       - name: Static analysis (ruff)
         run: ruff check mintmogul catalog tests hq/integrations.py hq/grok_x.py hq/commerce_adapters.py hq/commerce_api_map.py hq/adapter_contract.py hq/commerce_targets.py 2>&1 | tee ruff.log
         shell: bash -o pipefail {0}
