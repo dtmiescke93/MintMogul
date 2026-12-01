@@ -9,7 +9,7 @@ Rule that keeps both accounts safe: a product is only ever posted by ONE brand. 
 accounts look like spam to Facebook / Instagram / Pinterest and can get both flagged.
 
 Settings (owner can change any time):
-  social_routes = {"A": {"via": "composio", "label": "MintMogul", "niches": [...]},
+  social_routes = {"A": {"via": "composio", "label": "Northvale Supply Co.", "niches": [...]},
                    "B": {"via": "n8n", "label": "...", "niches": [...]}}
 A product whose niche matches no list goes to A (the default brand).
 """
@@ -17,7 +17,7 @@ import json
 import time
 
 DEFAULT_ROUTES = {
-    "A": {"via": "composio", "label": "MintMogul",
+    "A": {"via": "composio", "label": "Northvale Supply Co.",
           "niches": ["kids", "coloring", "books", "printable", "stickers", "activity", "education"]},
     "B": {"via": "n8n", "label": "Brand B", "niches": []},     # empty until the owner sets up account B in n8n
 }

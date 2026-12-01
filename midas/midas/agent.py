@@ -543,6 +543,19 @@ def t_social_brands(action="show", a_niches="", b_niches="", a_label="", b_label
         return {"brand": social_router.account_for(db, dict(p))} if p else {"error": "no such product"}
     return social_router.routes(db)
 
+def t_social_go(action="status", platform=""):
+    """Facebook Page / Instagram / X / TikTok posting for brand A (Northvale Supply Co.). Everything starts OFF.
+    action: status | on (platform) | off (platform) | drafts (what would have been posted while off).
+    platform: facebook | instagram | x | tiktok | all."""
+    from . import social_composio as sc
+    db = get_db()
+    if action in ("on", "off"):
+        for p in (sc.PLATFORMS if platform == "all" else [platform]):
+            sc.set_live(db, p, action == "on")
+    if action == "drafts":
+        return (db.get_setting("social_drafts") or [])[-20:]
+    return sc.status(db)
+
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
                          url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
     """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
@@ -726,6 +739,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "social_go": (t_social_go, "Facebook/Instagram/X/TikTok posting: status | on/off a platform | drafts (all OFF until you say go)"),
     "social_brands": (t_social_brands, "two brands, separate social accounts: show | set niches | which product"),
     "global_real_estate": (t_global_real_estate, "worldwide real estate without licences: summary|rules|confirm|add|import|run|reply|agreement|paid|leads|programs"),
     "real_estate": (t_real_estate, "real estate teams. list|run|outbox|send (id or all)|approve_offer|signed|assigned|pass|"

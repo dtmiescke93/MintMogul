@@ -33,3 +33,12 @@ Not possible via Composio: threads, tiktok, x/twitter (no managed sign-in).
 - Buyer-intent channels first: Pinterest, Etsy, Gumroad, eBay/Walmart; social video second.
 - Real estate hands-off (email only); owner just taps yes + e-signs.
 - Monday scorecard to phone (built: midas/scorecard.py): grow sellers, drop niches with no sales in 3 weeks.
+
+## Social accounts (Dec 1, 2026)
+- Brand A is now **Northvale Supply Co.** (@northvalesupplyco). Logo + headers made (mountain + north star, navy/cream/copper).
+- Facebook Page created and connected through Composio. Instagram, X, TikTok: create accounts, then connect.
+- Posting code for Facebook, Instagram, X and TikTok is built (`midas/social_composio.py`). Every platform is **OFF**
+  until the owner turns it on (agent tool `social_go on <platform>`); while off, posts are saved as drafts.
+- TikTok posts go up private (SELF_ONLY) until TikTok audits the app; flip them public in the TikTok app.
+- **Meta Muse:** hold off. Revisit around Jan 1, 2027 (after ~30 days of posts) for Page analytics, ad drafts and
+  message replies. Connect only the Facebook Page to it, never the software; turn on its approval setting.
