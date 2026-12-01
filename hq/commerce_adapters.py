@@ -123,8 +123,10 @@ class CJDropshippingReadAdapter(ConnectorReadAdapter):
     connector_class = connectors.CJDropship
 
 
+# Register ready adapter instances, not classes: AdapterRuntime consumes the instance
+# contract (including its immutable spec) and each connector constructor is side-effect free.
 READ_ADAPTERS = {
-    adapter.key: adapter
+    adapter.key: adapter()
     for adapter in (
         ShopifyReadAdapter,
         EtsyReadAdapter,
