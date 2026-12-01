@@ -141,15 +141,31 @@ class Raster:
                                 if dx * dx + dy * dy <= key * key + 0.25]
         return self._discs[key]
 
+    def _spans(self, r):
+        """The same disc as _disc(), as one (dy, dx_min, dx_max) run per row (a disc's rows are contiguous)."""
+        r = max(0.5, r)
+        key = ("spans", round(r * 2) / 2)
+        if key not in self._discs:
+            rows = {}
+            for dx, dy in self._disc(r):
+                lo, hi = rows.get(dy, (dx, dx))
+                rows[dy] = (min(lo, dx), max(hi, dx))
+            self._discs[key] = [(dy, lo, hi) for dy, (lo, hi) in sorted(rows.items())]
+        return self._discs[key]
+
     def stamp(self, x, y, r, c):
+        # Paints whole rows with one slice write instead of one pixel at a time: identical pixels,
+        # many times faster (book builds were spending minutes here).
         w, h, px = self.w, self.h, self.px
         xi, yi = int(round(x)), int(round(y))
         cb = bytes(c)
-        for dx, dy in self._disc(r):
-            X, Y = xi + dx, yi + dy
-            if 0 <= X < w and 0 <= Y < h:
-                i = (Y * w + X) * 3
-                px[i:i + 3] = cb
+        for dy, lo, hi in self._spans(r):
+            Y = yi + dy
+            if 0 <= Y < h:
+                xa, xb = max(0, xi + lo), min(w - 1, xi + hi)
+                if xa <= xb:
+                    i = (Y * w + xa) * 3
+                    px[i:i + (xb - xa + 1) * 3] = cb * (xb - xa + 1)
 
     def seg(self, x1, y1, x2, y2, r, c, dash=None, phase=0.0):
         L = math.hypot(x2 - x1, y2 - y1)
