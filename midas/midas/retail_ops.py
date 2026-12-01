@@ -367,7 +367,9 @@ def _economics(c, s, capture_rate=CAPTURE_RATE):
 
 def _analyse_supplier(db, c, s):
     e = _economics(c,s,_capture_rate(db,c))
-    proof_urls = json.loads(c["evidence_urls"] or "[]") + ([s["evidence_url"]] if s["evidence_url"] else [])
+    raw_evidence_urls = c["evidence_urls"] or []
+    candidate_proof_urls = json.loads(raw_evidence_urls) if isinstance(raw_evidence_urls, str) else list(raw_evidence_urls)
+    proof_urls = candidate_proof_urls + ([s["evidence_url"]] if s["evidence_url"] else [])
     proof_count = len({urlparse(x).netloc.lower() for x in proof_urls if _url(x)})
     flags = []
     high_ticket = str(c["category"] or "").startswith(HIGH_TICKET_PREFIX)
