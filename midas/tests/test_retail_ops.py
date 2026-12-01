@@ -92,7 +92,9 @@ def test_supplier_inventory_model_must_be_supplier_owned_and_direct_fulfilled(db
     assert row["status"] == "needs_review"
     assert row["fulfillment_model"] == "unknown"
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
-\n\ndef test_owner_approval_is_manual_only_and_outcome_is_separate(db):
+
+
+def test_owner_approval_is_manual_only_and_outcome_is_separate(db):
     c = candidate(db)
     supplier(db, c["id"])
     retail_ops.run_cycle(db)
