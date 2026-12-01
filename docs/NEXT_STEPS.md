@@ -42,3 +42,16 @@ Not possible via Composio: threads, tiktok, x/twitter (no managed sign-in).
 - TikTok posts go up private (SELF_ONLY) until TikTok audits the app; flip them public in the TikTok app.
 - **Meta Muse:** hold off. Revisit around Jan 1, 2027 (after ~30 days of posts) for Page analytics, ad drafts and
   message replies. Connect only the Facebook Page to it, never the software; turn on its approval setting.
+
+## On-demand sourcing via Messenger (planned — owner approved the idea Dec 1, 2026)
+Customer asks in Messenger -> bot finds the item at an approved supplier (official APIs only, no scraping) ->
+prices it with fees + minimum profit -> builds a Northvale product page with checkout -> customer pays first ->
+owner taps approve -> supplier ships direct. Needs: domain (northvalesupply.com?), Stripe, a dropship supplier API.
+
+**HARD RULE (owner): genuine products only, never fakes.**
+- Brand-name items only from authorized distributors / brand wholesale programs / suppliers that guarantee authenticity.
+- Price sanity check: brand item far below normal wholesale = presumed counterfeit, skip.
+- High-risk categories (designer bags, sneakers, luxury watches, cosmetics, branded electronics) blocked unless the
+  supplier is on the owner's authorized list.
+- Check supplier rating, age, authenticity guarantee, real invoices. Can't verify -> decline the sale.
+- Keep the supplier invoice for every brand-name sale. No brand logos; only supplier-licensed photos; respect MAP/authorized-reseller-only brands.
