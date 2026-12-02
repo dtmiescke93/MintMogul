@@ -47,3 +47,47 @@ def test_ad_team_puts_amplified_first(tmp_path):
     db = _db(tmp_path)
     db.set_setting("amplified", {"5": {"tier": "hero"}, "7": {"tier": "rising"}})
     assert amplifier.boost(db) == {5: 2, 7: 1}
+
+
+def test_learns_best_posting_hours(tmp_path):
+    db = _db(tmp_path)
+    t = time.mktime((2026, 12, 1, 15, 0, 0, 0, 0, -1))
+    for _ in range(30):
+        amplifier.record_result(db, "pinterest", t, 12)                 # 3pm posts do great
+    picks = [amplifier.best_hours(db, "pinterest", 1, random.Random(i))[0] for i in range(50)]
+    assert picks.count(15) > 40
+
+
+def test_scheduled_posts_publish_when_due(tmp_path, monkeypatch):
+    db = _db(tmp_path)
+    from midas import publisher
+    sent = []
+    monkeypatch.setattr(publisher, "publish", lambda db, cid: sent.append(cid))
+    now = time.time()
+    a = db.insert("content", ts=now - 60, product_id=1, channel="pinterest", title="a", body="", status="scheduled")
+    db.insert("content", ts=now + 3600, product_id=1, channel="pinterest", title="b", body="", status="scheduled")
+    assert amplifier.publish_due(db, now) == 1 and sent == [a]
+
+
+def test_spinoffs_for_winners_but_not_books(tmp_path, monkeypatch):
+    db = _db(tmp_path)
+    from midas import council
+    monkeypatch.setattr(council, "providers", lambda: [])
+    mug = db.insert("products", name="Retro Camping Mug", avenue="print_on_demand", niche="camping", status="live", price=18)
+    book = db.insert("products", name="Dino Coloring Book", avenue="kdp_books", niche="dinosaurs", status="live")
+    assert amplifier.spinoffs(db, mug) == 3 and amplifier.spinoffs(db, mug) == 0        # once per 14 days
+    assert amplifier.spinoffs(db, book) == 0
+    rows = db.q("SELECT title,source,status FROM opportunities")
+    assert len(rows) == 3 and all(r["source"] == "spinoff" and r["status"] == "queued" for r in rows)
+
+
+def test_creatives_rotate_and_losers_pause(tmp_path):
+    names = ["cover_front.png", "pin_1.png", "mockup_a.png", "a.mp4"]
+    assert [amplifier.creative_variant(i, names) for i in range(3)] == ["mockup_a.png", "pin_1.png", "cover_front.png"]
+    db = _db(tmp_path)
+    now = time.time()
+    dud = db.insert("products", name="Glow Socks", avenue="print_on_demand", niche="socks", status="live")
+    for i in range(16):
+        db.insert("content", ts=now - i * 3600, product_id=dud, channel="pinterest", title=f"t{i}", body="", status="posted")
+    paused = amplifier.losers(db, now)
+    assert str(dud) in paused and amplifier.boost(db)[dud] == -1

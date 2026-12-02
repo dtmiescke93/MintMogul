@@ -13,6 +13,15 @@ What "hard" means
   - heroes jump the queue for the ad team and get an ad-copy experiment (council copy vs current copy)
   - your phone gets a ping when a new hero appears
 
+Upgrades
+  best times   posts are scheduled at the hours that get the most engagement per platform (learned from real post
+               results; starts from common best-time windows) and published by the engine when due
+  spin-offs    every hero (non-book; books have the flywheel) gets variations queued every 14 days: bundles, sizes,
+               gift/seasonal/personalized editions, add-ons (council ideas when AI is up), all through the guardrails
+  creatives    each post rotates to a different marketing image (mockups, pins, cover), so the feed never repeats
+  losers       products with 15+ posts in 21 days and no real sale in 30 days pause for 14 days and drop to the back
+               of the ad queue, so the effort moves to what sells
+
 What it never does
   - spend money: paid ads stay under the ad team's existing caps (wallet, +20 % per 48 h, starter limit before real
     sales); amplification only changes WHICH products get the posts and ad slots
@@ -108,10 +117,15 @@ def run(db, live=True, now=None, rng=None, publish=True):
     today = time.strftime("%Y-%m-%d", time.gmtime(now))
     used = (db.get_setting("amplifier_posts") or {}).get(today, 0)
     made = 0
+    paused = losers(db, now)
+    taken = [r["ts"] for r in db.q("SELECT ts FROM content WHERE status='scheduled'")] if _has_ts(db) else []
+    spins = 0
     for pid, v in sorted(found.items(), key=lambda kv: (kv[1]["tier"] != "hero", -kv[1]["velocity"])):
         p = db.one("SELECT * FROM products WHERE id=?", (pid,))
-        if not p:
+        if not p or (str(pid) in paused and v["tier"] != "hero"):
             continue
+        if v["tier"] == "hero" and live:
+            spins += spinoffs(db, pid, now)
         posted = {r["title"] for r in db.q("SELECT title FROM content WHERE product_id=? AND ts>?", (pid, now - 30 * DAY))} \
             if _has_ts(db) else {r["title"] for r in db.q("SELECT title FROM content WHERE product_id=?", (pid,))}
         for angle in rng.sample(HOOK_ANGLES, min(POSTS[v["tier"]], len(HOOK_ANGLES))):
@@ -121,19 +135,16 @@ def run(db, live=True, now=None, rng=None, publish=True):
             if title in posted:
                 continue
             posted.add(title)
-            cid = db.insert("content", ts=now, cycle=0, product_id=pid, channel="pinterest", marketplace="", title=title[:150],
-                            body=body[:3000], status="ready" if live else "simulated")
+            slot = next_slot(db, now, "pinterest", taken, rng) if live else now
+            taken.append(slot)
+            db.insert("content", ts=slot, cycle=0, product_id=pid, channel="pinterest", marketplace="", title=title[:150],
+                      body=body[:3000], status=("scheduled" if publish else "ready") if live else "simulated")
             made += 1
-            if live and publish:
-                try:
-                    from . import publisher
-                    publisher.publish(db, cid)
-                except Exception:
-                    pass
         if v["tier"] == "hero" and live:
             _ad_experiment(db, p)
     db.set_setting("amplifier_posts", {today: used + made})
-    return {"amplified": {str(k): v for k, v in found.items()}, "posts_made": made, "new_heroes": new_heroes}
+    return {"amplified": {str(k): v for k, v in found.items()}, "posts_made": made, "new_heroes": new_heroes,
+            "spinoffs_queued": spins, "paused": paused}
 
 
 def _has_ts(db):
@@ -160,6 +171,148 @@ def _ad_experiment(db, p):
 
 
 def boost(db):
-    """Product ids the ad team should put first (heroes, then rising)."""
+    """Ad-team priority: heroes 2, rising 1, marketing-paused losers -1 (they drop to the back)."""
     a = db.get_setting("amplified") or {}
-    return {int(k): (2 if v.get("tier") == "hero" else 1) for k, v in a.items()}
+    out = {int(k): (2 if v.get("tier") == "hero" else 1) for k, v in a.items()}
+    for k in (db.get_setting("marketing_paused") or {}):
+        out[int(k)] = min(out.get(int(k), 0), -1) if out.get(int(k), 0) < 2 else out[int(k)]
+    return out
+
+
+# ================================================================================ upgrades
+# 1. best posting times ------------------------------------------------------------------
+# Starting windows (US Central) from common platform research; learning replaces them as real results come in.
+DEFAULT_HOURS = {"pinterest": [20, 21, 14], "facebook": [9, 13, 19], "instagram": [11, 19, 8], "x": [9, 12, 17],
+                 "tiktok": [19, 21, 12]}
+
+
+def record_result(db, platform, ts, engagement):
+    """A post's engagement (clicks + likes/5) at the hour it went out, per platform."""
+    perf = db.get_setting("post_perf") or {}
+    hour = str(time.localtime(ts).tm_hour)
+    h = perf.setdefault(platform, {}).setdefault(hour, {"n": 0, "eng": 0.0})
+    h["n"] += 1
+    h["eng"] += float(engagement)
+    db.set_setting("post_perf", perf)
+
+
+def best_hours(db, platform="pinterest", k=3, rng=None):
+    """Thompson-style: hours that earned engagement get picked more; untested hours still get explored."""
+    rng = rng or random.Random()
+    perf = (db.get_setting("post_perf") or {}).get(platform, {})
+    base = DEFAULT_HOURS.get(platform, [9, 13, 19])
+
+    def draw(h):
+        st = perf.get(str(h), {"n": 0, "eng": 0.0})                       # Gamma-Poisson: engagement per post
+        return rng.gammavariate(2 + st["eng"], 1 / (1 + st["n"])) + (0.5 if h in base and st["n"] < 5 else 0)
+    return sorted(range(7, 23), key=draw, reverse=True)[:k]
+
+
+def next_slot(db, now, platform="pinterest", taken=(), rng=None):
+    for h in best_hours(db, platform, 6, rng):
+        t = time.localtime(now)
+        slot = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, h, rng.randint(0, 50) if rng else 15, 0, 0, 0, -1))
+        if slot <= now:
+            slot += DAY
+        if all(abs(slot - x) > 3600 for x in taken):
+            return slot
+    return now + 3600
+
+
+def publish_due(db, now=None):
+    """Runs every engine cycle: publishes amplifier posts whose scheduled time has come."""
+    now = now or time.time()
+    try:
+        due = db.q("SELECT id FROM content WHERE status='scheduled' AND ts<=? ORDER BY ts LIMIT 5", (now,))
+    except Exception:
+        return 0
+    from . import publisher
+    for r in due:
+        db.update("content", r["id"], status="ready")
+        try:
+            publisher.publish(db, r["id"])
+        except Exception:
+            pass
+    return len(due)
+
+
+# 2. spin-offs of winners ------------------------------------------------------------------
+SPIN = ["{n} - Bundle of 3", "{n} - Gift Set", "{n} - Mini Size", "{n} - XL Size", "{n} - Holiday Edition",
+        "{n} - Personalized", "{n} - Starter Kit", "{n} - Refill Pack", "{n} - Color Variety Pack"]
+
+
+def spinoffs(db, pid, now=None, per=3):
+    """Variations of a proven winner, queued through the normal pipeline (guardrails, scoring, building).
+    Books already get sequels from the flywheel, so they're skipped here."""
+    now = now or time.time()
+    p = db.one("SELECT * FROM products WHERE id=?", (pid,))
+    if not p or p["avenue"] == "kdp_books":
+        return 0
+    last = (db.get_setting("spinoff_last") or {}).get(str(pid), 0)
+    if now - last < 14 * DAY:
+        return 0
+    from . import guardrails
+    ideas = []
+    try:
+        from . import council
+        if council.available():
+            got = council.deliberate(db, "spinoff", (
+                f'Our product "{p["name"]}" (niche {p["niche"]}, avenue {p["avenue"]}) is a proven best seller. '
+                "Propose 5 spin-offs buyers of it would also want: variations (theme, size, color), bundles, "
+                "personalized or seasonal editions, complementary add-ons. Same avenue. "
+                '{"items":[{"title":"","why":""}]}'), ("buyers of the original want it", "easy to make or source",
+                                                           "margin", "brand safety"), keep=per)
+            ideas = [i["title"] for i in got]
+    except Exception:
+        ideas = []
+    if len(ideas) < per:
+        ideas += [s.format(n=p["name"][:100]) for s in random.Random(pid).sample(SPIN, per)]
+    made = 0
+    for t in ideas:
+        if made >= per:
+            break
+        if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (t,)) or \
+           db.one("SELECT id FROM products WHERE lower(name)=lower(?)", (t,)):
+            continue
+        ok, why = guardrails.check_product(t, p["niche"] or "", avenue=p["avenue"])
+        if not ok:
+            continue
+        db.insert("opportunities", title=t[:160], avenue=p["avenue"], niche=(p["niche"] or "")[:80], source="spinoff",
+                  score=0.85, est_price=p["price"] or 0, status="queued",
+                  reason=f"spin-off of best seller '{p['name'][:50]}'", data={"spinoff_of": pid})
+        made += 1
+    sl = db.get_setting("spinoff_last") or {}
+    sl[str(pid)] = now
+    db.set_setting("spinoff_last", sl)
+    return made
+
+
+# 3. multi-format creatives -------------------------------------------------------------------
+def creative_variant(content_id, names):
+    """Rotate through every marketing image a product has (mockups, pins, cover), so each post looks different."""
+    imgs = [n for n in names if not n.endswith(".mp4")]
+    order = sorted(imgs, key=lambda n: (0 if n.startswith("mockup_") else 1 if n.startswith("pin_") else 2, n))
+    return order[content_id % len(order)] if order else None
+
+
+# 4. auto-pause losers -------------------------------------------------------------------------
+def losers(db, now=None, min_posts=15):
+    """Products that got plenty of marketing (15+ posts in 21 days) and attention, but no real sale in 30 days."""
+    now = now or time.time()
+    out = {}
+    try:
+        rows = db.q("""SELECT product_id, COUNT(*) n FROM content WHERE ts>? AND status IN ('posted','ready','scheduled')
+                       GROUP BY product_id HAVING n>=?""", (now - 21 * DAY, min_posts))
+    except Exception:
+        rows = []
+    for r in rows:
+        sold = db.one("""SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE product_id=? AND kind='revenue' AND simulated=0
+                         AND ts>?""", (r["product_id"], now - 30 * DAY))["s"]
+        if not sold:
+            out[r["product_id"]] = f"{r['n']} posts in 21 days, no sale in 30 days"
+    paused = db.get_setting("marketing_paused") or {}
+    for pid, why in out.items():
+        paused.setdefault(str(pid), {"until": now + 14 * DAY, "why": why})
+    paused = {k: v for k, v in paused.items() if v.get("until", 0) > now}
+    db.set_setting("marketing_paused", paused)
+    return paused

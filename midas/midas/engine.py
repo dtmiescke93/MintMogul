@@ -204,6 +204,8 @@ class Engine:
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
             from . import site
             g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
+            from . import amplifier
+            g("scheduled_posts", amplifier.publish_due, db)  # amplifier posts go out at their best hour
             if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
                 from . import scorecard
                 g("scorecard", scorecard.send, db)

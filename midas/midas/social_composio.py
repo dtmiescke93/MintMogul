@@ -63,7 +63,7 @@ def _not_connected(err):
     return any(w in e for w in ("no active connection", "not connected", "connection not found", "auth", "expired"))
 
 
-def _media(db, product_id):
+def _media(db, product_id, content_id=None):
     """(image_url, video_url) public links for a product's best marketing files, if any."""
     from .n8n import PUBLIC_RE, public_url
     import re
@@ -75,6 +75,9 @@ def _media(db, product_id):
         return None, None
     names = sorted(f.name for f in d.iterdir() if f.is_file() and re.match(PUBLIC_RE, f.name))
     img = next((n for pref in ("mockup_", "pin_", "cover_front") for n in names if n.startswith(pref) and not n.endswith(".mp4")), None)
+    if content_id is not None:                         # amplifier: a different image on every post
+        from .amplifier import creative_variant
+        img = creative_variant(int(content_id), names) or img
     vid = next((n for n in names if n.endswith(".mp4")), None)
     return (public_url(db, row["build_id"], img) if img else None), (public_url(db, row["build_id"], vid) if vid else None)
 
@@ -131,7 +134,7 @@ def facebook(db, c, link):
         page = str(pick["id"]) if pick else None
         if page:
             db.set_setting("facebook_page_id", page)
-    img, _ = _media(db, c["product_id"])
+    img, _ = _media(db, c["product_id"], c.get("id"))
     msg = _caption(c, link, 600)
     if img:
         r = _run(db, "facebook", "FACEBOOK_CREATE_PHOTO_POST", {"page_id": page or "", "url": img, "message": msg}, c)
@@ -147,7 +150,7 @@ def facebook(db, c, link):
 
 
 def instagram(db, c, link):
-    img, _ = _media(db, c["product_id"])
+    img, _ = _media(db, c["product_id"], c.get("id"))
     if not img:
         return None                                     # Instagram needs a picture
     img = img.rsplit(".", 1)[0] + ".jpg"                # the server makes a JPEG copy on demand; Instagram wants JPEG

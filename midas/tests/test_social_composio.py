@@ -6,7 +6,7 @@ def _setup(tmp_path, monkeypatch, calls, fail=None):
     db = DB(tmp_path / "s.db", quiet=True)
     pid = db.insert("products", name="Dino coloring book", avenue="kdp_books", niche="kids coloring", status="live")
     monkeypatch.setattr(sc.config, "secret", lambda k: "ck_test" if k == "COMPOSIO_CONNECT_KEY" else None)
-    monkeypatch.setattr(sc, "_media", lambda db, pid: ("https://x.test/pub/t/mockup_1.png", "https://x.test/pub/t/a.mp4"))
+    monkeypatch.setattr(sc, "_media", lambda db, pid, cid=None: ("https://x.test/pub/t/mockup_1.png", "https://x.test/pub/t/a.mp4"))
 
     def fake(slug, args, opener=None):
         calls.append((slug, args))

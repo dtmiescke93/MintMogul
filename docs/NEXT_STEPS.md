@@ -114,3 +114,7 @@ More free AI keys = more independent models on the council (OpenRouter, SambaNov
 - Daily: extra posts per product (hero 3, rising 2) with different hooks, via the publisher (so they cross-post to
   FB/IG/X/TikTok when on); council captions when AI is up; heroes first in the ad team + an ad-copy experiment;
   phone ping for new heroes. Daily post ceiling (amplifier_max_posts, default 10). Never adds ad spend.
+- Amplifier upgrades: posts scheduled at learned best hours per platform (n8n post results train it; engine publishes
+  when due); spin-offs of non-book heroes every 14 days (bundles, sizes, gift/seasonal/personalized, add-ons) through the
+  normal pipeline; image rotation across all marketing files per post; losers (15+ posts/21d, no sale/30d) paused 14 days
+  and moved to the back of the ad queue.
