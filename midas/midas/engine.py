@@ -210,6 +210,9 @@ class Engine:
             if self._due("nightly_backup", 86400):        # database snapshots (last 7 kept; copied off-server nightly)
                 from . import backup
                 g("backup", backup.snapshot, db)
+            if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
+                from . import distributor_scouts
+                g("distributor_scouts", distributor_scouts.run_team, db)
             if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)

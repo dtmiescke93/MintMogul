@@ -58,3 +58,19 @@ owner taps approve -> supplier ships direct. Needs: domain (northvalesupply.com?
   supplier is on the owner's authorized list.
 - Check supplier rating, age, authenticity guarantee, real invoices. Can't verify -> decline the sale.
 - Keep the supplier invoice for every brand-name sale. No brand logos; only supplier-licensed photos; respect MAP/authorized-reseller-only brands.
+
+## Facebook selling plan (owner approved Dec 1, 2026)
+- Facebook Shop on the Northvale Page, linked to the Northvale website checkout (Meta ended in-app Shops checkout
+  Sept 4, 2025). Turn on "show on Marketplace" in Commerce Manager so Shop products also appear on Marketplace.
+- Content that sells stickers/packs: Reels (opening/sorting/sticking packs), selling-allowed groups (planner, teacher,
+  craft, sports fans), live "sticker drops", giveaways, mystery packs ("50 random stickers").
+- Stickers: test designs on POD sticker sheets first; then a factory run of proven bestsellers as 25/50-packs
+  (landed ~$0.05–0.12/sticker), stored at a fulfillment warehouse so shipping stays hands-off.
+- Blocked on: domain + Stripe (needed for the Shop checkout and the Messenger sourcing bot).
+
+## Distributor bot team (built Dec 1, 2026 — midas/distributor_scouts.py)
+- One scout per area (stickers/print, kids books, sports, home, general dropship, apparel), each tied to the stores
+  that sell it; finds are tagged with every matching area so related stores share them.
+- US-only, reputation score 0–100 (authorized distributor, resale-certificate required, age, BBB); counterfeit
+  wording and overseas bulk/marketplace sites rejected. Search APIs only. Owner approves; nothing is bought automatically.
+- Runs daily in live mode (two scouts per day, rotating). Agent tool: `distributors`.

@@ -556,6 +556,20 @@ def t_social_go(action="status", platform=""):
         return (db.get_setting("social_drafts") or [])[-20:]
     return sc.status(db)
 
+def t_distributors(action="summary", store="", scout="", id=0, status=""):
+    """Distributor bot team: finds reputable US distributors per store/program and shares them across related stores.
+    action: summary | store (store name) | run (scout key, or blank for today's rotation) | set (id, status approved/rejected/lead).
+    Nothing is bought automatically; only the owner approves a distributor."""
+    from . import distributor_scouts as ds
+    db = get_db()
+    if action == "store":
+        return [{k: r[k] for k in ("id", "name", "domain", "score", "status", "areas")} for r in ds.for_store(db, store)][:50]
+    if action == "run":
+        return ds.run_scout(db, scout) if scout else ds.run_team(db)
+    if action == "set":
+        return ds.set_status(db, id, status)
+    return ds.summary(db)
+
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
                          url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
     """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
@@ -739,6 +753,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "distributors": (t_distributors, "US distributor bot team: summary | store | run | set status (owner approves)"),
     "social_go": (t_social_go, "Facebook/Instagram/X/TikTok posting: status | on/off a platform | drafts (all OFF until you say go)"),
     "social_brands": (t_social_brands, "two brands, separate social accounts: show | set niches | which product"),
     "global_real_estate": (t_global_real_estate, "worldwide real estate without licences: summary|rules|confirm|add|import|run|reply|agreement|paid|leads|programs"),
