@@ -129,13 +129,6 @@ _US_RE = re.compile(r"\b(USA|U\.S\.A?\.?|United States|American[- ]owned|made in
                          "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"]) + r")\b")
 
 
-def ensure(db):
-    db.x("""CREATE TABLE IF NOT EXISTS distributors (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, domain TEXT UNIQUE, url TEXT, areas TEXT, score INTEGER,
-        us_confirmed INTEGER, established INTEGER, evidence TEXT, status TEXT, found_by TEXT, notes TEXT,
-        first_seen REAL, last_checked REAL)""")
-
-
 SCOUTS.update(INDUSTRIES)
 BUILT_IN = set(SCOUTS)
 
@@ -165,48 +158,113 @@ def sync_niche_scouts(db):
     return sorted(saved)
 
 
+DIRECTORY_DOMAINS = ("faire.com", "thomasnet.com", "wholesalecentral.com", "worldwidebrands.com", "salehoo.com",
+                     "bbb.org", "opencorporates.com", "dnb.com", "manta.com")
+RED_FLAGS = {"scam": 30, "fraud": 30, "ripoff": 25, "rip-off": 25, "never received": 20, "counterfeit": 40,
+             "lawsuit": 15, "cease and desist": 25, "bbb rating of f": 30, "not accredited": 0, "out of business": 40}
+SIGNALS = {  # signal -> base points (learned multipliers adjust these, see _weights)
+    "us": 20, "authorized": 15, "resale_cert": 15, "wholesale": 10, "bbb_accredited": 10, "bbb_good": 8,
+    "age10": 10, "age3": 6, "registered": 5, "directory": 8, "dropship_api": 5}
+DAILY_SEARCH_BUDGET = 30
+RECHECK_DAYS = 30
+
+
+def ensure(db):
+    db.x("""CREATE TABLE IF NOT EXISTS distributors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, domain TEXT UNIQUE, url TEXT, areas TEXT, score INTEGER,
+        us_confirmed INTEGER, established INTEGER, evidence TEXT, status TEXT, found_by TEXT, notes TEXT,
+        first_seen REAL, last_checked REAL)""")
+    have = {r["name"] for r in db.q("PRAGMA table_info(distributors)")}
+    for col, typ in (("signals", "TEXT DEFAULT '[]'"), ("red_flags", "TEXT DEFAULT '[]'"), ("confidence", "INTEGER DEFAULT 0"),
+                     ("sources", "TEXT DEFAULT '[]'"), ("verified_at", "REAL DEFAULT 0"), ("next_check", "REAL DEFAULT 0")):
+        if col not in have:
+            db.x(f"ALTER TABLE distributors ADD COLUMN {col} {typ}")
+    db.x("""CREATE TABLE IF NOT EXISTS scout_runs (scout TEXT PRIMARY KEY, last_run REAL, runs INTEGER DEFAULT 0,
+            found INTEGER DEFAULT 0)""")
+
+
 # --------------------------------------------------------------------------------------------- scoring
 def _domain(url):
     d = urlparse(url or "").netloc.lower()
     return d[4:] if d.startswith("www.") else d
 
 
-def score(text, url):
-    """(score 0-100, us_confirmed, established_year or 0, reasons[]). A fake signal or blocked site scores 0."""
-    t = (text or "")
-    low = t.lower()
+def _signals(text, url):
+    """Positive signals present in a piece of evidence text."""
+    low = (text or "").lower()
     d = _domain(url)
-    if not d or any(b in d for b in BLOCKED_DOMAINS):
-        return 0, False, 0, ["marketplace / social / overseas bulk site, not a distributor"]
-    hit = next((f for f in FAKE_SIGNALS if f in low), None)
-    if hit:
-        return 0, False, 0, [f"counterfeit signal: '{hit}'"]
-    s, why = 30, []
-    us = bool(_US_RE.search(t)) or d.endswith(".us")
-    if us:
-        s += 20
-        why.append("US location shown")
-    for words, pts, label in ((("authorized distributor", "authorized dealer", "authorized reseller"), 15, "authorized distributor"),
-                              (("resale certificate", "reseller certificate", "tax id", "business license", "trade account"), 15,
-                               "requires resale/business credentials (legit wholesale)"),
-                              (("wholesale", "distributor", "b2b", "for retailers", "trade only"), 10, "wholesale/B2B"),
-                              (("bbb", "a+ rating", "accredited"), 8, "BBB / accreditation mentioned"),
-                              (("dropship", "blind ship", "api", "edi"), 5, "dropship / integration ready")):
-        if any(w in low for w in words):
-            s += pts
-            why.append(label)
-    year = 0
+    found, year = set(), 0
+    if _US_RE.search(text or "") or d.endswith(".us"):
+        found.add("us")
+    if any(w in low for w in ("authorized distributor", "authorized dealer", "authorized reseller", "official distributor")):
+        found.add("authorized")
+    if any(w in low for w in ("resale certificate", "reseller certificate", "tax id", "business license", "trade account",
+                              "wholesale application", "ein required")):
+        found.add("resale_cert")
+    if any(w in low for w in ("wholesale", "distributor", "b2b", "for retailers", "trade only")):
+        found.add("wholesale")
+    if "bbb accredited" in low or "accredited business" in low:
+        found.add("bbb_accredited")
+    if re.search(r"\b(a\+|a-|a) (bbb )?rating\b|bbb rating of a", low):
+        found.add("bbb_good")
+    if re.search(r"\b(llc|inc\.?|corporation|corp\.?|co\.)\b", low):
+        found.add("registered")
+    if any(x in d for x in DIRECTORY_DOMAINS) or any(x.split(".")[0] in low for x in DIRECTORY_DOMAINS[:4]):
+        found.add("directory")
+    if any(w in low for w in ("dropship", "blind ship", " api", "edi", "integration")):
+        found.add("dropship_api")
     m = re.search(r"(since|established|est\.?|founded( in)?|serving [a-z ]+ since)\s*(18|19|20)(\d\d)", low)
     if m:
         year = int(m.group(3) + m.group(4))
         age = time.gmtime().tm_year - year
-        if 0 <= age:
-            s += 10 if age >= 10 else 6 if age >= 3 else 0
-            why.append(f"in business since {year}")
+        if age >= 10:
+            found.add("age10")
+        elif age >= 3:
+            found.add("age3")
+    return found, year
+
+
+def _flags(text):
+    low = (text or "").lower()
+    return sorted({w for w in RED_FLAGS if w in low and RED_FLAGS[w] > 0})
+
+
+def _weights(db=None):
+    """Signal multipliers learned from the owner's approve/reject decisions (0.5x - 1.5x)."""
+    learned = (db.get_setting("scout_signal_stats") or {}) if db is not None else {}
+    out = {}
+    for k, base in SIGNALS.items():
+        st = learned.get(k) or {}
+        mult = (1 + st.get("approved", 0)) / (1 + st.get("rejected", 0))
+        out[k] = base * max(0.5, min(1.5, mult))
+    return out
+
+
+def _points(signals, flags, sources, db=None):
+    w = _weights(db)
+    s = 30 + sum(w[k] for k in signals if k in w)
+    s += min(9, 3 * max(0, sources - 1))                      # independent corroboration
+    s -= sum(RED_FLAGS[f] for f in flags)
+    return max(0, min(100, int(round(s))))
+
+
+def score(text, url, db=None):
+    """Quick first-look score for one search result: (score 0-100, us_confirmed, established_year, reasons[])."""
+    d = _domain(url)
+    if not d or any(b in d for b in BLOCKED_DOMAINS):
+        return 0, False, 0, ["marketplace / social / overseas bulk site, not a distributor"]
+    low = (text or "").lower()
+    hit = next((f for f in FAKE_SIGNALS if f in low), None)
+    if hit:
+        return 0, False, 0, [f"counterfeit signal: '{hit}'"]
+    sig, year = _signals(text, url)
+    flags = _flags(text)
+    if "counterfeit" in flags or "out of business" in flags:
+        return 0, "us" in sig, year, ["red flag: " + ", ".join(flags)]
+    pts = _points(sig, flags, 1, db)
     if any(w in low for w in ("no minimum", "lowest price guaranteed", "cheapest")):
-        s -= 5
-        why.append("price-bait wording")
-    return max(0, min(100, s)), us, year, why
+        pts = max(0, pts - 5)
+    return pts, "us" in sig, year, sorted(sig) + [f"flag:{f}" for f in flags]
 
 
 def areas_for(text):
@@ -233,56 +291,204 @@ def _search(q, n=8):
     return []
 
 
-def run_scout(db, key, search=None, per_query=8):
+class Budget:
+    """Daily search allowance shared by every scout (keeps the free search-API tiers safe)."""
+    def __init__(self, db, limit=None):
+        self.db = db
+        self.limit = int(limit or db.get_setting("scout_search_budget") or DAILY_SEARCH_BUDGET)
+        day = time.strftime("%Y-%m-%d")
+        st = db.get_setting("scout_search_used") or {}
+        self.used = st.get(day, 0) if isinstance(st, dict) else 0
+        self.day = day
+
+    def take(self):
+        if self.used >= self.limit:
+            return False
+        self.used += 1
+        self.db.set_setting("scout_search_used", {self.day: self.used})
+        return True
+
+
+def _run_search(search, budget, q, n=8):
+    if budget is not None and not budget.take():
+        return None                                         # out of budget for today
+    try:
+        return search(q, n) or []
+    except Exception:
+        return []
+
+
+def _status_for(row_status, pts, us, confidence, flags):
+    if row_status in ("approved", "rejected"):
+        return row_status
+    if flags:
+        return "flagged"
+    return "vetted" if pts >= VETTED_SCORE and us and confidence >= 2 else "lead"
+
+
+def verify(db, row, search=None, budget=None):
+    """Second-stage check on one distributor: BBB, complaints/scam reports, registration, directory listings.
+    Corroboration only counts from domains other than the distributor's own site."""
+    search = search or _search
+    name = re.sub(r"\s*[|\-–—:].*$", "", row["name"] or row["domain"]).strip()[:80] or row["domain"]
+    sig = set(json.loads(row.get("signals") or "[]"))
+    sources = set(json.loads(row.get("sources") or "[]")) | {row["domain"]}
+    flags = set()
+    year = row.get("established") or 0
+    for q in (f'"{name}" BBB', f'"{name}" reviews complaints', f'"{row["domain"]}" wholesale distributor'):
+        res = _run_search(search, budget, q, 6)
+        if res is None:
+            break
+        for r in res:
+            url = r.get("url") or r.get("link") or ""
+            text = f"{r.get('title', '')} {r.get('snippet') or r.get('description') or ''}"
+            if name.lower()[:12] not in text.lower() and row["domain"] not in (url + text).lower():
+                continue                                    # about someone else
+            d = _domain(url)
+            s2, y2 = _signals(text, url)
+            sig |= s2
+            year = year or y2
+            flags |= set(_flags(text))
+            if d and d != row["domain"]:
+                sources.add(d)
+    confidence = len(sources)
+    pts = _points(sig, sorted(flags), confidence, db)
+    status = _status_for(row["status"], pts, "us" in sig or bool(row.get("us_confirmed")), confidence, flags)
+    now = time.time()
+    db.x("""UPDATE distributors SET signals=?,red_flags=?,sources=?,confidence=?,score=?,us_confirmed=?,established=?,
+            status=?,verified_at=?,next_check=?,last_checked=? WHERE id=?""",
+         (json.dumps(sorted(sig)), json.dumps(sorted(flags)), json.dumps(sorted(sources)), confidence, pts,
+          int("us" in sig or bool(row.get("us_confirmed"))), year, status, now, now + RECHECK_DAYS * 86400, now, row["id"]))
+    return db.one("SELECT * FROM distributors WHERE id=?", (row["id"],))
+
+
+def run_scout(db, key, search=None, per_query=8, budget=None, verify_new=True):
     ensure(db)
     sc = SCOUTS[key]
     search = search or _search
     added = updated = rejected = 0
     now = time.time()
+    new_ids = []
     for q in sc["queries"]:
-        for r in (search(q, per_query) or [])[:per_query]:
+        res = _run_search(search, budget, q, per_query)
+        if res is None:
+            break
+        for r in res[:per_query]:
             url = r.get("url") or r.get("link") or ""
             text = f"{r.get('title', '')} {r.get('snippet') or r.get('description') or ''}"
-            pts, us, year, why = score(text, url)
+            pts, us, year, why = score(text, url, db)
             d = _domain(url)
-            if not d:
-                continue
+            if not d or any(x in d for x in DIRECTORY_DOMAINS):
+                continue                                    # directories are evidence, not suppliers
             if pts == 0:
                 rejected += 1
                 continue
+            sig, _ = _signals(text, url)
             areas = sorted(set(areas_for(text)) | {key})
             row = db.one("SELECT * FROM distributors WHERE domain=?", (d,))
             if row:
-                old = json.loads(row.get("areas") or "[]")
-                merged = sorted(set(old) | set(areas))
-                best = max(int(row.get("score") or 0), pts)
-                status = row["status"] if row["status"] in ("approved", "rejected") else \
-                    ("vetted" if best >= VETTED_SCORE and (us or row.get("us_confirmed")) else "lead")
-                db.x("UPDATE distributors SET areas=?,score=?,us_confirmed=?,established=?,status=?,last_checked=? WHERE id=?",
-                     (json.dumps(merged), best, int(us or bool(row.get("us_confirmed"))), year or row.get("established") or 0,
-                      status, now, row["id"]))
+                merged = sorted(set(json.loads(row.get("areas") or "[]")) | set(areas))
+                allsig = sorted(set(json.loads(row.get("signals") or "[]")) | sig)
+                db.x("UPDATE distributors SET areas=?,signals=?,score=MAX(score,?),last_checked=? WHERE id=?",
+                     (json.dumps(merged), json.dumps(allsig), pts, now, row["id"]))
                 updated += 1
                 continue
-            status = "vetted" if pts >= VETTED_SCORE and us else "lead"
             db.x("""INSERT INTO distributors(name,domain,url,areas,score,us_confirmed,established,evidence,status,found_by,
-                    notes,first_seen,last_checked) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    notes,first_seen,last_checked,signals,sources,confidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                  ((r.get("title") or d)[:160], d, url[:400], json.dumps(areas), pts, int(us), year,
-                  json.dumps({"query": q, "snippet": text[:500], "reasons": why}), status, key,
-                  "Verify before buying: legal business name, state registration, BBB, samples, and (for brands) authorized-dealer status.",
-                  now, now))
+                  json.dumps({"query": q, "snippet": text[:500], "reasons": why}), "lead", key,
+                  "Before buying: confirm legal business name + state registration, order samples, and for brand-name "
+                  "goods get proof of authorized-dealer status.", now, now, json.dumps(sorted(sig)), json.dumps([d]), 1))
+            new_ids.append(db.one("SELECT id FROM distributors WHERE domain=?", (d,))["id"])
             added += 1
-    return {"scout": key, "added": added, "updated": updated, "rejected": rejected}
+    verified = 0
+    if verify_new:
+        for i in new_ids:
+            row = db.one("SELECT * FROM distributors WHERE id=?", (i,))
+            if row and row["score"] >= 45:                  # only spend checks on promising leads
+                verify(db, row, search, budget)
+                verified += 1
+    db.x("""INSERT INTO scout_runs(scout,last_run,runs,found) VALUES(?,?,1,?)
+            ON CONFLICT(scout) DO UPDATE SET last_run=excluded.last_run,runs=runs+1,found=found+excluded.found""",
+         (key, now, added))
+    return {"scout": key, "added": added, "updated": updated, "rejected": rejected, "verified": verified}
+
+
+def demand(db):
+    """How much the business needs each area right now: live products, open product ideas and real revenue."""
+    w = {k: 0.0 for k in SCOUTS}
+    texts = []
+    try:
+        texts += [(f"{r['name']} {r['niche'] or ''}", 1.0) for r in db.q("SELECT name,niche FROM products WHERE status='live' LIMIT 2000")]
+    except Exception:
+        pass
+    try:
+        texts += [(f"{r['title']} {r['category'] or ''}", 1.5) for r in
+                  db.q("SELECT title,category FROM retail_candidates WHERE status NOT IN ('rejected','closed') LIMIT 2000")]
+    except Exception:
+        pass
+    for t, v in texts:
+        for k in areas_for(t):
+            w[k] += v
+    try:
+        for r in db.q("""SELECT p.name,p.niche,SUM(l.amount) rev FROM ledger l JOIN products p ON p.id=l.product_id
+                         WHERE l.kind='revenue' AND l.simulated=0 GROUP BY p.id"""):
+            for k in areas_for(f"{r['name']} {r['niche'] or ''}"):
+                w[k] += min(20.0, float(r["rev"] or 0) / 10)
+    except Exception:
+        pass
+    return w
+
+
+def plan(db, n):
+    """Pick today's scouts: demand-weighted, with staleness so every area still gets scouted regularly."""
+    ensure(db)
+    dem = demand(db)
+    last = {r["scout"]: r["last_run"] or 0 for r in db.q("SELECT scout,last_run FROM scout_runs")}
+    now = time.time()
+
+    def prio(k):
+        days = (now - last.get(k, 0)) / 86400 if last.get(k) else 365
+        return dem.get(k, 0) * 2 + min(days, 60)
+    return sorted(SCOUTS, key=lambda k: (-prio(k), k))[:n]
+
+
+def recheck(db, search=None, budget=None, limit=3):
+    """Re-verify vetted/approved distributors whose 30-day check is due (catches suppliers that go bad)."""
+    due = db.q("SELECT * FROM distributors WHERE status IN ('vetted','approved') AND next_check>0 AND next_check<? "
+               "ORDER BY next_check LIMIT ?", (time.time(), limit))
+    out = []
+    for row in due:
+        before = row["status"]
+        after = verify(db, row, search, budget)
+        if after and after["red_flags"] not in ("[]", None) and before == "approved":
+            db.log("warn", "distributors", f"approved distributor {row['domain']} now has red flags: {after['red_flags']}")
+        out.append({"domain": row["domain"], "status": after["status"] if after else before})
+    return out
 
 
 def run_team(db, search=None, max_scouts=4):
-    """One daily pass: rotate through every scout (4 a day, ~12 searches: inside free search-API limits)."""
+    """Daily pass: re-check due suppliers, run the highest-priority scouts, then link products <-> distributors."""
     ensure(db)
     sync_niche_scouts(db)
-    keys = list(SCOUTS)
-    start = int(db.get_setting("distributor_scout_cursor") or 0) % len(keys)
-    picked = [keys[(start + i) % len(keys)] for i in range(min(max_scouts, len(keys)))]
-    db.set_setting("distributor_scout_cursor", (start + len(picked)) % len(keys))
-    return [run_scout(db, k, search=search) for k in picked]
+    budget = Budget(db)
+    checks = recheck(db, search, budget)
+    runs = [run_scout(db, k, search=search, budget=budget) for k in plan(db, max_scouts)]
+    try:
+        from . import sourcing_graph
+        links = sourcing_graph.run(db, search=search or _search, budget=budget)
+    except Exception as e:  # noqa: BLE001
+        links = {"error": str(e)[:200]}
+    return {"rechecked": checks, "scouts": runs, "links": links, "searches_used": budget.used}
+
+
+def learn(db, row, decision):
+    """Owner decisions teach the scouts which signals predict a good supplier."""
+    stats = db.get_setting("scout_signal_stats") or {}
+    for sgn in json.loads(row.get("signals") or "[]"):
+        st = stats.setdefault(sgn, {"approved": 0, "rejected": 0})
+        st[decision] = st.get(decision, 0) + 1
+    db.set_setting("scout_signal_stats", stats)
 
 
 # ----------------------------------------------------------------------------------------------- views
@@ -300,16 +506,29 @@ def related_areas(key):
     return sorted(k for k, sc in SCOUTS.items() if k != key and stores & set(sc["stores"]))
 
 
-def set_status(db, distributor_id, status):
+def set_status(db, distributor_id, status, search=None):
     if status not in ("approved", "rejected", "lead"):
         raise ValueError("status must be approved, rejected or lead")
     ensure(db)
-    db.x("UPDATE distributors SET status=?,last_checked=? WHERE id=?", (status, time.time(), int(distributor_id)))
+    row = db.one("SELECT * FROM distributors WHERE id=?", (int(distributor_id),))
+    if not row:
+        raise ValueError("distributor not found")
+    if status in ("approved", "rejected"):
+        learn(db, row, status)
+    db.x("UPDATE distributors SET status=?,last_checked=?,next_check=? WHERE id=?",
+         (status, time.time(), time.time() + RECHECK_DAYS * 86400, int(distributor_id)))
+    if status == "approved":                              # product scouts immediately scan its catalog for demand
+        try:
+            from . import sourcing_graph
+            sourcing_graph.scan_distributor(db, db.one("SELECT * FROM distributors WHERE id=?", (int(distributor_id),)),
+                                            search=search or _search, budget=Budget(db))
+        except Exception:
+            pass
     return db.one("SELECT * FROM distributors WHERE id=?", (int(distributor_id),))
 
 
 def summary(db):
     ensure(db)
     rows = db.q("SELECT status, COUNT(*) c FROM distributors GROUP BY status")
-    return {"scouts": {k: {"label": v["label"], "stores": v["stores"], "related": related_areas(k)} for k, v in SCOUTS.items()},
+    return {"today_plan": plan(db, 4), "demand": {k: v for k, v in sorted(demand(db).items(), key=lambda x: -x[1]) if v}, "scouts": {k: {"label": v["label"], "stores": v["stores"], "related": related_areas(k)} for k, v in SCOUTS.items()},
             "counts": {r["status"]: r["c"] for r in rows}}

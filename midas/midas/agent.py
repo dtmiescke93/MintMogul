@@ -558,16 +558,23 @@ def t_social_go(action="status", platform=""):
 
 def t_distributors(action="summary", store="", scout="", id=0, status=""):
     """Distributor bot team: finds reputable US distributors per store/program and shares them across related stores.
-    action: summary | store (store name) | run (scout key, or blank for today's rotation) | set (id, status approved/rejected/lead).
+    action: summary | store (store name) | run (scout key, or blank for today's plan) | set (id, status approved/rejected/lead)
+    | verify (id: BBB/complaints/registration re-check) | ideas (products found in approved distributors' catalogs).
     Nothing is bought automatically; only the owner approves a distributor."""
     from . import distributor_scouts as ds
     db = get_db()
     if action == "store":
         return [{k: r[k] for k in ("id", "name", "domain", "score", "status", "areas")} for r in ds.for_store(db, store)][:50]
     if action == "run":
-        return ds.run_scout(db, scout) if scout else ds.run_team(db)
+        return ds.run_scout(db, scout, budget=ds.Budget(db)) if scout else ds.run_team(db)
     if action == "set":
         return ds.set_status(db, id, status)
+    if action == "verify":
+        row = db.one("SELECT * FROM distributors WHERE id=?", (int(id),))
+        return ds.verify(db, row, budget=ds.Budget(db)) if row else {"error": "not found"}
+    if action == "ideas":
+        from . import sourcing_graph
+        return sourcing_graph.ideas(db)
     return ds.summary(db)
 
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
