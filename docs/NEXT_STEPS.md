@@ -118,3 +118,6 @@ More free AI keys = more independent models on the council (OpenRouter, SambaNov
   when due); spin-offs of non-book heroes every 14 days (bundles, sizes, gift/seasonal/personalized, add-ons) through the
   normal pipeline; image rotation across all marketing files per post; losers (15+ posts/21d, no sale/30d) paused 14 days
   and moved to the back of the ad queue.
+- Amplifier videos: every hero gets a 9:16 promo video (zoom shots of its own images + caption bar, ffmpeg), rebuilt
+  every 14 days as promo_<id>.mp4 (public link → TikTok/Reels/Shorts posters). Experiment lab now wired into live ads:
+  a running ad_copy experiment picks each new ad's headline (Thompson) and learns from Meta results automatically.

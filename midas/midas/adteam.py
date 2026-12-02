@@ -135,7 +135,20 @@ class CreativeDirector:
         vids = json.loads(book["videos"] or "[]") if isinstance(book.get("videos"), str) else (book.get("videos") or [])
         video = next((v["file"] for v in vids if v.get("ratio") in ("4:5", "1:1", "9:16")), None)
         headline, text = head.format(**f)[:40], body.format(**f)[:200]
-        if getattr(self, "db", None) is not None:       # the council tries to beat the template copy
+        exp = None
+        if getattr(self, "db", None) is not None:       # a running ad-copy experiment picks the headline
+            try:
+                from . import experiments
+                experiments.ensure(self.db)
+                row = self.db.one("SELECT * FROM experiments WHERE product_id=? AND kind='ad_copy' AND status='running'",
+                                  (book["id"],))
+                if row:
+                    idx = experiments.choose(self.db, row["id"])
+                    headline = str(json.loads(row["variants"])[idx])[:40]
+                    exp = [row["id"], idx]
+            except Exception:
+                exp = None
+        if exp is None and getattr(self, "db", None) is not None:   # the council tries to beat the template copy
             try:
                 from . import council
                 if council.available() and self.db.get_setting("ad_copy_council") is not False:
@@ -144,7 +157,7 @@ class CreativeDirector:
                         headline, text = better["headline"], better["body"]
             except Exception:
                 pass
-        return {"product_id": book["id"], "build_id": book["build_id"], "angle": angle,
+        return {"product_id": book["id"], "build_id": book["build_id"], "angle": angle, "exp": exp,
                 "headline": headline, "body": text,
                 "image": f"/files/{book['build_id']}/{image}", "video": f"/files/{book['build_id']}/{video}" if video else None,
                 "link": book["listing_url"], "cta": "SHOP_NOW", "title": book["name"]}
@@ -267,6 +280,16 @@ class Analyst:
             est = max(a.get("purchases", 0), attr.get(id(a), 0))
             gain = max(0.0, est - a.get("sales_est", 0))
             a["sales_est"] = est
+            if a.get("exp"):                                   # the experiment lab learns from live ad results
+                try:
+                    from . import experiments
+                    dv = max(0, int(a.get("impressions", 0)) - int(a.get("_exp_views", 0)))
+                    do = max(0, int(est) - int(a.get("_exp_orders", 0)))
+                    if dv or do:
+                        experiments.record(db, a["exp"][0], a["exp"][1], views=dv, orders=do)
+                        a["_exp_views"], a["_exp_orders"] = int(a.get("impressions", 0)), int(est)
+                except Exception:
+                    pass
             st["angles"][a["angle"]]["sales"] = st["angles"][a["angle"]].get("sales", 0) + gain
         active = [a for a in st["ads"] if a.get("status", "active") == "active"]
         mature = [a for a in active if now - a.get("created", now) >= LEARN_H * 3600]

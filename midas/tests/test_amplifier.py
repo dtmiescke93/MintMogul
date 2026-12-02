@@ -91,3 +91,42 @@ def test_creatives_rotate_and_losers_pause(tmp_path):
         db.insert("content", ts=now - i * 3600, product_id=dud, channel="pinterest", title=f"t{i}", body="", status="posted")
     paused = amplifier.losers(db, now)
     assert str(dud) in paused and amplifier.boost(db)[dud] == -1
+
+
+def test_promo_video_is_real_and_public(tmp_path):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        return
+    from PIL import Image
+    db = _db(tmp_path)
+    d = tmp_path / "build"
+    d.mkdir()
+    for i, c in enumerate(["#1F2A44", "#C7782F"]):
+        Image.new("RGB", (800, 800), c).save(d / f"mockup_{i}.png")
+    pid = db.insert("products", name="Retro Camping Mug", avenue="print_on_demand", niche="camping", status="live")
+    db.insert("builds", build_id="b1", product_id=pid, token="tok", dir=str(d))
+    path = amplifier.make_video(db, pid, size=(360, 640), seconds=1.0)
+    assert path and path.endswith(f"promo_{pid}.mp4")
+    import re
+    from midas.n8n import PUBLIC_RE
+    assert re.match(PUBLIC_RE, f"promo_{pid}.mp4")                     # a public link the social posters use
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                            "-of", "csv=p=0", path], capture_output=True, text=True).stdout.strip()
+    assert probe == "360,640"
+
+
+def test_ad_experiment_drives_live_headline_and_learns(tmp_path):
+    from midas import adteam, experiments
+    db = _db(tmp_path)
+    pid = db.insert("products", name="Dino Coloring Book", avenue="kdp_books", niche="dinosaurs", status="live")
+    e = experiments.create(db, pid, "ad_copy", ["Old headline", "Screen-free afternoons"])
+    experiments.record(db, e["id"], 0, views=500, orders=2)
+    experiments.record(db, e["id"], 1, views=500, orders=25)
+    cd = adteam.CreativeDirector()
+    cd.db = db
+    book = {"id": pid, "name": "Dino Coloring Book", "niche": "dinosaurs", "listing": json.dumps({"ages": [3, 6]}),
+            "pages": 30, "videos": "[]", "build_id": "b", "listing_url": "https://x"}
+    heads = [cd.make(book, "screen_free")["headline"] for _ in range(30)]
+    assert heads.count("Screen-free afternoons") > 20
+    assert cd.make(book, "screen_free")["exp"][0] == e["id"]

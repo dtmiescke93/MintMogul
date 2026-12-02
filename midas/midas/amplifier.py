@@ -19,6 +19,9 @@ Upgrades
   spin-offs    every hero (non-book; books have the flywheel) gets variations queued every 14 days: bundles, sizes,
                gift/seasonal/personalized editions, add-ons (council ideas when AI is up), all through the guardrails
   creatives    each post rotates to a different marketing image (mockups, pins, cover), so the feed never repeats
+  videos       every hero gets a vertical 9:16 promo video (zoom shots of its own images + caption bar), rebuilt every
+               14 days, so TikTok / Reels / Shorts always have video
+  ad tests     heroes' running ad-copy experiments now pick live ad headlines and learn from live ad results
   losers       products with 15+ posts in 21 days and no real sale in 30 days pause for 14 days and drop to the back
                of the ad queue, so the effort moves to what sells
 
@@ -29,6 +32,7 @@ What it never does
 """
 import json
 import random
+import re
 import time
 
 from . import config
@@ -126,6 +130,7 @@ def run(db, live=True, now=None, rng=None, publish=True):
             continue
         if v["tier"] == "hero" and live:
             spins += spinoffs(db, pid, now)
+            make_video(db, pid, now)                         # TikTok / Reels / Shorts get a fresh promo video
         posted = {r["title"] for r in db.q("SELECT title FROM content WHERE product_id=? AND ts>?", (pid, now - 30 * DAY))} \
             if _has_ts(db) else {r["title"] for r in db.q("SELECT title FROM content WHERE product_id=?", (pid,))}
         for angle in rng.sample(HOOK_ANGLES, min(POSTS[v["tier"]], len(HOOK_ANGLES))):
@@ -316,3 +321,65 @@ def losers(db, now=None, min_posts=15):
     paused = {k: v for k, v in paused.items() if v.get("until", 0) > now}
     db.set_setting("marketing_paused", paused)
     return paused
+
+
+# 5. promo videos for every best seller ---------------------------------------------------------
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+def _esc(t):
+    return re.sub(r"[^A-Za-z0-9 .,!?&'-]", "", t or "").replace("'", "’").replace(":", " ")[:42]
+
+
+def make_video(db, pid, now=None, size=(1080, 1920), seconds=3.0, force=False):
+    """Vertical 9:16 promo (TikTok / Reels / Shorts) from the product's own images: slow zoom on each, a caption bar.
+    Saved as promo_<id>.mp4 in the product's build folder, which makes it a public link the social posters pick up.
+    Rebuilt at most every 14 days. Returns the file path or None."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+    now = now or time.time()
+    if not shutil.which("ffmpeg"):
+        return None
+    row = db.one("SELECT build_id, dir FROM builds WHERE product_id=? ORDER BY id DESC LIMIT 1", (pid,))
+    if not row or not row.get("dir") or not Path(row["dir"]).is_dir():
+        return None
+    d = Path(row["dir"])
+    out = d / f"promo_{pid}.mp4"
+    if out.exists() and not force and now - out.stat().st_mtime < 14 * DAY:
+        return str(out)
+    imgs = sorted([f for f in d.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg")
+                   and f.name.split("_")[0] in ("mockup", "pin", "cover", "page", "preview")],
+                  key=lambda f: (0 if f.name.startswith("mockup") else 1 if f.name.startswith("pin") else 2, f.name))[:5]
+    if not imgs:
+        return None
+    p = db.one("SELECT name FROM products WHERE id=?", (pid,)) or {"name": ""}
+    w, h = size
+    fr = 30
+    n = int(seconds * fr)
+    args = ["ffmpeg", "-y", "-loglevel", "error"]
+    for f in imgs:
+        args += ["-loop", "1", "-t", str(seconds), "-i", str(f)]
+    parts = []
+    for i in range(len(imgs)):                       # fit, blurred fill behind, gentle zoom
+        parts.append(f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,setsar=1[bg{i}];"
+                     f"[{i}:v]scale={w - 80}:{h - 520}:force_original_aspect_ratio=decrease,setsar=1[fg{i}];"
+                     f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2,zoompan=z='min(zoom+0.0009,1.08)':d={n}:s={w}x{h}:fps={fr},"
+                     f"trim=duration={seconds},setpts=PTS-STARTPTS[v{i}]")
+    cat = "".join(f"[v{i}]" for i in range(len(imgs))) + f"concat=n={len(imgs)}:v=1:a=0[cat]"
+    title = _esc(p["name"])
+    font = f":fontfile={FONT}" if Path(FONT).exists() else ""
+    text = (f"[cat]drawbox=x=0:y=ih-300:w=iw:h=220:color=black@0.55:t=fill,"
+            f"drawtext=text='{title}'{font}:fontcolor=white:fontsize=56:x=(w-tw)/2:y=h-250,"
+            f"drawtext=text='Shop now - link in bio'{font}:fontcolor=white@0.9:fontsize=40:x=(w-tw)/2:y=h-170[out]")
+    args += ["-filter_complex", ";".join(parts) + ";" + cat + ";" + text, "-map", "[out]", "-c:v", "libx264",
+             "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)]
+    try:
+        subprocess.run(args, check=True, timeout=300, capture_output=True)
+    except Exception as e:  # noqa: BLE001
+        try:
+            db.log("warn", "amplifier", f"promo video failed for product {pid}: {str(e)[:120]}")
+        except Exception:
+            pass
+        return None
+    return str(out)
