@@ -233,7 +233,15 @@ def hunt(db, n=None, offline=False, rng=None):
         top = brain.summary(db).get("ptype", [])[:5]
         hint = ("Products like these have been WINNING for us, find more in this vein: " +
                 ", ".join(t["key"] for t in top if t["lift"] > 1.1)) if top else ""
-        ideas = ideate_llm(signals, enabled, n, hint)
+        ideas = []
+        try:                                          # the council: several models, grounded, judged, critiqued
+            from . import council
+            if council.available():
+                ideas = council.ideate(db, signals, enabled, n, hint)
+        except Exception:
+            ideas = []
+        if len(ideas) < n // 2:
+            ideas += ideate_llm(signals, enabled, n - len(ideas), hint)
     if len(ideas) < n // 2:
         ideas += ideate_generator(db, signals, enabled, n - len(ideas), rng)
     seen = {fingerprint(r["title"]) for r in db.q("SELECT title FROM opportunities ORDER BY id DESC LIMIT 4000")}

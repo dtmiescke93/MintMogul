@@ -89,3 +89,11 @@ owner taps approve -> supplier ships direct. Needs: domain (northvalesupply.com?
   which sources called it (learned source reliability).
 - Runs daily in live mode. Agent tool: `market_intel` (brief | run | add_competitor | competitors | reliability).
 - Not used: GetAnyAPI (paid scraping of Instagram/Google) — conflicts with the no-scraping rule.
+
+## The council (built Dec 1, 2026 — midas/council.py)
+Product ideas, trend concepts/counter products and ad copy are decided by up to 3 different AI providers in parallel,
+all grounded in a context pack (brain winners, live market-intel trends, scorecard grow/drop, top real sellers, house
+rules). Agreement across models adds weight; the strongest model judges against a rubric (fatal flaws = out); a critic
+keeps/fixes/drops the top picks; guardrails block brands/claims. Every decision is logged and graded by real revenue
+after 30 days → each provider's vote weight is learned. Falls back to the old single-model path when no AI is up.
+More free AI keys = more independent models on the council (OpenRouter, SambaNova, NVIDIA, Hugging Face, ...).

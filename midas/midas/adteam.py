@@ -128,8 +128,18 @@ class CreativeDirector:
         image = next((m for m in ("mockup_colored.png", "mockup_book.png", "mockup_inside.png") if m in mockups), "cover_front.png")
         vids = json.loads(book["videos"] or "[]") if isinstance(book.get("videos"), str) else (book.get("videos") or [])
         video = next((v["file"] for v in vids if v.get("ratio") in ("4:5", "1:1", "9:16")), None)
+        headline, text = head.format(**f)[:40], body.format(**f)[:200]
+        if getattr(self, "db", None) is not None:       # the council tries to beat the template copy
+            try:
+                from . import council
+                if council.available() and self.db.get_setting("ad_copy_council") is not False:
+                    better = council.ad_copy(self.db, book, angle, headline, text)
+                    if better:
+                        headline, text = better["headline"], better["body"]
+            except Exception:
+                pass
         return {"product_id": book["id"], "build_id": book["build_id"], "angle": angle,
-                "headline": head.format(**f)[:40], "body": body.format(**f)[:200],
+                "headline": headline, "body": text,
                 "image": f"/files/{book['build_id']}/{image}", "video": f"/files/{book['build_id']}/{video}" if video else None,
                 "link": book["listing_url"], "cta": "SHOP_NOW", "title": book["name"]}
 
@@ -332,6 +342,7 @@ def run(db, engine=None, force=False):
 
     # 3. CreativeDirector + Compliance: fill empty slots with new, compliant ads (new angles for paused ones)
     new_ads, cd, comp = [], CreativeDirector(), Compliance()
+    cd.db = db                                              # lets the council write better copy (when an AI is up)
     for b in books:
         for ang in Strategist().pick_angles(st, month, k=3):
             if len(new_ads) >= need:

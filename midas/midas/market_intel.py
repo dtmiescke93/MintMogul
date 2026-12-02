@@ -388,7 +388,25 @@ def analyst(db, tops, ask=None):
         except Exception:
             ask = lambda p: None                                    # noqa: E731
     briefs = []
+    use_council = False
+    try:
+        from . import council
+        use_council = ask is None and council.available()
+    except Exception:
+        pass
     for t in tops[:5]:
+        if use_council:
+            items = council.concepts(db, t)
+            if items:
+                brief = {"topic": t["label"], "stage": t["stage"], "opportunity": t["opportunity"],
+                         "concepts": [{"title": i["title"], "avenue": i.get("avenue", ""), "why": i.get("why", "")}
+                                      for i in items if i.get("kind") != "counter"][:4],
+                         "counter_products": [i["title"] for i in items if i.get("kind") == "counter"][:4]
+                         or counter_products(t["topic"]), "angle": "", "risks": "",
+                         "council": [{"title": i["title"], "score": i["council_score"], "models": len(i["proposers"])} for i in items]}
+                db.x("UPDATE intel_topics SET brief=? WHERE topic=?", (json.dumps(brief), t["topic"]))
+                briefs.append(brief)
+                continue
         prompt = (f'Trend topic: "{t["label"]}" (stage {t["stage"]}, momentum {t["momentum"]}, seen on {t["sources"]}, '
                   f"saturation {t['saturation']}). As a senior e-commerce product strategist, return JSON "
                   '{"concepts":[{"title":"","avenue":"","why":""}],"counter_products":[""],"angle":"","risks":""}. '
