@@ -1,7 +1,13 @@
 name: ci
 on:
   push:
+    branches: [main]        # PR branches are tested once, by pull_request (not twice)
   pull_request:
+  workflow_dispatch:
+
+concurrency:                # a newer push cancels the older, still-running test run
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
