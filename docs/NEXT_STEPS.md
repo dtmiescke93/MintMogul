@@ -69,8 +69,10 @@ owner taps approve -> supplier ships direct. Needs: domain (northvalesupply.com?
 - Blocked on: domain + Stripe (needed for the Shop checkout and the Messenger sourcing bot).
 
 ## Distributor bot team (built Dec 1, 2026 — midas/distributor_scouts.py)
-- One scout per area (stickers/print, kids books, sports, home, general dropship, apparel), each tied to the stores
+- One scout per area AND per industry (34 built in: stickers/print, kids books, sports, home, toys, baby, pets, beauty,
+  electronics, office, auto, tools, garden, furniture, jewelry, shoes, crafts, party, grocery, camping, industrial, ...),
+  plus an automatic scout for every niche the business sells. Regulated categories never scouted. Each is tied to the stores
   that sell it; finds are tagged with every matching area so related stores share them.
 - US-only, reputation score 0–100 (authorized distributor, resale-certificate required, age, BBB); counterfeit
   wording and overseas bulk/marketplace sites rejected. Search APIs only. Owner approves; nothing is bought automatically.
-- Runs daily in live mode (two scouts per day, rotating). Agent tool: `distributors`.
+- Runs daily in live mode (four scouts per day, rotating; ~12 searches/day). Agent tool: `distributors`.

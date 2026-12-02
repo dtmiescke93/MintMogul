@@ -39,5 +39,15 @@ def test_rotation_and_relations(tmp_path):
     db = DB(tmp_path / "r.db", quiet=True)
     first = [r["scout"] for r in ds.run_team(db, search=lambda q, n=8: [])]
     second = [r["scout"] for r in ds.run_team(db, search=lambda q, n=8: [])]
-    assert len(first) == 2 and not set(first) & set(second)
+    assert len(first) == 4 and not set(first) & set(second)
     assert "general_dropship" in ds.related_areas("stickers_print")         # both sell on the Northvale site
+
+
+def test_every_industry_covered_and_new_niches_get_scouts(tmp_path):
+    db = DB(tmp_path / "n.db", quiet=True)
+    assert len(ds.SCOUTS) >= 30 and {"toys_games", "pets", "auto", "beauty", "electronics"} <= set(ds.SCOUTS)
+    assert not any(w in " ".join(ds.SCOUTS) for w in ("firearm", "tobacco", "vape", "alcohol", "cbd"))
+    db.insert("products", name="Pickleball paddle", avenue="dropshipping", niche="pickleball", status="live")
+    db.insert("products", name="Dog bowl", avenue="dropshipping", niche="dog bowls", status="live")   # pets scout covers it
+    keys = ds.sync_niche_scouts(db)
+    assert keys == ["niche_pickleball"] and "niche_pickleball" in ds.SCOUTS

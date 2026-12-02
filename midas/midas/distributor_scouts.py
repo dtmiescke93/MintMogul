@@ -2,7 +2,8 @@
 wholesalers and print partners, new or long-established, and share finds with every related store.
 
 How it works
-  - Each scout owns a product area (stickers & print, kids books, sports, home, general dropship, ...), the stores
+  - Each scout owns a product area or industry (stickers & print, kids books, sports, home, toys, pets, beauty,
+    electronics, auto, tools, ... ~34 built in, plus one per niche the business actually sells), the stores
     and programs that sell it, and a set of search queries aimed at wholesale directories and distributor pages.
   - Search goes through search APIs only (Google Programmable Search / Tavily). No page scraping.
   - Every lead gets a reputation check (0-100) and must show US evidence. Counterfeit signals reject it outright.
@@ -10,6 +11,7 @@ How it works
     (e.g. a sports-apparel wholesaler found by the sports scout also shows up for the print/apparel stores).
   - Statuses: lead -> vetted (score >= VETTED_SCORE and US confirmed) -> approved (ONLY the owner approves).
     Nothing is ever ordered from a distributor automatically.
+  - Regulated categories (firearms, tobacco/vape, alcohol, CBD/drugs, medical devices) are never scouted.
 """
 import json
 import re
@@ -61,6 +63,56 @@ SCOUTS = {
     },
 }
 
+MARKETS = ["Amazon", "Walmart", "eBay", "Etsy", "Target Plus", "TikTok Shop", "Shopify", "Facebook Shop", "Northvale site"]
+_RETAIL = ["Amazon", "Walmart", "eBay", "Target Plus", "TikTok Shop", "Northvale site", "Facebook Shop"]
+
+
+def _industry(label, keywords, stores=None):
+    return {"label": label, "stores": stores or _RETAIL, "keywords": keywords,
+            "queries": [f"{label} wholesale distributor USA for retailers",
+                        f"authorized {label} distributor United States",
+                        f"US {label} manufacturer wholesale program resale certificate"]}
+
+
+# Every major retail industry. Regulated categories (firearms/ammo, tobacco/vape, alcohol, CBD/drugs,
+# prescription or medical devices) are deliberately left out: they need licences the business doesn't have.
+INDUSTRIES = {
+    "toys_games": _industry("toys and games", ["toy", "game", "puzzle", "plush", "board game"]),
+    "baby": _industry("baby products", ["baby", "infant", "toddler", "nursery"]),
+    "pets": _industry("pet supplies", ["pet", "dog", "cat", "aquarium", "bird"]),
+    "beauty": _industry("beauty and personal care", ["beauty", "cosmetic", "skincare", "hair care", "personal care"]),
+    "health_wellness": _industry("health and wellness (non-prescription)", ["wellness", "fitness accessor", "massage", "first aid"]),
+    "electronics": _industry("consumer electronics accessories", ["electronic", "phone accessor", "charger", "audio", "cable"]),
+    "computers_office": _industry("office supplies and computer accessories", ["office", "computer", "stationery", "desk"]),
+    "auto": _industry("automotive parts and accessories", ["auto", "automotive", "car accessor", "truck"]),
+    "tools_hardware": _industry("tools and hardware", ["tool", "hardware", "fastener", "power tool"]),
+    "garden": _industry("lawn and garden", ["garden", "lawn", "patio", "planter", "seed"]),
+    "furniture": _industry("furniture", ["furniture", "chair", "table", "shelf", "mattress"]),
+    "bed_bath": _industry("bed and bath", ["bedding", "bath", "towel", "linen"]),
+    "jewelry": _industry("jewelry and watches", ["jewelry", "jewellery", "watch", "necklace", "ring"],
+                         ["Etsy", "Amazon", "eBay", "Northvale site", "Facebook Shop"]),
+    "shoes": _industry("footwear", ["shoe", "footwear", "sneaker", "boot"]),
+    "bags_luggage": _industry("bags and luggage", ["bag", "luggage", "backpack", "tote"]),
+    "arts_crafts": _industry("arts and crafts supplies", ["craft", "art supply", "yarn", "paint", "sewing", "scrapbook"],
+                             ["Etsy", "Amazon", "Walmart", "Northvale site", "Facebook Shop"]),
+    "party_seasonal": _industry("party supplies and seasonal decor", ["party", "holiday", "seasonal", "halloween", "christmas"]),
+    "grocery_snacks": _industry("packaged snacks and grocery (shelf-stable)", ["snack", "candy", "coffee", "tea", "grocery"]),
+    "cleaning": _industry("cleaning and household supplies", ["cleaning", "household", "laundry", "janitorial"]),
+    "camping_hunting_fishing": _industry("camping and fishing gear", ["camping", "fishing", "hiking", "tent", "outdoor gear"]),
+    "cycling": _industry("bicycles and cycling accessories", ["bike", "bicycle", "cycling"]),
+    "musical": _industry("musical instruments and accessories", ["music", "instrument", "guitar", "drum"]),
+    "books_media": _industry("books and media", ["book", "media", "dvd", "vinyl record"], ["Amazon", "eBay", "Northvale site"]),
+    "collectibles": _industry("collectibles and trading cards", ["collectible", "trading card", "figure", "memorabilia"],
+                              ["eBay", "TikTok Shop", "Northvale site", "Facebook Shop"]),
+    "industrial_b2b": _industry("industrial and MRO supplies", ["industrial", "mro", "safety", "ppe", "janitorial"],
+                                ["Amazon", "Northvale site", "B2B brokerage"]),
+    "packaging": _industry("packaging and shipping supplies", ["packaging", "mailer", "box", "shipping supply"],
+                           ["Amazon", "Northvale site", "B2B brokerage"]),
+    "school_education": _industry("school and education supplies", ["school", "classroom", "teacher", "education"]),
+    "promo_products": _industry("promotional products", ["promotional", "custom logo", "branded merch", "swag"],
+                             ["Northvale site", "B2B brokerage"]),
+}
+
 BLOCKED_DOMAINS = ("temu.", "wish.com", "dhgate.", "aliexpress.", "shein.", "alibaba.", "1688.com", "made-in-china.",
                    "facebook.com", "reddit.com", "youtube.com", "pinterest.", "instagram.com", "tiktok.com", "quora.com")
 FAKE_SIGNALS = ("replica", "aaa quality", "1:1", "mirror quality", "dupe", "inspired by", "unbranded designer",
@@ -82,6 +134,35 @@ def ensure(db):
         id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, domain TEXT UNIQUE, url TEXT, areas TEXT, score INTEGER,
         us_confirmed INTEGER, established INTEGER, evidence TEXT, status TEXT, found_by TEXT, notes TEXT,
         first_seen REAL, last_checked REAL)""")
+
+
+SCOUTS.update(INDUSTRIES)
+BUILT_IN = set(SCOUTS)
+
+
+def _slug(t):
+    return re.sub(r"[^a-z0-9]+", "_", (t or "").lower()).strip("_")[:40]
+
+
+def sync_niche_scouts(db):
+    """Every niche the business actually sells gets a scout, unless an existing scout already covers it."""
+    try:
+        rows = db.q("SELECT DISTINCT niche FROM products WHERE niche IS NOT NULL AND niche != '' LIMIT 500")
+    except Exception:
+        rows = []
+    saved = db.get_setting("niche_scouts") or {}
+    for r in rows:
+        niche = str(r["niche"]).strip()
+        low = niche.lower()
+        if len(low) < 3 or any(any(w in low for w in sc["keywords"]) for sc in SCOUTS.values()):
+            continue
+        key = "niche_" + _slug(niche)
+        if key not in saved:
+            saved[key] = _industry(niche, [low], MARKETS)
+    db.set_setting("niche_scouts", saved)
+    for k, v in saved.items():
+        SCOUTS.setdefault(k, v)
+    return sorted(saved)
 
 
 # --------------------------------------------------------------------------------------------- scoring
@@ -193,9 +274,10 @@ def run_scout(db, key, search=None, per_query=8):
     return {"scout": key, "added": added, "updated": updated, "rejected": rejected}
 
 
-def run_team(db, search=None, max_scouts=2):
-    """One daily pass: rotate through the scouts (a couple per day keeps search usage low)."""
+def run_team(db, search=None, max_scouts=4):
+    """One daily pass: rotate through every scout (4 a day, ~12 searches: inside free search-API limits)."""
     ensure(db)
+    sync_niche_scouts(db)
     keys = list(SCOUTS)
     start = int(db.get_setting("distributor_scout_cursor") or 0) % len(keys)
     picked = [keys[(start + i) % len(keys)] for i in range(min(max_scouts, len(keys)))]
