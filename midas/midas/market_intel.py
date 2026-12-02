@@ -33,8 +33,8 @@ import urllib.request
 from . import config
 
 SOURCES = ("pinterest_keywords", "pinterest_products", "youtube", "web_trends", "marketplace", "social_seed",
-           "competitor", "own_sales")
-BASE_RELIABILITY = {"own_sales": 2.0, "marketplace": 1.4, "competitor": 1.2, "pinterest_products": 1.2,
+           "competitor", "own_sales", "calendar", "customer_voice")
+BASE_RELIABILITY = {"customer_voice": 1.5, "calendar": 1.1, "own_sales": 2.0, "marketplace": 1.4, "competitor": 1.2, "pinterest_products": 1.2,
                     "pinterest_keywords": 1.0, "social_seed": 1.0, "youtube": 0.8, "web_trends": 0.6}
 _STOP = {"the", "and", "for", "with", "a", "an", "of", "to", "in", "on", "best", "new", "ideas", "idea", "how", "diy",
          "2025", "2026", "2027", "top", "cute", "easy"}
@@ -505,6 +505,16 @@ def run(db, execute=None, gather=None, ask=None, fetch=None):
             collected["competitors"][comp["name"]] = competitor_moves(db, comp) if snap else "no API key"
         except Exception as e:  # noqa: BLE001
             collected["competitors"][comp["name"]] = f"error: {str(e)[:80]}"
+    try:                                              # in-season themes (holidays, school, sports seasons)
+        from . import launch_calendar
+        collected["calendar"] = launch_calendar.feed(db)
+    except Exception as e:  # noqa: BLE001
+        collected["calendar"] = f"error: {str(e)[:80]}"
+    try:                                              # what customers ask for and complain about
+        from . import customer_voice
+        collected["customer_voice"] = customer_voice.run(db, execute=execute, fetch=fetch)
+    except Exception as e:  # noqa: BLE001
+        collected["customer_voice"] = f"error: {str(e)[:80]}"
     tops = analyse(db)
     try:                                              # validate the leaders on YouTube (cheap, 5 searches)
         collected["youtube"] = collect_youtube(db, [t["label"] for t in tops[:5]], execute)

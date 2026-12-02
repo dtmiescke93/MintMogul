@@ -594,6 +594,28 @@ def t_market_intel(action="brief", name="", channel="", ref="", n=10):
         return mi.reliability(db)
     return mi.brief(db, int(n))
 
+def t_intel_extras(action="calendar", product_id=0, kind="", variants="", unit_cost=0.0, id=0, days=30):
+    """Seasonal launch planner, customer voice and the experiment lab.
+    action: calendar (upcoming events + build-by dates) | this_week (what must start in 7 days) |
+    voice (customer requests, complaints with fixes, praise; days) |
+    experiment (product_id, kind price|title|ad_copy|thumbnail, variants comma list, unit_cost) | experiments | evaluate (id)."""
+    from . import launch_calendar, customer_voice, experiments
+    db = get_db()
+    if action == "this_week":
+        return launch_calendar.this_week()
+    if action == "voice":
+        return customer_voice.report(db, int(days))
+    if action == "experiment":
+        vals = [v.strip() for v in str(variants).split(",") if v.strip()]
+        if kind == "price":
+            vals = [float(v) for v in vals]
+        return experiments.create(db, int(product_id), kind, vals, float(unit_cost))
+    if action == "experiments":
+        return experiments.run(db)
+    if action == "evaluate":
+        return experiments.evaluate(db, int(id))
+    return launch_calendar.upcoming()
+
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
                          url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
     """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
@@ -777,6 +799,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "intel_extras": (t_intel_extras, "seasonal launch calendar | customer voice | A/B experiment lab"),
     "market_intel": (t_market_intel, "trends + competitors + analyst agent: brief | run | add_competitor | competitors"),
     "distributors": (t_distributors, "US distributor bot team: summary | store | run | set status (owner approves)"),
     "social_go": (t_social_go, "Facebook/Instagram/X/TikTok posting: status | on/off a platform | drafts (all OFF until you say go)"),

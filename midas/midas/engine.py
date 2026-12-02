@@ -215,6 +215,8 @@ class Engine:
                 g("market_intel", market_intel.run, db)
                 from . import council
                 g("council_learn", council.learn, db)        # real revenue grades which AI models pick winners
+                from . import experiments
+                g("experiments", experiments.run, db)        # call A/B test winners (price, title, ad copy)
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
                 from . import distributor_scouts
                 g("distributor_scouts", distributor_scouts.run_team, db)

@@ -124,6 +124,24 @@ def context_pack(db, chars=3000):
             parts.append("Top real sellers (30d): " + ", ".join(f"{r['name']} (${r['rev']:.0f})" for r in rows))
     except Exception:
         pass
+    try:
+        from . import customer_voice
+        v = customer_voice.report(db, 30)
+        if v["requests"]:
+            parts.append("Customers asked for: " + ", ".join(f"{k} (x{n})" for k, n in v["requests"][:6]))
+        if v["pains"]:
+            parts.append("Customer complaints: " + ", ".join(f"{p['theme']} (x{p['count']})" for p in v["pains"][:4]))
+    except Exception:
+        pass
+    try:
+        from . import launch_calendar
+        up = launch_calendar.upcoming(horizon=75)[:4]
+        if up:
+            parts.append("Coming up (build before the POD/KDP deadlines): " + "; ".join(
+                f"{e['event']} in {e['days_away']}d (POD by {e['build_by']['print_on_demand']}, KDP by {e['build_by']['kdp_books']})"
+                for e in up))
+    except Exception:
+        pass
     parts.append("House rules: original designs only (no brands, characters, teams, celebrities); genuine goods from "
                  "verified US suppliers only; no health or income claims; no regulated products; prefer no-inventory, "
                  "fast-to-launch, high-margin items in specific niches.")

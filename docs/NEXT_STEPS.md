@@ -97,3 +97,13 @@ rules). Agreement across models adds weight; the strongest model judges against 
 keeps/fixes/drops the top picks; guardrails block brands/claims. Every decision is logged and graded by real revenue
 after 30 days → each provider's vote weight is learned. Falls back to the old single-model path when no AI is up.
 More free AI keys = more independent models on the council (OpenRouter, SambaNova, NVIDIA, Hugging Face, ...).
+
+## Launch calendar, customer voice, experiment lab (built Dec 1, 2026)
+- launch_calendar.py: 19 US shopping events (dates computed per year), build-by deadlines per channel (POD 3 wk,
+  digital 2 wk, KDP 6 wk, dropship 3 wk, factory run 10 wk); feeds market intel daily (source "calendar") and the council.
+- customer_voice.py: Facebook Page messages (Composio) + Etsy reviews (ETSY_API_KEY + ETSY_SHOP_ID) -> requests
+  ("do you have...") become high-weight demand signals; complaints become per-theme fixes; praise = proven ad angles.
+  Emails/phones/addresses stripped before storage.
+- experiments.py: Bayesian A/B/n for price/title/ad copy/thumbnail; Thompson traffic split; revenue-per-view
+  objective for prices; P(best) >= 95% with 200+ views/variant or 21-day limit; price variants under 25% margin refused.
+  Agent tool: `intel_extras`. Hooking experiments into live listing/ad publishing is the next wiring step.
