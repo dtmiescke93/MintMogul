@@ -219,6 +219,12 @@ def hunt(db, n=None, offline=False, rng=None):
         return 0
     n = n or int(8 + 22 * s["aggression"])
     signals = [] if offline else gather_signals()
+    if not offline:                                   # multi-source, de-faded trends + analyst concepts
+        try:
+            from . import market_intel
+            signals += market_intel.signals_for_hunter(db)
+        except Exception:
+            pass
     if not offline:
         db.log("info", "hunter", f"gathered {len(signals)} live demand signals",
                sources=sorted({x['source'] for x in signals}))

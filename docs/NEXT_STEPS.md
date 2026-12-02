@@ -76,3 +76,16 @@ owner taps approve -> supplier ships direct. Needs: domain (northvalesupply.com?
 - US-only, reputation score 0–100 (authorized distributor, resale-certificate required, age, BBB); counterfeit
   wording and overseas bulk/marketplace sites rejected. Search APIs only. Owner approves; nothing is bought automatically.
 - Runs daily in live mode (four scouts per day, rotating; ~12 searches/day). Agent tool: `distributors`.
+
+## Market intelligence (built Dec 1, 2026 — midas/market_intel.py)
+- Sources (official only): Pinterest keyword + product trends (Composio), YouTube search (needs YouTube connected),
+  the hunter's web feeds, our product pipeline (marketplace demand/stockouts/Walmart gaps), TikTok/Instagram trends
+  sent in by the owner's n8n (trend_seed), competitors (Amazon via Keepa API — KEEPA_KEY, paid; Etsy via Etsy Open
+  API — ETSY_API_KEY, free), and our own real sales (ground truth).
+- Clusters similar terms into topics; scores consensus (source-reliability weighted), momentum, persistence, stage
+  (emerging/rising/peak/evergreen/declining/fad), saturation and fit; fads, declining and trademark topics score 0.
+- Analyst agent (LLM) writes concepts + counter products (complements, bundles, differentiated takes); all guardrailed.
+- Feeds the product hunter (signals), distributor scouts (trend seeds → demand). After 30 days, real revenue grades
+  which sources called it (learned source reliability).
+- Runs daily in live mode. Agent tool: `market_intel` (brief | run | add_competitor | competitors | reliability).
+- Not used: GetAnyAPI (paid scraping of Instagram/Google) — conflicts with the no-scraping rule.

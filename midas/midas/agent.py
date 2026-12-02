@@ -577,6 +577,23 @@ def t_distributors(action="summary", store="", scout="", id=0, status=""):
         return sourcing_graph.ideas(db)
     return ds.summary(db)
 
+def t_market_intel(action="brief", name="", channel="", ref="", n=10):
+    """Market intelligence: trends from Pinterest/YouTube/web/marketplaces/your own sales, competitor tracking and an
+    analyst agent. action: brief (top opportunities with product concepts + counter products) | run |
+    add_competitor (name, channel amazon|etsy, ref ASIN or Etsy shop id) | competitors | reliability."""
+    from . import market_intel as mi
+    db = get_db()
+    if action == "run":
+        return mi.run(db)
+    if action == "add_competitor":
+        return mi.add_competitor(db, name, channel, ref)
+    if action == "competitors":
+        mi.ensure(db)
+        return [dict(c, moves=mi.competitor_moves(db, c)) for c in db.q("SELECT * FROM competitors")]
+    if action == "reliability":
+        return mi.reliability(db)
+    return mi.brief(db, int(n))
+
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
                          url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
     """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
@@ -760,6 +777,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "market_intel": (t_market_intel, "trends + competitors + analyst agent: brief | run | add_competitor | competitors"),
     "distributors": (t_distributors, "US distributor bot team: summary | store | run | set status (owner approves)"),
     "social_go": (t_social_go, "Facebook/Instagram/X/TikTok posting: status | on/off a platform | drafts (all OFF until you say go)"),
     "social_brands": (t_social_brands, "two brands, separate social accounts: show | set niches | which product"),
