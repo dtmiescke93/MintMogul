@@ -107,3 +107,10 @@ More free AI keys = more independent models on the council (OpenRouter, SambaNov
 - experiments.py: Bayesian A/B/n for price/title/ad copy/thumbnail; Thompson traffic split; revenue-per-view
   objective for prices; P(best) >= 95% with 200+ views/variant or 21-day limit; price variants under 25% margin refused.
   Agent tool: `intel_extras`. Hooking experiments into live listing/ad publishing is the next wiring step.
+
+## Winner amplifier (built Dec 1, 2026 — midas/amplifier.py)
+- Heroes = our products with real revenue in 14 days (velocity-ranked); rising = live products matching a strong
+  market-intel trend or a marketplace best-seller (100+ sold/30d).
+- Daily: extra posts per product (hero 3, rising 2) with different hooks, via the publisher (so they cross-post to
+  FB/IG/X/TikTok when on); council captions when AI is up; heroes first in the ad team + an ad-copy experiment;
+  phone ping for new heroes. Daily post ceiling (amplifier_max_posts, default 10). Never adds ad spend.

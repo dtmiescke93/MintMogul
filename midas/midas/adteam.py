@@ -88,9 +88,15 @@ class Strategist:
         real = {r["product_id"]: r["s"] for r in db.q(
             "SELECT product_id, SUM(amount) s FROM ledger WHERE kind='revenue' AND simulated=0 GROUP BY product_id")}
 
+        try:                                               # the amplifier's heroes / rising stars go first
+            from . import amplifier
+            amp = amplifier.boost(db)
+        except Exception:
+            amp = {}
+
         def rank(p):
             clicks = sum(v.get("clicks", 0) for v in _jd(p).get("org_stats", {}).values())
-            return (real.get(p["id"], 0), clicks, p.get("score") or 0)
+            return (real.get(p["id"], 0), amp.get(p["id"], 0), clicks, p.get("score") or 0)
         seen, out = set(), []
         for p in sorted(rows, key=rank, reverse=True):
             if p["id"] not in seen:

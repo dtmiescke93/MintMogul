@@ -616,6 +616,19 @@ def t_intel_extras(action="calendar", product_id=0, kind="", variants="", unit_c
         return experiments.evaluate(db, int(id))
     return launch_calendar.upcoming()
 
+def t_amplifier(action="show", max_posts=0):
+    """Winner amplifier: finds top sellers (our proven winners + market best-sellers we carry) and markets them hard
+    with extra daily posts on every connected platform, ad priority and ad-copy experiments. Never adds ad spend.
+    action: show (who is amplified and why) | run | limit (max_posts per day)."""
+    from . import amplifier
+    db = get_db()
+    if action == "run":
+        return amplifier.run(db)
+    if action == "limit":
+        db.set_setting("amplifier_max_posts", int(max_posts))
+        return {"amplifier_max_posts": int(max_posts)}
+    return {"amplified": db.get_setting("amplified") or {}, "now": amplifier.find(db)}
+
 def t_global_real_estate(action="summary", country="", id="", text="", address="", price=0, contact="", channel="portal",
                          url="", agency="", amount=0, currency="USD", mode="", csv_text=""):
     """Worldwide real estate (no licences). action: summary | rules (country) | confirm (country, optional mode) |
@@ -799,6 +812,7 @@ TOOLS = {
     "marketplace_sale": (t_marketplace_sale, "book a hand-made sale (Facebook Marketplace etc.); POD items get a draft "
                          "Printify order to the buyer", {"product_id": "id", "amount": "number", "site": "facebook",
                          "ship_to": "address object (optional)", "qty": "int"}),
+    "amplifier": (t_amplifier, "find top sellers and market them hard: show | run | limit"),
     "intel_extras": (t_intel_extras, "seasonal launch calendar | customer voice | A/B experiment lab"),
     "market_intel": (t_market_intel, "trends + competitors + analyst agent: brief | run | add_competitor | competitors"),
     "distributors": (t_distributors, "US distributor bot team: summary | store | run | set status (owner approves)"),
