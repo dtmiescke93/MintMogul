@@ -358,6 +358,11 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             if r:
                 return self._send(r[0], r[1].encode(), "text/html; charset=utf-8")
+        if u.path == "/ebay/account-deletion":          # public: eBay's endpoint verification challenge
+            from . import ebay_compliance
+            code = (parse_qs(u.query).get("challenge_code") or [""])[0][:200]
+            resp = ebay_compliance.challenge(code)
+            return self._send(200 if resp else 400, {"challengeResponse": resp} if resp else {"error": "not configured"})
         if u.path == "/health":
             eng = get_engine()
             return self._send(200, {"midas": "running", "engine_alive": bool(getattr(eng, "_thread", None) and eng._thread.is_alive()),
@@ -484,6 +489,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/ebay/account-deletion":          # public: eBay account-deletion notice -> erase, then 200
+            if not _rate_ok("ebaydel:" + self._ip(), 120):
+                return self._send(429, {"error": "slow down"})
+            try:
+                b = self._body(PUBLIC_MAX_BODY)
+            except Exception:
+                b = {}
+            from . import ebay_compliance
+            ebay_compliance.handle(get_db(), b)
+            return self._send(200, {"ok": True})
         if u.path.startswith("/hook/"):
             return self._hook(u.path.split("/", 2)[2][:40])
         if u.path in ("/books/join", "/free/join"):  # parent sign-up form on the public store
