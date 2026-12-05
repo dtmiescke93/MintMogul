@@ -4,8 +4,10 @@
                          project with billing on, GOOGLE_SEARCH_API_KEY, 5,000 free searches/month, capped at 4,500),
                          then DuckDuckGo and Mojeek (free, no key). google.com itself is never scraped (Google's terms
                          forbid it and it gets blocked).
-    read(url)            any page as clean text: real headless GOOGLE CHROME renders it when Chrome is installed (GitHub's
-                         runners have it), else the r.jina.ai reader (also renders JavaScript), else a plain fetch
+    read(url)            any page as clean text: OBSCURA first (hq/obscura.py: a light headless browser that runs the
+                         page's JavaScript and obeys robots.txt), then headless Google Chrome when installed, then the
+                         r.jina.ai reader, then a plain fetch
+    scan(urls)           many pages at once through Obscura -> {url: text}
     github(q)            GitHub repositories (stars, license, last push) via the public search API
     browse(goal)         research loop: the free brain decides what to search and which pages to read, step by step,
                          and returns findings with sources
@@ -27,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from hq import freebrain  # noqa: E402
+from hq import freebrain, obscura  # noqa: E402
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; Goldloop-research/1.0; read-only)"}
 _last = [0.0]
@@ -162,6 +164,9 @@ def search(q, n=8):
 def read(url, chars=12000):
     if not str(url).startswith(("https://", "http://")):
         return ""
+    page = obscura.fetch(url, dump="markdown", chars=chars) if obscura.available() else ""
+    if len(page) > 200:                                        # Obscura first: renders JS, obeys robots.txt
+        return page[:chars]
     dom = chrome_dom(url)
     if "<body" in dom.lower() and _strip(dom):
         return _strip(dom)[:chars]
@@ -172,6 +177,18 @@ def read(url, chars=12000):
             return _strip(_fetch(url))[:chars]
         except Exception:
             return ""
+
+
+def scan(urls, chars=12000):
+    """Read many pages at once (Obscura in parallel; the rest one by one with read())."""
+    urls = [u for u in dict.fromkeys(urls) if str(u).startswith(("https://", "http://"))]
+    got = obscura.scan(urls, chars=chars) if obscura.available() else {}
+    for u in urls:
+        if u not in got:
+            text = read(u, chars)
+            if text:
+                got[u] = text
+    return got
 
 
 def github(q, n=10, min_stars=20):

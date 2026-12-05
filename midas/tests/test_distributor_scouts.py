@@ -92,3 +92,21 @@ def test_products_and_distributors_link_both_ways(tmp_path):
     dist = db.one("SELECT * FROM distributors WHERE id=1")
     found = sg.scan_distributor(db, dist, search=lambda q, n=6: hit)
     assert found["found"] >= 1 and sg.ideas(db)[0]["distributor"] == "Lakeshore"
+
+
+def test_verify_reads_the_distributors_own_site_with_obscura(tmp_path):
+    db = DB(tmp_path / "d.db", quiet=True)
+    ds.run_scout(db, "sports", search=_fake({"sporting goods distributor": [GOOD]}))
+    row = db.one("SELECT * FROM distributors WHERE domain='lakeshoreteam.com'")
+    seen = []
+
+    def reader(url, dump="text", timeout=20):
+        seen.append(url)
+        if url.endswith("/contact"):
+            return "Lakeshore Team Sports. 1200 W Lake St, Chicago, IL 60607. Wire transfer only, no refunds."
+        return ""
+    row = ds.verify(db, row, search=_fake({}), reader=reader)
+    assert "https://lakeshoreteam.com" in seen and "https://lakeshoreteam.com/contact" in seen
+    flags = json.loads(row["red_flags"])
+    # own-site claims add signals / red flags but never count as independent corroboration
+    assert row["confidence"] == 1 and flags

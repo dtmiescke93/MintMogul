@@ -161,7 +161,10 @@ def sync_niche_scouts(db):
 DIRECTORY_DOMAINS = ("faire.com", "thomasnet.com", "wholesalecentral.com", "worldwidebrands.com", "salehoo.com",
                      "bbb.org", "opencorporates.com", "dnb.com", "manta.com")
 RED_FLAGS = {"scam": 30, "fraud": 30, "ripoff": 25, "rip-off": 25, "never received": 20, "counterfeit": 40,
-             "lawsuit": 15, "cease and desist": 25, "bbb rating of f": 30, "not accredited": 0, "out of business": 40}
+             "lawsuit": 15, "cease and desist": 25, "bbb rating of f": 30, "not accredited": 0, "out of business": 40,
+             # payment terms a real wholesaler doesn't use (seen on a supplier's own site, read with Obscura)
+             "wire transfer only": 20, "western union": 25, "moneygram": 25,
+             "bitcoin only": 20, "crypto only": 20, "no refunds": 10}
 SIGNALS = {  # signal -> base points (learned multipliers adjust these, see _weights)
     "us": 20, "authorized": 15, "resale_cert": 15, "wholesale": 10, "bbb_accredited": 10, "bbb_good": 8,
     "age10": 10, "age3": 6, "registered": 5, "directory": 8, "dropship_api": 5}
@@ -326,8 +329,34 @@ def _status_for(row_status, pts, us, confidence, flags):
     return "vetted" if pts >= VETTED_SCORE and us and confidence >= 2 else "lead"
 
 
-def verify(db, row, search=None, budget=None):
-    """Second-stage check on one distributor: BBB, complaints/scam reports, registration, directory listings.
+def _read_own_site(domain, reader=None):
+    """The distributor's own home, about and contact pages, read with Obscura (hq.obscura) when it's installed.
+    Returns the pages' text joined ("" when nothing could be read). Robots.txt is obeyed."""
+    if reader is None:
+        try:
+            from hq import obscura
+        except Exception:
+            return ""
+        if not obscura.available():
+            return ""
+        reader = obscura.fetch
+    base = f"https://{domain}"
+    text = []
+    for path in ("", "/about", "/about-us", "/contact", "/contact-us"):
+        try:
+            page = reader(base + path, dump="text", timeout=20) or ""
+        except Exception:
+            page = ""
+        if page:
+            text.append(page[:15000])
+        if sum(len(t) for t in text) > 40000:
+            break
+    return "\n".join(text)
+
+
+def verify(db, row, search=None, budget=None, reader=None):
+    """Second-stage check on one distributor: BBB, complaints/scam reports, registration, directory listings, plus
+    a read of its own website (Obscura) for a US address, phone, wholesale terms and red flags.
     Corroboration only counts from domains other than the distributor's own site."""
     search = search or _search
     name = re.sub(r"\s*[|\-–—:].*$", "", row["name"] or row["domain"]).strip()[:80] or row["domain"]
@@ -351,6 +380,12 @@ def verify(db, row, search=None, budget=None):
             flags |= set(_flags(text))
             if d and d != row["domain"]:
                 sources.add(d)
+    own = _read_own_site(row["domain"], reader)
+    if own:                                                # its own claims: signals and red flags, never corroboration
+        s2, y2 = _signals(own, f"https://{row['domain']}")
+        sig |= s2
+        year = year or y2
+        flags |= set(_flags(own))
     confidence = len(sources)
     pts = _points(sig, sorted(flags), confidence, db)
     status = _status_for(row["status"], pts, "us" in sig or bool(row.get("us_confirmed")), confidence, flags)
