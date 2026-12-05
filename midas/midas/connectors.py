@@ -423,6 +423,7 @@ class EBay(Connector):
     name, kind, keys = "ebay", "marketplace", ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REFRESH_TOKEN",
                                                "EBAY_FULFILLMENT_POLICY", "EBAY_PAYMENT_POLICY", "EBAY_RETURN_POLICY",
                                                "EBAY_LOCATION_KEY"]
+    LOGIN = ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REFRESH_TOKEN")   # the only three the owner copies by hand
     API = "https://api.ebay.com"
     _tok = (None, 0)
 
@@ -434,7 +435,8 @@ class EBay(Connector):
                             config.secret("EBAY_CLIENT_SECRET"),
                             {"grant_type": "refresh_token", "refresh_token": config.secret("EBAY_REFRESH_TOKEN"),
                              "scope": "https://api.ebay.com/oauth/api_scope/sell.inventory "
-                                      "https://api.ebay.com/oauth/api_scope/sell.fulfillment"})
+                                      "https://api.ebay.com/oauth/api_scope/sell.fulfillment "
+                                      "https://api.ebay.com/oauth/api_scope/sell.account"})
             tok, exp = j["access_token"], _t.time() + int(j.get("expires_in", 7200)) - 60
             EBay._tok = (tok, exp)
         return {"Authorization": f"Bearer {tok}", "Content-Language": "en-US", "Accept": "application/json"}
@@ -460,6 +462,56 @@ class EBay(Connector):
         pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
         lid = pub.get("listingId")
         return {"external_id": lid, "url": f"https://www.ebay.com/itm/{lid}" if lid else None}
+
+    def setup(self, address=None, req=None):
+        """One-time setup after the owner adds the 3 login keys: opt in to business policies, read the policy ids the
+        owner made in Seller Hub, and create the ship-from location from BUSINESS_ADDRESS. Saves the ids so the
+        owner never copies them. Creates no policy (shipping / returns terms are the owner's call) and lists nothing.
+        Returns {"done": [...], "todo": [...]}."""
+        import re as _re
+        req = req or _req
+        if not all(config.secret(k) for k in self.LOGIN):
+            return {"done": [], "todo": ["add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_REFRESH_TOKEN as GitHub secrets"]}
+        h, done, todo, save = self._h(), [], [], {}
+        acct = self.API + "/sell/account/v1"
+        try:
+            req("POST", acct + "/program/opt_in", h, {"programType": "SELLING_POLICY_MANAGEMENT"})
+            done.append("business policies switched on")
+        except Exception as e:  # noqa: BLE001 - already opted in answers with an error too
+            done.append(f"business policies: {str(e)[:60]}")
+        for kind, key in (("fulfillment", "EBAY_FULFILLMENT_POLICY"), ("payment", "EBAY_PAYMENT_POLICY"),
+                          ("return", "EBAY_RETURN_POLICY")):
+            if config.secret(key):
+                continue
+            try:
+                lst = req("GET", acct + f"/{kind}_policy?marketplace_id=EBAY_US", h).get(f"{kind}Policies") or []
+            except Exception:  # noqa: BLE001
+                lst = []
+            if lst:
+                save[key] = lst[0].get(f"{kind}PolicyId")
+                done.append(f"{kind} policy found: {lst[0].get('name', '')}")
+            else:
+                todo.append(f"create a {kind} policy in eBay Seller Hub > Account > Business policies")
+        if not config.secret("EBAY_LOCATION_KEY"):
+            addr = address or config.secret("BUSINESS_ADDRESS") or ""
+            m = _re.search(r"([A-Za-z .'-]+),\s*([A-Z]{2})\s+(\d{5})", addr)
+            if not m:
+                todo.append("set BUSINESS_ADDRESS like '123 Main St, Mayville, WI 53050' for the ship-from location")
+            else:
+                key = "midas-home"
+                try:
+                    req("POST", self.API + f"/sell/inventory/v1/location/{key}", h, {
+                        "location": {"address": {"city": m.group(1).strip().split(",")[-1].strip(),
+                                                 "stateOrProvince": m.group(2), "postalCode": m.group(3),
+                                                 "country": "US"}},
+                        "locationTypes": ["WAREHOUSE"], "name": "MIDAS ship-from", "merchantLocationStatus": "ENABLED"})
+                    done.append("ship-from location created")
+                except Exception as e:  # noqa: BLE001 - it may already exist
+                    done.append(f"ship-from location: {str(e)[:60]}")
+                save["EBAY_LOCATION_KEY"] = key
+        if save:
+            config.save_secrets(save)
+        return {"done": done, "todo": todo, "ready": self.configured()}
 
     def sales_since(self, iso_ts):
         r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=100&filter="

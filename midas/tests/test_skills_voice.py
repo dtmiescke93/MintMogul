@@ -221,3 +221,34 @@ def test_janitor_measures_growth_and_regulates(tmp_path):
     assert over["level"] == 3
     f = janitor.forecast(db, root=tmp_path, now=now)
     assert "pressure" in f and "growth_mb_per_day" in f
+
+
+def test_ebay_one_time_setup(monkeypatch, tmp_path):
+    from midas import config, connectors
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    for k in ("EBAY_FULFILLMENT_POLICY", "EBAY_PAYMENT_POLICY", "EBAY_RETURN_POLICY", "EBAY_LOCATION_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    eb = connectors.get("ebay")
+    assert eb.setup()["todo"]                                   # no login keys yet: tells the owner what to add
+    for k in eb.LOGIN:
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setattr(eb, "_h", lambda: {})
+    calls = []
+
+    def req(method, url, h=None, body=None):
+        calls.append((method, url.split("/v1/")[-1], body))
+        if "fulfillment_policy" in url:
+            return {"fulfillmentPolicies": [{"fulfillmentPolicyId": "F1", "name": "Free ship"}]}
+        if "payment_policy" in url:
+            return {"paymentPolicies": [{"paymentPolicyId": "P1"}]}
+        if "return_policy" in url:
+            return {"returnPolicies": []}
+        return {}
+    r = eb.setup(address="123 Main St, Mayville, WI 53050", req=req)
+    saved = config.load_secrets()
+    assert saved["EBAY_FULFILLMENT_POLICY"] == "F1" and saved["EBAY_PAYMENT_POLICY"] == "P1"
+    assert saved["EBAY_LOCATION_KEY"] == "midas-home" and "EBAY_RETURN_POLICY" not in saved
+    loc = next(b for m, u, b in calls if u.startswith("location/"))
+    assert loc["location"]["address"] == {"city": "Mayville", "stateOrProvince": "WI", "postalCode": "53050",
+                                          "country": "US"}
+    assert any("return policy" in t for t in r["todo"]) and not any(m == "POST" and "offer" in u for m, u, _ in calls)
