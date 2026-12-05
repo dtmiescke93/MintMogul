@@ -187,6 +187,8 @@ def search(q, n=8, fn=None):
             with _lock:
                 cache = _load("cache.json", {})
                 cache[k] = {"t": time.time(), "r": res[:n]}
+                old = time.time() - _cache_days() * 86400     # expired answers are dead weight on disk
+                cache = {kk: v for kk, v in cache.items() if v.get("t", 0) > old}
                 if len(cache) > 20000:                       # keep the newest 15,000
                     cache = dict(sorted(cache.items(), key=lambda kv: kv[1]["t"])[-15000:])
                 _save("cache.json", cache)

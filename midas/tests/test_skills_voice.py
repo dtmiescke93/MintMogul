@@ -160,3 +160,43 @@ def test_tokensaver_stack(monkeypatch, tmp_path):
     monkeypatch.setenv("TOKENSAVER", "off")
     assert tokensaver.cached(k) is None
     assert tokensaver.caveman_line("research") == ""
+
+
+def test_janitor_keeps_what_is_needed(tmp_path):
+    import os
+    import time
+    from midas import janitor
+    from midas.db import DB
+    db = DB(str(tmp_path / "m.db"))
+    now = time.time()
+    old = now - 200 * 86400
+
+    def build(name, status, revenue=0.0, touched=old, sale=False):
+        d = tmp_path / "builds" / name
+        d.mkdir(parents=True)
+        (d / "book.pdf").write_bytes(b"x" * 1000)
+        (d / f"promo_{name}.mp4").write_bytes(b"v" * 5000)
+        pid = db.insert("products", name=name, avenue="pod", status=status, revenue=revenue, created=touched,
+                        updated=touched)
+        db.insert("builds", build_id=name, product_id=pid, dir=str(d), ts=touched)
+        if sale:
+            db.book(pid, "revenue", 9.99)
+        return d
+    live = build("live", "testing")
+    sold = build("sold", "killed", sale=True)
+    earner = build("earner", "retired", revenue=25.0)
+    dead = build("dead", "killed")
+    fresh_dead = build("fresh", "killed", touched=now - 5 * 86400)
+    (tmp_path / "x.tmp").write_text("t")
+    os.utime(tmp_path / "x.tmp", (old, old))
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups" / "b1.db").write_text("keep")
+    preview = janitor.run(db, root=tmp_path, now=now, dry=True)
+    assert dead.exists() and preview["freed_mb"] >= 0                     # dry run deletes nothing
+    janitor.run(db, root=tmp_path, now=now, dry=False)
+    assert not dead.exists() and not (tmp_path / "x.tmp").exists()        # dead $0 product + temp gone
+    for d in (live, sold, earner, fresh_dead):                             # alive, sold, earned, recently killed
+        assert (d / "book.pdf").exists()
+    assert (sold / "promo_sold.mp4").exists() and (tmp_path / "backups" / "b1.db").exists()
+    assert db.one("SELECT id FROM products WHERE name='dead'")             # the product row + learning stay
+    assert janitor.usage(tmp_path)

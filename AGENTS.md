@@ -26,3 +26,6 @@ RTK (rtk-ai/rtk) to shrink shell output in their own agent.
 ## Standing rules
 Keys only in GitHub secrets. No ad spend before real sales. US suppliers by default. No stealth scraping, robots.txt
 always obeyed. Nothing public or paid without the owner's yes.
+
+## Disk (Fly volume)
+midas/midas/janitor.py runs daily, keep-first: expired caches, temp files, old log rows and the files of dead products with no sales or orders are deleted; money, products, learning, subscribers, backups (7 newest) and every file of a live or sold product are kept. Switches: JANITOR, JANITOR_DRY_RUN, DATA_BUDGET_MB (800), DEAD_DAYS (90). Agent tool: storage.

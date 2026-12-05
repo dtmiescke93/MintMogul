@@ -237,6 +237,8 @@ class Engine:
                 from . import program_brain
                 g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
                 g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
+                from . import janitor
+                g("janitor", janitor.run, db)                 # free disk space, never anything still needed
                 from . import toolsense
                 g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
                 from . import design_check
