@@ -305,10 +305,20 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
         messages = [{"role": "user", "content": messages}]
     try:                                    # project-wide: every call gets its skills + the learned brief
         from hq import skillmesh
-        messages = skillmesh.enrich(messages)
+        messages = skillmesh.enrich(messages, json_mode=json_mode)
     except Exception:
         pass
     _t0 = time.time()
+    _ck = None
+    try:                                    # tokensaver answer cache: same request recently -> no model call
+        from hq import tokensaver
+        if tokensaver.cacheable(messages, temperature, private):
+            _ck = tokensaver.cache_key(messages, task=task, json_mode=json_mode, max_tokens=max_tokens)
+            hit = tokensaver.cached(_ck)
+            if hit:
+                return hit
+    except Exception:
+        _ck = None
     budget = int(_env("BRAIN_MAX_INPUT_CHARS", "60000"))
     if sum(len(m["content"]) for m in messages if isinstance(m.get("content"), str)) > budget:
         messages = [dict(m, content=compact(m["content"], budget // max(1, len(messages))))
@@ -341,6 +351,12 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
         text = _join(text, more)
         if f"{p}/{m}" != used[-1]:
             used.append(f"{p}/{m}")
+    if _ck:
+        try:
+            from hq import tokensaver
+            tokensaver.remember(_ck, text, "+".join(used))
+        except Exception:
+            pass
     return text, "+".join(used)
 
 

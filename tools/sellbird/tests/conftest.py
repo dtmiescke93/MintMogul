@@ -61,7 +61,8 @@ import sellbird.humanize  # noqa: E402
 def _no_installed_humanizer(monkeypatch, tmp_path):
     """Tests never pick up the operator's real ~/.claude Humanizer skill."""
     monkeypatch.setattr(sellbird.humanize, "SKILL_PATH", tmp_path / "no-humanizer.md")
-    monkeypatch.setenv("SELLBIRD_SKILLS", "off")   # prompts in tests stay exactly as written
+    monkeypatch.setenv("SELLBIRD_SKILLS", "off")
+    monkeypatch.setenv("TOKENSAVER", "off")   # prompts in tests stay exactly as written
 
 
 # Every CLI command seeds the home folder first (sellbird.home). Tests that

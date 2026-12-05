@@ -11,6 +11,8 @@
                     compositions, captions, render, maps... used by the video makers (hq.remotion)
   ponytail          DietrichGebert/ponytail (MIT, linked repo): lazy senior dev rules - the least code and the fewest
                     tokens that fully do the job; review / audit / debt skills. Every code-writing agent reads it
+  caveman           JuliusBrussee/caveman (Apache-2.0, linked repo): terse internal voice, compress skills
+                    (hq.tokensaver uses its rules for internal calls only, never customer text)
   hallmark          Nutlope/hallmark (MIT, linked repo): anti-AI-slop design rules, 60+ gate slop test, page
                     macrostructures; verbs build / audit / redesign / study. Store pages, landing pages, dashboard
   apple-design      Apple design skill (vendor/skills-apple-design, MIT; Apple HIG notes stay Apple's): clarity,
@@ -30,7 +32,8 @@ EXTRA = {"remotion": VENDOR / "skills-remotion" / "skills",          # linked re
          "mattpocock": VENDOR / "skills-for-claude-code" / "mattpocock",   # planning, research, review, handoffs
          "obsidian": VENDOR / "obsidian-skills" / "plugins" / "obsidian" / "skills",   # notes, canvas, clean pages
          "video-watch": VENDOR / "claude-video" / "skills",
-         "ponytail": VENDOR / "skills-ponytail" / "skills"}          # lazy-senior-dev: least code, fewest tokens                 # learn from a video
+         "ponytail": VENDOR / "skills-ponytail" / "skills",
+         "caveman": VENDOR / "skills-caveman" / "skills"}            # terse internal voice (hq.tokensaver)          # lazy-senior-dev: least code, fewest tokens                 # learn from a video
 WEIGHTS = {}     # skill name -> learned weight from real sales (midas.toolsense.learn fills it)
 LAST = {}        # job -> skill names put into the last prompt for that job (stored on products at launch)
 
@@ -101,7 +104,7 @@ def _hits(a, b):
     return n
 
 
-PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0,
+PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0, "caveman": 0.3,
               "humanizer": 0.5, "agency-agents": 0.0}
 
 

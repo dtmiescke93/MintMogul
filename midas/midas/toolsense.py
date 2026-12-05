@@ -210,6 +210,11 @@ def skill_weights(db):
 def learn(db, now=None):
     """Daily: credit money, refresh skill weights (playbooks reads them), store the brief for every finder."""
     ensure(db)
+    try:
+        from hq import tokensaver
+        tokensaver.report()
+    except Exception:
+        pass
     pulled = _pull_project(db)
     credited = _credit(db)
     w = skill_weights(db)

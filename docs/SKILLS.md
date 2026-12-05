@@ -58,3 +58,18 @@ Ponytail lean mode through hq/skillmesh.py: the least words and code that fully 
 safety, required formats/lengths or anything asked for. Code-writing calls (MIDAS skill evolution, core patches,
 the coder specialist) get Ponytail's full ruleset; reviews and audits get ponytail-review / ponytail-audit.
 PONYTAIL=full (default) | lite | ultra | off. Leaner modes also send less skill text per call (2600 -> 1800 -> 1000 chars).
+
+## Tokensaver (all token savers stacked, hq/tokensaver.py)
+
+Every AI call in the project (MIDAS, HQ agents, Sellbird) passes through these, in order:
+1. Input compression (Headroom-style): JSON minified and long arrays trimmed, HTML turned into text, repeated log
+   lines folded into one with a count. Uses the real Headroom package if it is installed (headroom-ai); not in the
+   server image by default because it pulls large dependencies.
+2. Ponytail lean mode (all calls) and Ponytail's full rules for code writers.
+3. Caveman terse voice: internal calls only (research, planning, reviews, JSON answers). Never listings, ads,
+   posts, emails, cold email or pages.
+4. Answer cache: the same low-temperature request within 12 hours is answered from disk with no model call.
+   Creative calls (temperature over 0.6) always get a fresh answer.
+5. Savings logged to toolsense.
+Switches: PONYTAIL, CAVEMAN, TOKENSAVER_COMPRESS, TOKENSAVER_HEADROOM, TOKENSAVER_CACHE_HOURS (0 = off),
+TOKENSAVER=off for everything.

@@ -94,20 +94,25 @@ def addition(text, job=None):
     return "\n\n".join(parts)[:cap]
 
 
-def enrich(messages, job=None):
-    """Messages with the skills + brief added to the system message. Never raises; returns the input on any error."""
+def enrich(messages, job=None, json_mode=False):
+    """Messages with the skills + brief added to the system message, then compressed (hq.tokensaver).
+    Never raises; returns the input on any error."""
     try:
         if not _on() or not isinstance(messages, list) or not messages:
             return messages
+        from hq import playbooks, tokensaver
+        messages = tokensaver.compress(messages)
         texts = [m.get("content") for m in messages if isinstance(m.get("content"), str)]
         whole = "\n".join(texts)
+        user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"
+                     and isinstance(m.get("content"), str)), whole)
+        j = job or playbooks.guess_job(user)
         lean = LEAN.get(mode(), "") if LEAN_MARK not in whole else ""
+        cave = tokensaver.caveman_line(j, json_mode) if tokensaver.CAVE_MARK not in whole else ""
         add = ""
         if MARK not in whole and len(whole) >= 60:
-            user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"
-                         and isinstance(m.get("content"), str)), whole)
-            add = addition(user, job)
-        add = "\n\n".join(x for x in (lean, add) if x)
+            add = addition(user, j)
+        add = "\n\n".join(x for x in (lean, cave, add) if x)
         if not add:
             return messages
         out = [dict(m) for m in messages]

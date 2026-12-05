@@ -303,6 +303,11 @@ def _with_skills(prompt: str, agent: str = "", task: str = "") -> str:
     job = "cold_email" if any(w in f"{agent} {task}".lower() for w in ("writer", "email", "draft", "followup",
                                                                          "reply")) else None
     try:
+        from hq import tokensaver
+        prompt = tokensaver.compress_text(prompt)       # Headroom-style: JSON/HTML/log noise out, facts kept
+    except Exception:
+        pass
+    try:
         add = mesh.addition(prompt, job)
         lean = mesh.LEAN.get(mesh.mode(), "")            # Ponytail lean mode: fewer tokens, nothing asked-for cut
         add = "\n\n".join(x for x in (lean, add) if x)

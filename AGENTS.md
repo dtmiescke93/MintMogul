@@ -17,6 +17,12 @@ Anyone (person or AI) writing code here follows Ponytail's lazy-senior-dev rules
 The smallest complete change; reuse before adding; never cut validation, safety or anything asked for. Every AI call
 in the project runs in Ponytail lean mode through hq/skillmesh.py (PONYTAIL=full; lite / ultra / off).
 
+## Token savers (all on, hq/tokensaver.py)
+Ponytail lean answers; Caveman terse voice on internal calls only; Headroom-style input compression (real Headroom
+when `pip install headroom-ai` is present); a 12-hour answer cache for low-temperature calls. Switches: PONYTAIL,
+CAVEMAN, TOKENSAVER_COMPRESS, TOKENSAVER_CACHE_HOURS, TOKENSAVER=off for all. People coding on this repo can also use
+RTK (rtk-ai/rtk) to shrink shell output in their own agent.
+
 ## Standing rules
 Keys only in GitHub secrets. No ad spend before real sales. US suppliers by default. No stealth scraping, robots.txt
 always obeyed. Nothing public or paid without the owner's yes.

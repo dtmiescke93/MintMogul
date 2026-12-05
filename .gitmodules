@@ -13,3 +13,6 @@
 [submodule "vendor/skills-ponytail"]
 	path = vendor/skills-ponytail
 	url = https://github.com/DietrichGebert/ponytail
+[submodule "vendor/skills-caveman"]
+	path = vendor/skills-caveman
+	url = https://github.com/JuliusBrussee/caveman

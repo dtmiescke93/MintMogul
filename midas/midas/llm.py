@@ -142,6 +142,16 @@ def chat(messages, temperature=0.7, max_tokens=1500):
         messages = skillmesh.enrich(messages)
     except Exception:
         pass
+    ck = None
+    try:                                    # tokensaver answer cache (low-temperature calls only)
+        from hq import tokensaver
+        if tokensaver.cacheable(messages, temperature):
+            ck = tokensaver.cache_key(messages, max_tokens=max_tokens, door="midas")
+            hit = tokensaver.cached(ck)
+            if hit:
+                return hit[0], "cache"
+    except Exception:
+        ck = None
     now = time.time()
     for name, fn in PROVIDERS:
         h = _health.get(name, {"fails": 0, "until": 0})
@@ -153,6 +163,12 @@ def chat(messages, temperature=0.7, max_tokens=1500):
             _health[name] = {"fails": 0, "until": 0}
             last_provider["name"] = name
             _observe(name, True, t0)
+            if ck and txt:
+                try:
+                    from hq import tokensaver
+                    tokensaver.remember(ck, txt, name)
+                except Exception:
+                    pass
             return txt, name
         except Exception as e:
             _observe(name, False, t0, str(e))

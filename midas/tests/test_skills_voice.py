@@ -130,3 +130,33 @@ def test_ponytail_lean_mode_everywhere(monkeypatch, tmp_path):
     assert skillmesh.enrich(skillmesh.enrich(code)) == skillmesh.enrich(code)      # nothing added twice
     monkeypatch.setenv("PONYTAIL", "off")
     assert skillmesh.LEAN_MARK not in skillmesh.enrich(short)[0]["content"] if skillmesh.enrich(short) != short else True
+
+
+def test_tokensaver_stack(monkeypatch, tmp_path):
+    import json
+    from hq import skillmesh, tokensaver
+    monkeypatch.setenv("TOKENSAVER", "on")
+    monkeypatch.setenv("SKILLMESH", "on")
+    monkeypatch.setattr(tokensaver, "DATA", tmp_path)
+    monkeypatch.setattr(skillmesh, "BRIEF", tmp_path / "none.txt")
+    big = json.dumps({"items": [{"title": f"Item {i}", "price": i, "note": ""} for i in range(200)]}, indent=2)
+    log = "\n".join(["ERROR timeout calling walmart feed after 30s"] * 40)
+    small = tokensaver.compress_text(big + "\n" + log)
+    assert len(small) < len(big) / 5 and "(188 more)" in small and "x40" in small and "Item 0" in small
+    # caveman voice only on internal calls, never on customer text
+    assert tokensaver.caveman_line("research") and tokensaver.caveman_line(None, json_mode=True)
+    assert tokensaver.caveman_line("listing") == "" and tokensaver.caveman_line("cold_email", True) == ""
+    msgs = [{"role": "user", "content": "Research winning products for pet owners and rank them."}]
+    out = skillmesh.enrich(msgs, json_mode=True)[0]["content"]
+    assert tokensaver.CAVE_MARK in out and skillmesh.LEAN_MARK in out
+    out = skillmesh.enrich([{"role": "user", "content": "Write a product listing description for a dog bed."}])
+    assert tokensaver.CAVE_MARK not in out[0]["content"]
+    # answer cache
+    k = tokensaver.cache_key(msgs, task="smart")
+    assert tokensaver.cached(k) is None
+    tokensaver.remember(k, "answer", "groq/llama")
+    assert tokensaver.cached(k) == ("answer", "groq/llama+cache")
+    assert not tokensaver.cacheable(msgs, temperature=0.9)                 # creative calls stay fresh
+    monkeypatch.setenv("TOKENSAVER", "off")
+    assert tokensaver.cached(k) is None
+    assert tokensaver.caveman_line("research") == ""
