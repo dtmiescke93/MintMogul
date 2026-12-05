@@ -76,3 +76,44 @@ def test_capacity_follows_the_real_win_rate(tmp_path):
     out = pb.run(db, live=True, now=now, rng=random.Random(1))
     assert db.get_setting("max_active_tests") == out["scale"]["max_active_tests"]
     assert "winners" in pb.summary(db)
+
+
+def test_pushes_are_graded_and_teach_line_by_site_fit(tmp_path):
+    db = _db(tmp_path)
+    now = time.time() - 40 * DAY
+    sold = db.insert("products", name="Soccer Stickers", avenue="print_on_demand", niche="soccer", status="live")
+    flop = db.insert("products", name="Golf Stickers", avenue="print_on_demand", niche="golf", status="live")
+    pb.record(db, sold, "eBay", "marketplace", "print_on_demand", "push", now=now)
+    pb.record(db, flop, "eBay", "marketplace", "print_on_demand", "push", now=now)
+    db.insert("ledger", ts=now + 3 * DAY, product_id=sold, kind="revenue", amount=12, simulated=0, note="ebay sale 1")
+    assert pb.observe(db) == 2
+    fit, _ = pb.fit_posteriors(db)
+    assert fit[("print_on_demand", "eBay")] == [2, 2]              # one sold, one didn't (from a 1/1 prior)
+    row = db.one("SELECT * FROM pb_actions WHERE product_id=?", (sold,))
+    assert row["sold"] == 1 and row["first_sale_days"] == 3.0
+
+
+def test_levers_that_lifted_sales_are_chosen_first(tmp_path):
+    db = _db(tmp_path)
+    pb.ensure(db)
+    for i in range(30):                                              # 'price_test' always lifted, 'variants' never did
+        db.x("""INSERT INTO pb_actions(ts,product_id,site,ptype,avenue,action,lever,baseline,window_days,evaluated,outcome)
+                VALUES(?,?,?,?,?,?,?,?,?,1,?)""", (time.time(), i, "", "marketplace", "x", "lever",
+                                                  "price_test" if i % 2 else "variants", 0, 7, 5.0 if i % 2 else -1.0))
+    picks = [pb.choose_levers(db, {"marketplace"}, random.Random(s), n=1)[0][1] for s in range(20)]
+    assert picks.count("price_test") >= 17
+
+
+def test_policy_genome_evolves_and_keeps_the_better_one(tmp_path):
+    db = _db(tmp_path)
+    t0 = time.time() - 30 * DAY
+    assert "started" in pb.evolve(db, t0, random.Random(1))
+    pid = db.insert("products", name="Planner", avenue="digital_products", niche="x", status="live")
+    db.insert("ledger", ts=t0 + DAY, product_id=pid, kind="revenue", amount=140, simulated=0, note="etsy sale")
+    out = pb.evolve(db, t0 + 15 * DAY, random.Random(1))
+    assert out["kept"] == "challenger" and out["scored"] > 0
+    g = pb.genome(db)
+    for k, (lo, hi) in pb.GENOME_BOUNDS.items():
+        assert lo <= g[k] <= hi
+    nxt = pb.evolve(db, t0 + 30 * DAY, random.Random(2))             # a worse window keeps the champion
+    assert nxt["kept"] == "champion"
