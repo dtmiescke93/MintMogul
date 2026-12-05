@@ -3660,7 +3660,7 @@ class StateManager:
             "auto_reply_handoffs": auto_reply_handoffs,
             "usage_today": usage_today,  # Claude calls (kept for compatibility)
             "usage_today_by_provider": {"claude": usage_today, "codex": codex_today,
-                                        "free": free_today},
+                                        **({"free": free_today} if free_today else {})},
             # Companies discovered but not yet read. The heartbeat profiles
             # these every cycle — it is free, so it never competes with the
             # Claude budget the rest of the loop is rationing.

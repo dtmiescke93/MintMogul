@@ -327,7 +327,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
     # MintMogul: free models are spread over several providers' free tiers,
     # so their own daily cap is higher (SELLBIRD_FREE_DAILY_CALLS, default 1000).
     daily_cap = 200
-    if brain.provider == "free":
+    if getattr(brain, "provider", "") == "free":
         try:
             daily_cap = max(int(os.environ.get("SELLBIRD_FREE_DAILY_CALLS", "1000")), 1)
         except ValueError:
