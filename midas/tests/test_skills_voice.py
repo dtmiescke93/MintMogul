@@ -367,3 +367,13 @@ def test_ebay_connect_from_phone(monkeypatch, tmp_path):
                                   post=lambda url, body, basic: sent.append(body) or {"refresh_token": "RT-123"})
     assert ok and config.load_secrets()["EBAY_REFRESH_TOKEN"] == "RT-123" and b"code=CODE" in sent[0]
     assert not ebay_oauth.callback("CODE", q["state"][0])[0]                 # a state works once
+
+
+def test_nvidia_all_chat_models_learned_order(monkeypatch):
+    from hq import freebrain as f
+    state = {"model_stats": {"nvidia": {"a/slow-flaky": {"ok": 1, "fail": 6, "ms": 9000},
+                                        "b/reliable": {"ok": 9, "fail": 0, "ms": 1200}}}}
+    monkeypatch.setattr(f, "_load", lambda: state)
+    ids = ["a/slow-flaky", "nvidia/nv-embedqa-e5-v5", "b/reliable", "c/new-model", "black-forest-labs/flux.1-dev"]
+    order = f._rank("nvidia", ids, "smart")
+    assert order == ["b/reliable", "c/new-model", "a/slow-flaky"]          # non-chat models dropped, learned order

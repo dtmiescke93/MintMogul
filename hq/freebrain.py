@@ -169,7 +169,41 @@ def _rank(p, ids, task):
             ver = float(v.group(1)) if v else 0
             return (("lite" in i) == lite, "preview" not in i and "exp" not in i, ver)
         return sorted(ids, key=score, reverse=True)
-    return ids
+    if p == "nvidia":                                   # NVIDIA hosts hundreds of models: keep the chat ones only
+        ids = [i for i in ids if not NOT_CHAT.search(i)]
+    return _learned_order(p, ids)
+
+
+NOT_CHAT = re.compile(r"embed|rerank|retriev|guard|safety|reward|vision|vila|clip|parse|ocr|asr|tts|whisper|riva|"
+                      r"fastpitch|cosmos|flux|sdxl|stable-diffusion|diffusion|bio|esm|molmim|diffdock|fold|genmol|evo2|"
+                      r"proteinmpnn|deplot|kosmos|paligemma|neva|fuyu|grounding|segment|detect|cuopt|usdcode|nv-embed|"
+                      r"bge|e5-|audio|speech|image|video|vlm|-vl\b|cosmos|trellis|bevformer|sparsedrive|maisi|vista",
+                      re.I)
+
+
+def _learned_order(p, ids):
+    """Models this provider answered well with first (success rate, then speed); untried ones get a fair chance."""
+    st = _load().get("model_stats", {}).get(p, {})
+
+    def score(i):
+        m = st.get(i)
+        if not m:
+            return (0.5, 0.0)
+        rate = (m.get("ok", 0) + 1) / (m.get("ok", 0) + m.get("fail", 0) + 2)
+        return (rate, -m.get("ms", 0) / 60000)
+    return sorted(ids, key=score, reverse=True)
+
+
+def _model_stat(p, m, ok, ms=0.0):
+    try:
+        s = _load()
+        d = s.setdefault("model_stats", {}).setdefault(p, {}).setdefault(m, {"ok": 0, "fail": 0, "ms": 0.0})
+        d["ok" if ok else "fail"] += 1
+        if ok and ms:
+            d["ms"] = round(0.8 * d.get("ms", 0) + 0.2 * ms, 1) if d.get("ms") else round(ms, 1)
+        _save(s)
+    except Exception:
+        pass
 
 
 def models(p, task="smart", refresh=False):
@@ -203,7 +237,10 @@ def models(p, task="smart", refresh=False):
         return want
     ranked = _rank(p, live, task)
     first = [m for m in want if m in ranked or p in ("omniroute", "openrouter")]   # gateways: our pick (combo/router) first
-    return (first + [m for m in ranked if m not in first])[:4]
+    bad = {m for m, d in _load().get("model_stats", {}).get(p, {}).items() if d.get("fail", 0) >= 5 and not d.get("ok")}
+    first = [m for m in first if m not in bad]                                    # a pick that never works steps aside
+    cap = int(_env(f"BRAIN_MODELS_{p.upper()}", "8" if p == "nvidia" else "4"))
+    return (first + [m for m in ranked if m not in first and m not in bad])[:cap]
 
 
 # ----------------------------------------------------------------------------------------------- chat
@@ -271,11 +308,14 @@ def _attempt(cands, messages, temperature, max_tokens, json_mode, skip=()):
     for p, m in cands:
         if p in dead:
             continue
+        t0 = time.time()
         try:
             txt, fin = _one(p, m, messages, temperature, max_tokens, json_mode)
             if txt:
                 _mark(p, True)
+                _model_stat(p, m, True, (time.time() - t0) * 1000)
                 return txt, fin, p, m
+            _model_stat(p, m, False)
         except urllib.error.HTTPError as e:
             if e.code == 429:                                     # free quota hit: rest this provider, next one
                 ra = e.headers.get("retry-after")
@@ -284,9 +324,10 @@ def _attempt(cands, messages, temperature, max_tokens, json_mode, skip=()):
             elif e.code in (401, 403, 402):                       # bad key, or the model is not free: skip provider
                 _mark(p, False, 3600)
                 dead.add(p)
-            # 404/400/5xx: that model is gone or busy, try the next model
+            else:                                                 # 404/400/5xx: that model is gone or busy
+                _model_stat(p, m, False)
         except Exception:
-            pass
+            _model_stat(p, m, False)
     return None
 
 
