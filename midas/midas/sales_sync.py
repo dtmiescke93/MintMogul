@@ -171,7 +171,14 @@ def sync(db):
                 _mark(db, name, now)
             except Exception as e:
                 db.log("warn", "sales", f"{name} sales sync failed: {e}")
-    # Everything else (KDP, TikTok Shop, Best Buy / Amazon / ClickBank commissions, Payhip, freelance) arrives via
+    try:                                     # affiliate commissions from every API network (approved ones only)
+        from . import commissions
+        res = commissions.pull_all(db)
+        booked += sum(r.get("booked", 0) for r in res.values() if isinstance(r, dict))
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "sales", f"commission sync failed: {e}")
+    # Report-only networks (Amazon Associates, eBay Partner Network, Walmart Creator...) come in through
+    # commissions.import_report. Everything else (KDP, TikTok Shop, Payhip, freelance) arrives via
     # n8n workflow 1 (sales emails), the /sales hook, or an uploaded report (import_report): same ledger, same learning.
     return booked
 

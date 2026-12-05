@@ -268,3 +268,59 @@ def test_affiliate_tagging(monkeypatch):
     assert t2.count("#ad") == 1
     monkeypatch.delenv("AMAZON_ASSOC_TAG")
     assert affiliate.tag_url("https://www.amazon.com/dp/B0ABCDEFGH")[1] is None       # no key -> nothing changes
+
+
+def test_commissions_from_every_network(monkeypatch, tmp_path):
+    from midas import commissions
+    from midas.db import DB
+    db = DB(str(tmp_path / "c.db"))
+    db.insert("products", name="Keto Meal Plan", avenue="affiliate", status="testing")
+    for k, v in {"CLICKBANK_KEY": "API-x", "IMPACT_ACCOUNT_SID": "IR1", "IMPACT_AUTH_TOKEN": "t", "CJ_TOKEN": "t",
+                 "CJ_PUBLISHER_ID": "77", "AWIN_TOKEN": "t", "AWIN_PUBLISHER_ID": "9", "RAKUTEN_TOKEN": "t",
+                 "DIGISTORE24_API_KEY": "k"}.items():
+        monkeypatch.setenv(k, v)
+    calls = []
+
+    def get(url, headers=None, data=None, method=None, timeout=40):
+        calls.append(url)
+        if "clickbank" in url:
+            return {"orderData": [{"receipt": "CB1", "totalAccountAmount": "31.50", "transactionType": "SALE",
+                                   "lineItemData": {"productTitle": "Keto Meal Plan"}}]}
+        if "impact" in url:
+            return {"Actions": [{"Id": "1000.1", "CampaignName": "Walmart", "Payout": "4.20", "State": "APPROVED"},
+                                {"Id": "1000.2", "CampaignName": "Best Buy", "Payout": "9.00", "State": "PENDING"}]}
+        if "cj.com" in url:
+            return {"data": {"publisherCommissions": {"records": [
+                {"commissionId": "CJ1", "actionStatus": "locked", "advertiserName": "Shop", "pubCommissionAmountUsd": 2}]}}}
+        if "awin" in url:
+            return [{"id": 5, "advertiserName": "Store", "commissionAmount": {"amount": 3.0, "currency": "USD"},
+                     "commissionStatus": "approved"}]
+        if "linksynergy" in url:
+            return [{"etransaction_id": "R1", "product_name": "Shoes", "commissions": "1.10"}]
+        if "digistore24" in url:
+            return {"data": {"transaction_list": [{"id": "D1", "main_product_name": "Course", "affiliate_amount": "12",
+                                                   "transaction_type": "payment", "currency": "EUR"}]}}
+        return {}
+    for name, fn in commissions.API.items():
+        monkeypatch.setitem(commissions.API, name, lambda s, u, fn=fn: fn(s, u, get=get))
+    res = commissions.pull_all(db, days=10)
+    assert res["clickbank"]["booked"] == 1 and res["impact"]["booked"] == 1 and res["impact"]["pending"] == 1
+    assert res["cj"]["booked"] == 1 and res["awin"]["booked"] == 1 and res["rakuten"]["booked"] == 1
+    assert res["digistore24"]["skipped_currency"] == 1                    # EUR: no guessed exchange rate
+    assert sum(1 for u in calls if "clickbank" in u) == 2                 # 7-day windows
+    assert db.one("SELECT revenue FROM products WHERE name='Keto Meal Plan'")["revenue"] == 31.5
+    again = commissions.pull_all(db, days=10)
+    assert again["clickbank"]["booked"] == 0                             # never double-booked
+    # Best Buy commission approved later, Walmart one reversed later
+    r = commissions.book(db, "impact", [{"id": "1000.2", "title": "Best Buy", "amount": 9.0, "status": "APPROVED"},
+                                         {"id": "1000.1", "title": "Walmart", "amount": 4.2, "status": "REVERSED"}])
+    assert r["booked"] == 1 and r["reversed"] == 1
+    total = db.one("SELECT ROUND(SUM(amount),2) s FROM ledger WHERE kind='revenue' AND simulated=0")["s"]
+    assert total == round(31.5 + 4.2 + 2 + 3 + 1.1 + 9.0 - 4.2, 2)
+    # Amazon Associates earnings report (no API)
+    csv_txt = "Name,ASIN,Ad Fees\nDino Coloring Book,B0X,1.25\nCrayons,B0Y,0.40\n"
+    out = commissions.import_report(db, "amazon_associates", csv_txt.encode(), "earnings.csv")
+    assert out["booked"] == 2 and commissions.import_report(db, "amazon_associates", csv_txt.encode(),
+                                                            "earnings.csv")["booked"] == 0
+    s = commissions.summary(db)
+    assert s["api_connected"]["clickbank"] and "amazon_associates" in s["report_upload_networks"]
