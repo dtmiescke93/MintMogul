@@ -200,3 +200,24 @@ def test_janitor_keeps_what_is_needed(tmp_path):
     assert (sold / "promo_sold.mp4").exists() and (tmp_path / "backups" / "b1.db").exists()
     assert db.one("SELECT id FROM products WHERE name='dead'")             # the product row + learning stay
     assert janitor.usage(tmp_path)
+
+
+def test_janitor_measures_growth_and_regulates(tmp_path):
+    from midas import janitor
+    from midas.db import DB
+    db = DB(str(tmp_path / "m.db"))
+    day = 86400
+    now = 1_000 * day
+    for i in range(10):                                  # caches grow 40 MB/day, needed builds 1 MB/day
+        janitor.record_usage(db, {"caches": 40e6 * i, "builds_needed": 1e6 * i, "databases": 5e6}, now - (9 - i) * day)
+    rates = janitor.growth(db, now)
+    assert abs(rates["caches"] - 40e6) < 1e5 and abs(rates["total"] - 41e6) < 1e5
+    p = janitor.plan(used=100e6, budget=800e6, rates=rates, cats={})
+    assert p["level"] == 2 and p["fastest_deletable"] == "caches"     # ~17 days left -> squeeze caches hardest
+    assert p["factors"]["caches"] < p["factors"]["scratch"] < 1
+    calm = janitor.plan(used=100e6, budget=800e6, rates={"total": 0.1e6}, cats={})
+    assert calm["level"] == 0 and set(calm["factors"].values()) == {1.0}
+    over = janitor.plan(used=900e6, budget=800e6, rates={}, cats={})
+    assert over["level"] == 3
+    f = janitor.forecast(db, root=tmp_path, now=now)
+    assert "pressure" in f and "growth_mb_per_day" in f
