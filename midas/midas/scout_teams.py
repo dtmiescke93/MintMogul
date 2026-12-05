@@ -306,7 +306,7 @@ def learn(db, now=None):
     return stats
 
 
-def run(db, search=None, teams=4, rng=None, reader=None, ask=None):
+def run(db, search=None, teams=None, rng=None, reader=None, ask=None):
     """The daily round: pick the teams that matter most, give each role what it needs, then promote the best."""
     ensure(db)
     rng = rng or random.Random()
@@ -316,6 +316,7 @@ def run(db, search=None, teams=4, rng=None, reader=None, ask=None):
     learn(db)
     rechecked = ds.recheck(db, search, budget)               # suppliers that pass today can still go bad later
     rounds, picks = [], []
+    teams = teams or max(4, min(len(ds.SCOUTS), budget.limit // 6))   # more free searches -> more teams a day
     for key in ds.plan(db, teams):
         need = _needs(db, key)
         r = {"industry": key, "need": need}

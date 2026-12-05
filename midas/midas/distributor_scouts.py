@@ -277,28 +277,37 @@ def areas_for(text):
 
 # ------------------------------------------------------------------------------------------- searching
 def _search(q, n=8):
-    """Search APIs only (no HTML scraping)."""
+    """Search APIs only (no HTML scraping): the shared pool of every free search key (hq.searchpool), cached."""
     try:
-        from hq import browser
+        from hq import searchpool
     except Exception:
         return []
-    for fn in ("google", "tavily"):
-        f = getattr(browser, fn, None)
-        if f:
-            try:
-                out = f(q, n) or []
-                if out:
-                    return out
-            except Exception:
-                continue
-    return []
+    return searchpool.search(q, n)
+
+
+def _is_cached(q, n=8):
+    try:
+        from hq import searchpool
+        return searchpool.cached(q, n)
+    except Exception:
+        return False
+
+
+def _pool_allowance(db):
+    """The scouts' share of the free search room left this month (default 50%; setting scout_search_share)."""
+    try:
+        from hq import searchpool
+        share = float(db.get_setting("scout_search_share") or 0.5)
+        return max(DAILY_SEARCH_BUDGET, searchpool.allowance_today(share)) if searchpool.configured() else 0
+    except Exception:
+        return 0
 
 
 class Budget:
     """Daily search allowance shared by every scout (keeps the free search-API tiers safe)."""
     def __init__(self, db, limit=None):
         self.db = db
-        self.limit = int(limit or db.get_setting("scout_search_budget") or DAILY_SEARCH_BUDGET)
+        self.limit = int(limit or db.get_setting("scout_search_budget") or _pool_allowance(db) or DAILY_SEARCH_BUDGET)
         day = time.strftime("%Y-%m-%d")
         st = db.get_setting("scout_search_used") or {}
         self.used = st.get(day, 0) if isinstance(st, dict) else 0
@@ -313,7 +322,7 @@ class Budget:
 
 
 def _run_search(search, budget, q, n=8):
-    if budget is not None and not budget.take():
+    if budget is not None and not (search is _search and _is_cached(q, n)) and not budget.take():
         return None                                         # out of budget for today
     try:
         return search(q, n) or []

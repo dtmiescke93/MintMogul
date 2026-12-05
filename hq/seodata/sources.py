@@ -67,20 +67,13 @@ def brave(q, n=10):
 
 
 def serp(q, n=10, store=None):
-    """Organic results, best free source first. Each: title, url, snippet, engine."""
-    from hq import browser
-    for name, fn in (("google", browser.google), ("tavily", browser.tavily), ("brave", brave)):
-        try:
-            res = fn(q, n)
-        except Exception:
-            res = []
-        if res:
-            if store:
-                store.count(name)
-            for r in res:
-                r.setdefault("engine", name)
-            return res[:n]
-    return []
+    """Organic results from the shared free search pool (hq.searchpool: every search key, cached). Each: title, url,
+    snippet, engine."""
+    from hq import searchpool
+    res = searchpool.search(q, n)
+    if res and store:
+        store.count(res[0].get("engine", "search"))
+    return res[:n]
 
 
 # ------------------------------------------------------------------------------------------------ demand signals
