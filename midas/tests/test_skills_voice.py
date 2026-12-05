@@ -115,3 +115,18 @@ def test_skillmesh_reaches_every_brain(monkeypatch, tmp_path):
     assert rows and rows[0]["name"] == "groq/llama" and not (tmp_path / "l.jsonl").exists()
     monkeypatch.setenv("SKILLMESH", "off")
     assert skillmesh.enrich(msgs) == msgs
+
+
+def test_ponytail_lean_mode_everywhere(monkeypatch, tmp_path):
+    from hq import playbooks, skillmesh
+    monkeypatch.setenv("SKILLMESH", "on")
+    monkeypatch.setattr(skillmesh, "BRIEF", tmp_path / "none.txt")
+    short = [{"role": "user", "content": "hi"}]
+    out = skillmesh.enrich(short)
+    assert skillmesh.LEAN_MARK in out[0]["content"]                      # even tiny calls run lean
+    code = [{"role": "user", "content": "Fix this python traceback in the skill file and keep the diff small."}]
+    txt = skillmesh.enrich(code)[0]["content"]
+    assert "lazy senior" in txt.lower() and playbooks.guess_job(code[0]["content"]) == "build"
+    assert skillmesh.enrich(skillmesh.enrich(code)) == skillmesh.enrich(code)      # nothing added twice
+    monkeypatch.setenv("PONYTAIL", "off")
+    assert skillmesh.LEAN_MARK not in skillmesh.enrich(short)[0]["content"] if skillmesh.enrich(short) != short else True

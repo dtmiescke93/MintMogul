@@ -296,7 +296,7 @@ def run(ctx): ...      # ctx methods: products(status=None) -> list[dict], oppor
 def test(ctx): return True   # must pass against a mock ctx
 Product dict keys: id,name,avenue,niche,price,unit_cost,status,roas,daily_budget,spend,revenue,orders,clicks,impressions.
 Return JSON {{"name":"...","purpose":"...","code":"<full python source>"}}"""
-    d = llm.ask_json(prompt, default=None)
+    d = llm.ask_json(prompt, default=None, job="build")
     if isinstance(d, dict) and d.get("code") and d.get("name"):
         return install_skill(db, d["name"], d.get("purpose", ""), d["code"], origin="llm")
     return {"ok": False, "error": "LLM unavailable or returned no skill"}
@@ -305,7 +305,7 @@ Return JSON {{"name":"...","purpose":"...","code":"<full python source>"}}"""
 # ---------------------------------------------------------------------------
 def propose_core_patch(db, stage, error, tb, fix_hint):
     files = [str(p.relative_to(ROOT)) for p in (ROOT / "midas").glob("*.py") if not guardrails.is_protected(p)]
-    d = llm.ask_json(f"""A stage '{stage}' keeps failing: {error}\n{tb}\nHint: {fix_hint}
+    d = llm.ask_json(job="build", prompt=f"""A stage '{stage}' keeps failing: {error}\n{tb}\nHint: {fix_hint}
 Editable files: {files}. Propose a minimal exact find/replace patch.
 Return JSON {{"file":"midas/x.py","find":"exact existing text","replace":"new text","why":"..."}}""", default=None)
     if not isinstance(d, dict) or not d.get("file") or guardrails.is_protected(d["file"]):

@@ -12,6 +12,11 @@ every brain and worker, not one module:
 - Public text goes through midas/voice.py (humanizer). Public pages are checked by midas/design_check.py (Hallmark).
 - CI and deploy check out submodules, so linked skill repos ship with the code.
 
+## Coding: Ponytail
+Anyone (person or AI) writing code here follows Ponytail's lazy-senior-dev rules: vendor/skills-ponytail/AGENTS.md.
+The smallest complete change; reuse before adding; never cut validation, safety or anything asked for. Every AI call
+in the project runs in Ponytail lean mode through hq/skillmesh.py (PONYTAIL=full; lite / ultra / off).
+
 ## Standing rules
 Keys only in GitHub secrets. No ad spend before real sales. US suppliers by default. No stealth scraping, robots.txt
 always obeyed. Nothing public or paid without the owner's yes.

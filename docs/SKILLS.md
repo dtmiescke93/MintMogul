@@ -50,3 +50,11 @@ skills that wrote its listing and ads). Daily it:
 - writes a plain brief of what works best, which the agent brain, the scout council, every product finder and
   every other brain in the project read before they work.
 Agent tool: `toolsense` (brief | stats | learn).
+
+## Ponytail (token saver)
+
+DietrichGebert/ponytail (MIT, vendor/skills-ponytail). Every AI call in the project (MIDAS, HQ agents, Sellbird) runs in
+Ponytail lean mode through hq/skillmesh.py: the least words and code that fully do the job, never cutting facts,
+safety, required formats/lengths or anything asked for. Code-writing calls (MIDAS skill evolution, core patches,
+the coder specialist) get Ponytail's full ruleset; reviews and audits get ponytail-review / ponytail-audit.
+PONYTAIL=full (default) | lite | ultra | off. Leaner modes also send less skill text per call (2600 -> 1800 -> 1000 chars).

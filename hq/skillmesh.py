@@ -8,6 +8,9 @@ the place that makes that true. It sits in the three brain doors every part of t
   sellbird free brain    Sellbird cold email (tools/sellbird/sellbird/free_brain.py)
 
 enrich(messages) adds, once per call (skipped when the system prompt already has a playbook):
+  - Ponytail lean mode on EVERY call (PONYTAIL=full by default; lite / ultra / off): least words and code that fully
+    do the job, never cutting facts, safety or what was asked. Leaner modes also shrink the skill text sent.
+    Code-writing calls (job "build") get Ponytail's full ruleset.
   - the expert skills for the job the text is about (hq.playbooks.guess_job -> for_job: all 11 skill repos)
   - the toolsense brief: which tools, feeds, scout teams, skills and models work best right now (learned by
     midas.toolsense from real results, shared through data/toolsense_brief.txt)
@@ -25,7 +28,25 @@ DATA = Path(os.environ.get("MIDAS_DATA") or os.environ.get("MINTMOGUL_DATA") or 
 BRIEF = DATA / "toolsense_brief.txt"
 LOG = DATA / "toolsense_hq.jsonl"
 MARK = "Expert playbook"
-MAX_ADD = int(os.environ.get("SKILLMESH_CHARS", "2600"))
+LEAN_MARK = "Lean mode (ponytail)"
+# Ponytail (vendor/skills-ponytail, MIT): the least words and code that fully do the job. PONYTAIL=off|lite|full|ultra
+LEAN = {
+    "lite": f"{LEAN_MARK}: no preamble, don't restate the question, skip filler.",
+    "full": f"{LEAN_MARK}: give the least words and code that fully do the job. No preamble, no restating, no "
+            "options or extras nobody asked for; reuse what exists before adding anything. Never cut facts, numbers, "
+            "safety checks, required formats or lengths, or anything that was asked for.",
+    "ultra": f"{LEAN_MARK}: shortest complete answer only. No preamble, no explanation unless asked, no extras. "
+             "Never cut facts, numbers, safety checks, required formats or lengths, or anything asked for.",
+}
+ADD_CHARS = {"off": 2600, "lite": 2400, "full": 1800, "ultra": 1000}   # leaner modes also send shorter skill text
+
+
+def mode():
+    m = os.environ.get("PONYTAIL", "full").strip().lower()
+    return m if m in LEAN or m == "off" else "full"
+
+
+MAX_ADD = int(os.environ.get("SKILLMESH_CHARS", "0")) or ADD_CHARS[mode()]
 
 
 def _on():
@@ -59,9 +80,18 @@ def addition(text, job=None):
         if pb:
             parts.append(pb)
     b = brief()
+    if j == "build":                          # code writers: Ponytail's whole ruleset (compact AGENTS.md form)
+        try:
+            from hq import playbooks
+            pt = playbooks.VENDOR / "skills-ponytail" / "AGENTS.md"
+            if pt.exists():
+                parts.insert(0, "Expert playbook 'ponytail' (lazy senior dev):\n" + pt.read_text(errors="replace")[:2800])
+        except Exception:
+            pass
     if b and (j in (None, "research", "plan", "growth", "pricing", "launch", "measure") or "product" in text.lower()):
         parts.append(b)
-    return "\n\n".join(parts)[:MAX_ADD]
+    cap = MAX_ADD + (2800 if j == "build" else 0)
+    return "\n\n".join(parts)[:cap]
 
 
 def enrich(messages, job=None):
@@ -71,11 +101,13 @@ def enrich(messages, job=None):
             return messages
         texts = [m.get("content") for m in messages if isinstance(m.get("content"), str)]
         whole = "\n".join(texts)
-        if MARK in whole or len(whole) < 60:
-            return messages
-        user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"
-                     and isinstance(m.get("content"), str)), whole)
-        add = addition(user, job)
+        lean = LEAN.get(mode(), "") if LEAN_MARK not in whole else ""
+        add = ""
+        if MARK not in whole and len(whole) >= 60:
+            user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"
+                         and isinstance(m.get("content"), str)), whole)
+            add = addition(user, job)
+        add = "\n\n".join(x for x in (lean, add) if x)
         if not add:
             return messages
         out = [dict(m) for m in messages]

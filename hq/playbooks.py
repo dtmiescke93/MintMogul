@@ -9,6 +9,8 @@
   humanizer         blader/humanizer: how to make text read like a careful person wrote it (hq.humanizer runs it)
   remotion          Remotion's official agent skills (vendor/skills-remotion, a linked repo): React video
                     compositions, captions, render, maps... used by the video makers (hq.remotion)
+  ponytail          DietrichGebert/ponytail (MIT, linked repo): lazy senior dev rules - the least code and the fewest
+                    tokens that fully do the job; review / audit / debt skills. Every code-writing agent reads it
   hallmark          Nutlope/hallmark (MIT, linked repo): anti-AI-slop design rules, 60+ gate slop test, page
                     macrostructures; verbs build / audit / redesign / study. Store pages, landing pages, dashboard
   apple-design      Apple design skill (vendor/skills-apple-design, MIT; Apple HIG notes stay Apple's): clarity,
@@ -27,7 +29,8 @@ EXTRA = {"remotion": VENDOR / "skills-remotion" / "skills",          # linked re
          "hallmark": VENDOR / "skills-hallmark" / "skills",
          "mattpocock": VENDOR / "skills-for-claude-code" / "mattpocock",   # planning, research, review, handoffs
          "obsidian": VENDOR / "obsidian-skills" / "plugins" / "obsidian" / "skills",   # notes, canvas, clean pages
-         "video-watch": VENDOR / "claude-video" / "skills"}                 # learn from a video
+         "video-watch": VENDOR / "claude-video" / "skills",
+         "ponytail": VENDOR / "skills-ponytail" / "skills"}          # lazy-senior-dev: least code, fewest tokens                 # learn from a video
 WEIGHTS = {}     # skill name -> learned weight from real sales (midas.toolsense.learn fills it)
 LAST = {}        # job -> skill names put into the last prompt for that job (stored on products at launch)
 
@@ -55,7 +58,9 @@ JOBS = {
     "handoff": ["handoff", "writing-for-agents", "writing-shape"],
     "notes": ["obsidian-markdown", "json-canvas", "defuddle", "obsidian-bases"],
     "learn_video": ["watch", "teach"],
-    "build": ["implement", "tdd", "diagnosing-bugs", "codebase-design"],
+    "build": ["ponytail", "implement", "diagnosing-bugs"],
+    "code_review": ["ponytail-review", "code-review"],
+    "code_audit": ["ponytail-audit", "ponytail-debt"],
 }
 BAD_LINE = re.compile(r"ignore (all |the )?(previous|prior) instructions|disregard|api[_ ]?key\s*[:=]|password\s*[:=]|"
                       r"curl .*\|\s*(sh|bash)|rm -rf", re.I)
@@ -96,7 +101,7 @@ def _hits(a, b):
     return n
 
 
-PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5,
+PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0,
               "humanizer": 0.5, "agency-agents": 0.0}
 
 
@@ -157,11 +162,13 @@ GUESS = [   # (job, words) first match wins; covers every job so any text gets i
                   "best seller", "bestseller", "demand")),
     ("measure", ("analytics", "metric", "a/b", "attribution", "roas")),
     ("plan", ("plan", "roadmap", "strategy", "prioritize", "tickets")),
+    ("code_review", ("review this code", "review the diff", "code review", "pull request")),
+    ("code_audit", ("audit the code", "audit the repo", "tech debt", "shortcut:")),
     ("review", ("review", "retro", "postmortem", "what went wrong")),
     ("handoff", ("handoff", "hand off", "brief the", "instructions for agent")),
     ("notes", ("note", "obsidian", "knowledge base", "canvas")),
     ("learn_video", ("watch this video", "youtube.com", "transcript")),
-    ("build", ("code", "bug", "python", "function", "test")),
+    ("build", ("code", "bug", "python", "function", "test", "script", "traceback", "skill file", "def ")),
     ("growth", ("growth", "marketing", "grow sales", "more sales")),
 ]
 

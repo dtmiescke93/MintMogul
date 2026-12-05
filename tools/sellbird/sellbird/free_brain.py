@@ -304,6 +304,8 @@ def _with_skills(prompt: str, agent: str = "", task: str = "") -> str:
                                                                          "reply")) else None
     try:
         add = mesh.addition(prompt, job)
+        lean = mesh.LEAN.get(mesh.mode(), "")            # Ponytail lean mode: fewer tokens, nothing asked-for cut
+        add = "\n\n".join(x for x in (lean, add) if x)
     except Exception:
         add = ""
     return f"{add}\n\n---\n\n{prompt}" if add else prompt

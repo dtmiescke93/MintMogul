@@ -10,3 +10,6 @@
 [submodule "vendor/skills-hallmark"]
 	path = vendor/skills-hallmark
 	url = https://github.com/Nutlope/hallmark
+[submodule "vendor/skills-ponytail"]
+	path = vendor/skills-ponytail
+	url = https://github.com/DietrichGebert/ponytail

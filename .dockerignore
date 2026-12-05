@@ -4,3 +4,8 @@ vendor/skills-hallmark/eval
 vendor/skills-remotion/scripts
 **/node_modules
 .git
+vendor/skills-ponytail/benchmarks
+vendor/skills-ponytail/assets
+vendor/skills-ponytail/docs
+vendor/skills-ponytail/tests
+vendor/skills-ponytail/i18n
