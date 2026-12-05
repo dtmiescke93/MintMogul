@@ -26,6 +26,9 @@ def ensure(db):
     db.x("""CREATE TABLE IF NOT EXISTS distributor_products (
         id INTEGER PRIMARY KEY AUTOINCREMENT, distributor_id INTEGER, title TEXT, url TEXT, area TEXT, keyword TEXT,
         candidate_id INTEGER DEFAULT 0, status TEXT DEFAULT 'idea', created REAL, UNIQUE(distributor_id, url))""")
+    have = {r["name"] for r in db.q("PRAGMA table_info(distributor_products)")}
+    if "price" not in have:                                  # wholesale price seen in the listing (for the price check)
+        db.x("ALTER TABLE distributor_products ADD COLUMN price REAL DEFAULT 0")
 
 
 def _domain(url):
@@ -117,6 +120,15 @@ def demand_keywords(db, area, n=5):
     return [k for k, _ in sorted(words.items(), key=lambda x: -x[1])][:n]
 
 
+_PRICE = __import__("re").compile(r"\$\s?(\d{1,4}(?:\.\d{2})?)")
+
+
+def _price(text):
+    """Lowest dollar amount in a listing snippet (wholesale pages often show case / unit prices)."""
+    vals = [float(m) for m in _PRICE.findall(text or "") if 0 < float(m) < 5000]
+    return min(vals) if vals else 0.0
+
+
 def scan_distributor(db, dist, search, budget=None, per_area=3):
     ensure(db)
     if not dist:
@@ -133,6 +145,7 @@ def scan_distributor(db, dist, search, budget=None, per_area=3):
                 if _domain(url) != dist["domain"]:
                     continue
                 title = (r.get("title") or "")[:200]
+                price = _price(f"{r.get('title', '')} {r.get('snippet') or r.get('description') or ''}")
                 cand = None
                 try:
                     for c in db.q("SELECT id,title FROM retail_candidates WHERE status NOT IN ('rejected','closed') LIMIT 500"):
@@ -141,8 +154,8 @@ def scan_distributor(db, dist, search, budget=None, per_area=3):
                             break
                 except Exception:
                     pass
-                db.x("""INSERT OR IGNORE INTO distributor_products(distributor_id,title,url,area,keyword,candidate_id,created)
-                        VALUES(?,?,?,?,?,?,?)""", (dist["id"], title, url[:400], area, kw, cand or 0, time.time()))
+                db.x("""INSERT OR IGNORE INTO distributor_products(distributor_id,title,url,area,keyword,candidate_id,created,price)
+                        VALUES(?,?,?,?,?,?,?,?)""", (dist["id"], title, url[:400], area, kw, cand or 0, time.time(), price))
                 if cand:
                     db.x("INSERT OR IGNORE INTO sourcing_links(candidate_id,distributor_id,match,evidence_url,created) "
                          "VALUES(?,?,?,?,?)", (cand, dist["id"], "carries", url[:400], time.time()))

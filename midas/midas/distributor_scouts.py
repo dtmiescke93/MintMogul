@@ -397,14 +397,14 @@ def verify(db, row, search=None, budget=None, reader=None):
     return db.one("SELECT * FROM distributors WHERE id=?", (row["id"],))
 
 
-def run_scout(db, key, search=None, per_query=8, budget=None, verify_new=True):
+def run_scout(db, key, search=None, per_query=8, budget=None, verify_new=True, queries=None):
     ensure(db)
     sc = SCOUTS[key]
     search = search or _search
     added = updated = rejected = 0
     now = time.time()
     new_ids = []
-    for q in sc["queries"]:
+    for q in (queries or sc["queries"]):
         res = _run_search(search, budget, q, per_query)
         if res is None:
             break

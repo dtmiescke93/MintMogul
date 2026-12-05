@@ -236,8 +236,8 @@ class Engine:
                 g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
                 g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
-                from . import distributor_scouts
-                g("distributor_scouts", distributor_scouts.run_team, db)
+                from . import scout_teams
+                g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
             if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)
