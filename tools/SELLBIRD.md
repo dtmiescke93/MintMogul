@@ -1,8 +1,11 @@
 # Sellbird (cold email) inside MintMogul
 
-`tools/sellbird` is the open-source Sellbird agent (github.com/ethanplusai/sellbird),
-added as a git submodule. It stays a separate program under its own AGPL-3.0 license;
-MIDAS code does not import it, so MIDAS's own code is not affected by that license.
+`tools/sellbird` is a modified copy of the open-source Sellbird agent
+(github.com/ethanplusai/sellbird). It works exactly like upstream, except that it thinks
+with free models (Gemini, Cerebras, Groq, Mistral, OpenRouter's free models, or your own
+Ollama) instead of a Claude or ChatGPT subscription. What changed is in
+`tools/sellbird/MODIFICATIONS.md`. It stays a separate program under its own AGPL-3.0
+license (MIDAS code does not import it), and its source must stay public.
 
 It finds businesses, finds the decision-maker, verifies the address, writes a short
 email sequence, and handles replies. Nothing sends until you approve it in its Outbox.
@@ -16,14 +19,16 @@ email sequence, and handles replies. Nothing sends until you approve it in its O
 - Keep autopilot off: approve every email in the Outbox.
 - Every email carries your mailing address and an opt-out (CAN-SPAM); Sellbird adds both.
 
-## Setup (on a Mac or Windows PC with Claude Code signed in)
+## Setup (any computer with Python 3.11+; no Claude or ChatGPT plan needed)
 ```
-git clone --recurse-submodules https://github.com/dtmiescke93/MintMogul
+git clone https://github.com/dtmiescke93/MintMogul
 cd MintMogul/tools/sellbird
-claude          # then say: "set up Sellbird for me"
+python3 -m venv .venv && source .venv/bin/activate && pip install -e .
+cp .env.example .env      # add GEMINI_API_KEY (free) and your mailbox + verifier keys
+sellbird setup            # picks "free" models by default
+sellbird train https://<your site>
+sellbird discover
+sellbird dashboard        # approve emails here
+sellbird run
 ```
-Or by hand: `python3.13 -m venv .venv && source .venv/bin/activate && pip install -e .`,
-`cp .env.example .env`, fill it in, then `sellbird train https://<your site>`,
-`sellbird discover`, `sellbird dashboard`, `sellbird run`.
-
-Update to the newest Sellbird: `git submodule update --remote tools/sellbird`.
+`sellbird status --check` shows which free models are ready.
