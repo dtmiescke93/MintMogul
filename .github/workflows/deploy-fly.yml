@@ -82,7 +82,7 @@ jobs:
         run: |
           flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org "$ORG"
           flyctl volumes list -a "$APP" --json | grep -qi '"name": *"mintmogul_data"' || \
-            flyctl volumes create mintmogul_data --size 1 --region iad -a "$APP" --yes
+            flyctl volumes create mintmogul_data --size 3 --region iad -a "$APP" --yes
       - name: Set settings (stored as Fly secrets, never in the repo)
         env:
           PAY_TO: ${{ secrets.MINTMOGUL_PAY_TO_EVM }}

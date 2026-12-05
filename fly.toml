@@ -1,4 +1,4 @@
-# Fly.io: `fly launch --copy-config --no-deploy`, `fly volumes create mintmogul_data --size 1`,
+# Fly.io: `fly launch --copy-config --no-deploy`, `fly volumes create mintmogul_data --size 3`,
 # set secrets with `fly secrets set MINTMOGUL_PAY_TO_EVM=0x... MOLTBOOK_API_KEY=...`, then `fly deploy`.
 app = "mintmogul"
 primary_region = "iad"
@@ -38,4 +38,4 @@ primary_region = "iad"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  memory = "1gb"
