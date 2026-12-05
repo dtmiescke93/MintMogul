@@ -121,3 +121,15 @@ More free AI keys = more independent models on the council (OpenRouter, SambaNov
 - Amplifier videos: every hero gets a 9:16 promo video (zoom shots of its own images + caption bar, ffmpeg), rebuilt
   every 14 days as promo_<id>.mp4 (public link → TikTok/Reels/Shorts posters). Experiment lab now wired into live ads:
   a running ad_copy experiment picks each new ad's headline (Thompson) and learns from Meta results automatically.
+
+## Best-seller feeds (midas/midas/bestsellers.py)
+What's selling on every platform MIDAS sells on, fed into market intel (the hunter, council, amplifier and program
+brain all use it). Official APIs only, no scraping.
+- Automatic once set up: Walmart Customer Favorites (seller account), Google Shopping best sellers (free Merchant
+  Center: `MERCHANT_ID`, `MERCHANT_CLIENT_ID`, `MERCHANT_CLIENT_SECRET`, `MERCHANT_REFRESH_TOKEN`), Best Buy trending
+  (`BESTBUY_API_KEY`, needs a business email), Amazon best sellers (`KEEPA_KEY`), Etsy popular (`ETSY_API_KEY`),
+  AliExpress hot products as a trend signal only (`ALIEXPRESS_APP_KEY`, `ALIEXPRESS_APP_SECRET`).
+- Weekly owner check (no API): eBay Product Research, TikTok Top Products, TikTok Shop Product Opportunities, Amazon
+  Movers & Shakers and book best sellers, Etsy Bestseller badges, Facebook Marketplace, POD and digital marketplaces.
+  MIDAS posts one task a week with the exact searches; paste results or upload a screenshot (`bestsellers` tool,
+  action `import`). Real sold numbers also become retail candidates.

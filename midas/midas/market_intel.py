@@ -33,9 +33,25 @@ import urllib.request
 from . import config
 
 SOURCES = ("pinterest_keywords", "pinterest_products", "youtube", "web_trends", "marketplace", "social_seed",
-           "competitor", "own_sales", "calendar", "customer_voice")
+           "competitor", "own_sales", "calendar", "customer_voice",
+           # best-seller feeds (bestsellers.py): the platforms' own selling data
+           "bestsellers:walmart_customer_favorites", "bestsellers:google_shopping_best_sellers",
+           "bestsellers:bestbuy_trending", "bestsellers:amazon_bestsellers", "bestsellers:etsy_popular",
+           "bestsellers:aliexpress_hot", "bestsellers:ebay_product_research", "bestsellers:tiktok_top_products",
+           "bestsellers:tiktok_shop_opportunities", "bestsellers:amazon_movers_shakers", "bestsellers:amazon_kdp_books",
+           "bestsellers:etsy_bestseller_badges", "bestsellers:facebook_marketplace", "bestsellers:pod_marketplaces",
+           "bestsellers:digital_marketplaces")
 BASE_RELIABILITY = {"customer_voice": 1.5, "calendar": 1.1, "own_sales": 2.0, "marketplace": 1.4, "competitor": 1.2, "pinterest_products": 1.2,
-                    "pinterest_keywords": 1.0, "social_seed": 1.0, "youtube": 0.8, "web_trends": 0.6}
+                    "pinterest_keywords": 1.0, "social_seed": 1.0, "youtube": 0.8, "web_trends": 0.6,
+                    # real sold data counts most; ad-frequency and favorites are softer; AliExpress is a weak signal
+                    "bestsellers:ebay_product_research": 1.8, "bestsellers:walmart_customer_favorites": 1.7,
+                    "bestsellers:google_shopping_best_sellers": 1.7, "bestsellers:amazon_bestsellers": 1.7,
+                    "bestsellers:tiktok_shop_opportunities": 1.5, "bestsellers:amazon_movers_shakers": 1.5,
+                    "bestsellers:amazon_kdp_books": 1.5, "bestsellers:bestbuy_trending": 1.3,
+                    "bestsellers:etsy_bestseller_badges": 1.4, "bestsellers:etsy_popular": 1.1,
+                    "bestsellers:tiktok_top_products": 1.2, "bestsellers:pod_marketplaces": 1.2,
+                    "bestsellers:digital_marketplaces": 1.2, "bestsellers:facebook_marketplace": 1.0,
+                    "bestsellers:aliexpress_hot": 0.6}
 _STOP = {"the", "and", "for", "with", "a", "an", "of", "to", "in", "on", "best", "new", "ideas", "idea", "how", "diy",
          "2025", "2026", "2027", "top", "cute", "easy"}
 DAY = 86400
@@ -505,6 +521,12 @@ def run(db, execute=None, gather=None, ask=None, fetch=None):
             collected["competitors"][comp["name"]] = competitor_moves(db, comp) if snap else "no API key"
         except Exception as e:  # noqa: BLE001
             collected["competitors"][comp["name"]] = f"error: {str(e)[:80]}"
+    try:                                              # what's selling on every platform (official APIs only)
+        from . import bestsellers
+        collected["bestsellers"] = bestsellers.collect(db)
+        bestsellers.checklist(db)                     # weekly owner check of the platforms without an API
+    except Exception as e:  # noqa: BLE001
+        collected["bestsellers"] = f"error: {str(e)[:80]}"
     try:                                              # in-season themes (holidays, school, sports seasons)
         from . import launch_calendar
         collected["calendar"] = launch_calendar.feed(db)
