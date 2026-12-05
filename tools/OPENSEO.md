@@ -5,7 +5,37 @@ submodule so it stays identical to upstream. It's an open-source alternative to 
 Ahrefs: keyword research, rank tracking, competitor insights, backlinks, site audits and AI
 visibility, plus an MCP server that AI agents can use.
 
-## What it costs
+## Free SEO data: MintMogul's own SEOData (instead of paying DataForSEO)
+`hq/seodata` is MintMogul's own service that speaks DataForSEO's API, so OpenSEO works with it unchanged except
+for one setting. It answers from free, official sources:
+
+| OpenSEO feature | Where SEOData gets it |
+|---|---|
+| Search volume, CPC, competition | Google Keyword Planner (exact, free with a Google Ads account); until then a labeled estimate that recalibrates itself whenever exact numbers are seen |
+| Keyword ideas / suggestions | Datamuse, Wikipedia, and the free AI models tuned to what MintMogul sells |
+| Live Google results, rank tracking, SERP competitors | Gemini's Google Search, Tavily, Brave Search API |
+| Site audits (Lighthouse) | Google PageSpeed Insights |
+| Domain strength, backlink summary | Open PageRank (estimate) |
+| Backlink lists, other sites' ranked keywords, AI-mention databases, business listings | Not available free: empty, or the real DataForSEO if you set keys and a daily dollar cap |
+
+Turn it on:
+1. On the MintMogul server set `SEODATA_LOGIN` and `SEODATA_PASSWORD` (any values). `ops/run_all.py` then starts it
+   on port 8790 (this machine only). Optional free keys: `OPENPAGERANK_API_KEY`, `BRAVE_API_KEY`,
+   `PAGESPEED_API_KEY`, and the Google Ads keys (`GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_CLIENT_ID`,
+   `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID`) for exact volumes.
+2. Build OpenSEO with the one small change that lets it use another address (it applies cleanly):
+   ```
+   cd tools/open-seo && git apply ../patches/open-seo-dataforseo-base-url.patch
+   export COMPOSE_FILE=deploy/standalone/compose.yaml:deploy/standalone/compose.build.yaml
+   ```
+3. In `deploy/standalone/.env`: `DATAFORSEO_BASE_URL=http://127.0.0.1:8790` (or the server's private address) and
+   `DATAFORSEO_API_KEY=` the output of `printf 'LOGIN:PASSWORD' | base64` with your SEOData login.
+4. `docker compose up -d --build`.
+
+Optional paid backup for the thin parts: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` and `SEODATA_DAILY_USD_CAP`
+(for example `0.50`) on the MintMogul server. Leave the cap unset and it never spends.
+
+## What it costs (with real DataForSEO instead)
 - The software is free.
 - SEO data comes from DataForSEO, pay per call (no subscription; $1 free credit to start).
   Example: a SERP search is about $0.002. Self-hosting has no markup.

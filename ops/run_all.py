@@ -17,6 +17,11 @@ PROCS = {
     "mintmogul": [sys.executable, "-m", "mintmogul", "run"],
     "midas": [sys.executable, os.path.join(HERE, "midas", "run.py"), "--port", MIDAS_PORT],
 }
+# MintMogul's own SEO data service (DataForSEO-compatible), only once its login is set. Listens on this machine only:
+# OpenSEO, when run beside it, reaches it at http://127.0.0.1:8790.
+if os.environ.get("SEODATA_LOGIN") and os.environ.get("SEODATA_PASSWORD"):
+    PROCS["seodata"] = [sys.executable, "-m", "hq.seodata.server", "--host", "127.0.0.1",
+                        "--port", os.environ.get("SEODATA_PORT", "8790")]
 running, restarts, last_start, misses = {}, {}, {}, {"midas": 0}
 stop = False
 
