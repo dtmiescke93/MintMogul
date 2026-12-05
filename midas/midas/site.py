@@ -152,7 +152,11 @@ def _signup(source):
 def _buttons(b):
     out = []
     if b["buy"].get("amazon"):
-        out.append(f'<a class="btn" href="{_esc(b["buy"]["amazon"])}" rel="nofollow">Buy on Amazon</a>')
+        from . import affiliate
+        url, net = affiliate.tag_url(b["buy"]["amazon"])
+        out.append(f'<a class="btn" href="{_esc(url)}" rel="nofollow sponsored">Buy on Amazon</a>')
+        if net:
+            out.append(f'<p><small>{affiliate.AMAZON_LINE}</small></p>')
     if b["buy"].get("shop"):
         price = f" (${b['shop_price']:.2f})" if b.get("shop_price") else ""
         out.append(f'<a class="btn alt" href="{_esc(b["buy"]["shop"])}" rel="nofollow">Order a printed copy{price}</a>')

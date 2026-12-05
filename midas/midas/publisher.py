@@ -139,6 +139,8 @@ def publish(db, content_id):
     try:                                   # humanizer gate: every post / pin / email body reads like a person wrote it
         from . import voice
         hb = voice.public(c.get("body") or "", f"{c['channel']} post", keep="Keep [business address] and [unsubscribe link] placeholders exactly.")
+        from . import affiliate                 # Amazon / eBay product links earn their commission, with disclosure
+        hb, _ = affiliate.tag_text(hb)
         if hb and hb != c.get("body"):
             db.update("content", content_id, body=hb)
             c = dict(c, body=hb)

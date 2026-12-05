@@ -252,3 +252,19 @@ def test_ebay_one_time_setup(monkeypatch, tmp_path):
     assert loc["location"]["address"] == {"city": "Mayville", "stateOrProvince": "WI", "postalCode": "53050",
                                           "country": "US"}
     assert any("return policy" in t for t in r["todo"]) and not any(m == "POST" and "offer" in u for m, u, _ in calls)
+
+
+def test_affiliate_tagging(monkeypatch):
+    from midas import affiliate
+    monkeypatch.setenv("AMAZON_ASSOC_TAG", "midas-20")
+    monkeypatch.setenv("EBAY_CAMPAIGN_ID", "5338000000")
+    txt, nets = affiliate.tag_text("Loved this: https://www.amazon.com/dp/B0ABCDEFGH and https://example.com/x")
+    assert "tag=midas-20" in txt and nets == {"amazon"} and txt.endswith(affiliate.AMAZON_LINE)
+    assert "example.com/x" in txt and "example.com/x?tag" not in txt                   # non-product links untouched
+    e, n = affiliate.tag_url("https://www.ebay.com/itm/1234567890?var=2")
+    assert n == "ebay" and "campid=5338000000" in e and "var=2" in e and "mkevt=1" in e
+    assert affiliate.tag_url(e) == (e, None)                                          # never double-tagged
+    t2, _ = affiliate.tag_text("Deal https://www.ebay.com/itm/99 #ad")
+    assert t2.count("#ad") == 1
+    monkeypatch.delenv("AMAZON_ASSOC_TAG")
+    assert affiliate.tag_url("https://www.amazon.com/dp/B0ABCDEFGH")[1] is None       # no key -> nothing changes

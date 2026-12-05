@@ -306,7 +306,8 @@ def t_marketplace_setup(name="all", action="status"):
     eBay setup - policies + ship-from location - after its 3 login keys are added; changes settings in the owner's
     own eBay account, lists nothing)."""
     from . import connectors
-    want = {"ebay": "ebay", "walmart": "walmart", "amazon": "amazon_sp", "amazon_associates": "amazon_associates"}
+    want = {"ebay": "ebay", "ebay_partner": "ebay_partner", "walmart": "walmart", "amazon": "amazon_sp",
+            "amazon_associates": "amazon_associates"}
     if action == "run" and name == "ebay":
         return connectors.get("ebay").setup()
     out = {}

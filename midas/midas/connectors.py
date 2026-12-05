@@ -332,6 +332,15 @@ class Amazon(Connector):
         return f"https://www.amazon.com/dp/{asin}?tag={config.secret('AMAZON_ASSOC_TAG')}"
 
 
+class EBayPartner(Connector):
+    """eBay Partner Network (free): commission on eBay links. midas.affiliate tags every ebay.com/itm link."""
+    name, kind, keys = "ebay_partner", "affiliate", ["EBAY_CAMPAIGN_ID"]
+
+    def link(self, item_url):
+        from . import affiliate
+        return affiliate.tag_url(item_url)[0]
+
+
 class ClickBank(Connector):
     name, kind, keys = "clickbank", "affiliate", ["CLICKBANK_KEY"]
 
@@ -566,7 +575,7 @@ class AmazonSP(Connector):
                 for o in (r.get("payload") or {}).get("Orders", []) if o.get("OrderStatus") != "Canceled"]
 
 
-ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]
+ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), EBayPartner(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]
 
 
 def get(name):

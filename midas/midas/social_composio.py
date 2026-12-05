@@ -83,6 +83,13 @@ def _media(db, product_id, content_id=None):
 
 
 def _caption(c, link, limit):
+    try:                                       # affiliate tag on the shared link (Amazon / eBay product pages)
+        from . import affiliate
+        link, net = affiliate.tag_url(link) if link else (link, None)
+        if net and "#ad" not in (c.get("body") or "") + (c.get("title") or ""):
+            c = dict(c, body=((c.get("body") or "").split("\n")[0] + " #ad").strip())
+    except Exception:
+        pass
     title = (c.get("title") or "").strip()
     body = (c.get("body") or "").strip().split("\n")[0]
     try:
