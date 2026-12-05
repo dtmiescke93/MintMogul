@@ -1,0 +1,3 @@
+[submodule "tools/open-seo"]
+	path = tools/open-seo
+	url = https://github.com/every-app/open-seo
