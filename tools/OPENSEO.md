@@ -11,7 +11,7 @@ for one setting. It answers from free, official sources:
 
 | OpenSEO feature | Where SEOData gets it |
 |---|---|
-| Search volume, CPC, competition | Google Keyword Planner (exact, free with a Google Ads account); until then a labeled estimate that recalibrates itself whenever exact numbers are seen |
+| Search volume, CPC, competition | The volume engine (`hq/seodata/volume.py`): Google's own numbers first (Keyword Planner exact numbers on a spending Ads account; Keyword Planner ranges on a free account as hard bounds; Search Console impressions of your pages turned into volume by position), then a Bayesian estimate from similar keywords with Google numbers and a self-refitting prior. Each number carries `volume_source`, `volume_low`/`volume_high` and `confidence` |
 | Keyword ideas / suggestions | Datamuse, Wikipedia, and the free AI models tuned to what MintMogul sells |
 | Live Google results, rank tracking, SERP competitors | Gemini's Google Search, Tavily, Brave Search API |
 | Site audits (Lighthouse) | Google PageSpeed Insights |
@@ -31,6 +31,14 @@ Turn it on:
 3. In `deploy/standalone/.env`: `DATAFORSEO_BASE_URL=http://127.0.0.1:8790` (or the server's private address) and
    `DATAFORSEO_API_KEY=` the output of `printf 'LOGIN:PASSWORD' | base64` with your SEOData login.
 4. `docker compose up -d --build`.
+
+Feed it Google's real numbers (each makes every estimate better):
+- **Search Console** (best, free): create a Google OAuth client with the read-only Search Console scope and set
+  `GSC_CLIENT_ID`, `GSC_CLIENT_SECRET`, `GSC_REFRESH_TOKEN` (optional `GSC_SITES`). MIDAS syncs it daily.
+- **Keyword Planner export**: in Google Ads, Keyword Planner > Discover new keywords > Download keyword ideas, then
+  give the file to MIDAS (`seo_data` tool, `import_planner`) or POST it to `/v3/mintmogul/planner_import`.
+- **Keyword Planner API**: the Google Ads keys above. On a non-spending account set `GOOGLE_ADS_LIMITED_DATA=1`
+  (or leave `auto`) so its rounded numbers are used as ranges.
 
 Optional paid backup for the thin parts: `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` and `SEODATA_DAILY_USD_CAP`
 (for example `0.50`) on the MintMogul server. Leave the cap unset and it never spends.

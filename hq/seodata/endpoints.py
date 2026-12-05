@@ -235,6 +235,24 @@ ROUTES = {
 }
 
 
+def sync(store=None, days=28):
+    """Pull Google's own numbers into the volume engine: Search Console queries of every verified site."""
+    from . import volume
+    store = store or core.Store()
+    rows = sources.gsc_queries(days, store)
+    learned = volume.add_gsc_rows(store, rows, days)
+    return {"search_console_rows": len(rows), "became_evidence": learned}
+
+
+def planner_import(t, store):
+    """POST /v3/mintmogul/planner_import [{"csv": "<Keyword Planner export text>"}] -> counts."""
+    from . import volume
+    return [volume.import_planner_csv(store, str(t.get("csv") or ""))]
+
+
+ROUTES["/v3/mintmogul/planner_import"] = (planner_import, None)
+
+
 def handle(method, path, body, store=None):
     """One DataForSEO-style request -> response dict. Never raises."""
     started = time.time()

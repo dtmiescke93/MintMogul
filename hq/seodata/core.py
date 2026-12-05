@@ -26,7 +26,7 @@ def data_dir():
 
 
 class Store:
-    """One small SQLite file: response cache, queued tasks, usage ledger, calibration pairs."""
+    """One small SQLite file: response cache, queued tasks, usage ledger (volume evidence: volume.py)."""
 
     def __init__(self, path=None):
         self.path = str(path or data_dir() / "seodata.db")
@@ -36,7 +36,6 @@ class Store:
                 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, path TEXT, data TEXT, result TEXT, t REAL);
                 CREATE TABLE IF NOT EXISTS usage (day TEXT, source TEXT, n INTEGER, usd REAL,
                                                   PRIMARY KEY(day, source));
-                CREATE TABLE IF NOT EXISTS calib (keyword TEXT PRIMARY KEY, features TEXT, volume INTEGER, t REAL);
             """)
 
     def _db(self):
@@ -84,16 +83,6 @@ class Store:
         if not row:
             return None
         return {"path": row["path"], "data": json.loads(row["data"]), "result": json.loads(row["result"])}
-
-    def calibrate(self, keyword, features, volume):
-        with _lock, self._db() as db:
-            db.execute("INSERT OR REPLACE INTO calib VALUES (?,?,?,?)",
-                       (keyword.lower(), json.dumps(features), int(volume), time.time()))
-
-    def calibration_rows(self, limit=2000):
-        with self._db() as db:
-            return [(json.loads(r["features"]), r["volume"]) for r in
-                    db.execute("SELECT features, volume FROM calib ORDER BY t DESC LIMIT ?", (limit,))]
 
 
 def cache_key(path, data):

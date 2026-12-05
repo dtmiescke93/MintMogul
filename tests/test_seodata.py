@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from hq.seodata import core, endpoints, metrics, server, sources
+from hq.seodata import core, endpoints, metrics, server, sources, volume
 
 SERP = [{"title": f"Result {i}", "url": u, "snippet": "s", "engine": "google"} for i, u in enumerate([
     "https://www.etsy.com/market/soccer_stickers", "https://www.amazon.com/s?k=soccer+stickers",
@@ -98,13 +98,61 @@ def test_results_are_cached(store, monkeypatch):
     assert calls == ["mugs"]
 
 
-def test_estimator_recalibrates_from_exact_volumes(store):
-    f = {"wiki": 0, "words": 3, "commercial": 1, "months": []}
-    before, _ = metrics.estimate("x", f, store)
+def test_prior_refits_from_google_evidence(store):
+    f = {"wiki": 0, "words": 3, "commercial": 1}
+    before = volume.estimate(store, "zz unseen phrase", f)["volume"]
     for i in range(20):
-        store.calibrate(f"kw {i}", {"wiki": 0, "words": 3, "commercial": 1}, 5000)
-    after, conf = metrics.estimate("x", f, store)
-    assert after > before * 5 and conf > 0.25
+        volume.add_evidence(store, f"alpha{i} beta{i} gamma{i}", "planner_exact", 5000, 0.03, f)
+    after = volume.estimate(store, "zz unseen phrase", f)["volume"]
+    assert after > before * 5
+
+
+def test_planner_range_bounds_the_estimate(store):
+    f = {"wiki": 600000, "words": 1, "commercial": 0}
+    free = volume.estimate(store, "soccer", f)
+    volume.add_range(store, "soccer", 1000, 10000)
+    bounded = volume.estimate(store, "soccer", f)
+    assert free["volume"] > 10000 >= bounded["volume"] >= 1000 and "planner_range" in bounded["parts"]
+
+
+def test_search_console_impressions_become_volume_evidence(store):
+    assert volume.gsc_to_volume(900, 2.1) == (900, volume.SD["gsc_top"], "gsc")
+    assert volume.gsc_to_volume(60, 15)[0] == 1000          # page 2 is seen on ~6% of searches
+    assert volume.gsc_to_volume(500, 40) is None             # too deep to say anything
+    n = volume.add_gsc_rows(store, [{"query": "Soccer Sticker Pack", "impressions": 280, "position": 1.4},
+                                    {"query": "deep query", "impressions": 5, "position": 55}], days=28)
+    assert n == 1
+    e = volume.estimate(store, "soccer sticker pack", {"wiki": 0, "words": 3, "commercial": 1})
+    assert e["source"] == "gsc" and 250 <= e["volume"] <= 350 and e["confidence"] > 0.7
+
+
+def test_similar_keywords_lend_their_evidence(store):
+    volume.add_evidence(store, "dinosaur coloring book", "planner_exact", 22000, 0.03)
+    e = volume.estimate(store, "dinosaur coloring book for kids", {"wiki": 0, "words": 5, "commercial": 1})
+    assert "neighbors" in e["parts"] and 2000 < e["volume"] < 22000
+
+
+def test_keyword_planner_csv_import(store):
+    text = ("Keyword Stats 2026-12-05\nAll locations\n"
+            "Keyword\tCurrency\tAvg. monthly searches\tCompetition\n"
+            "soccer stickers\tUSD\t1K – 10K\tHigh\nsoccer ball\tUSD\t74,000\tHigh\n")
+    out = _ok(endpoints.handle("POST", "/v3/mintmogul/planner_import", [{"csv": text}], store))["result"][0]
+    assert out == {"exact": 1, "ranges": 1}
+    assert volume.estimate(store, "soccer ball", {"wiki": 0, "words": 2, "commercial": 0})["volume"] == 74000
+    assert volume.parse_planner_volume("100K – 1M") == (100000, 1000000, False)
+
+
+def test_limited_planner_numbers_are_treated_as_ranges(store):
+    kd = metrics.keyword_data("soccer", store=store, exact={"search_volume": 100000, "limited": True,
+                                                             "competition_index": 40, "cpc": 0.8})
+    assert 100000 <= kd["keyword_info"]["search_volume"] <= 1000000
+    assert kd["keyword_info"]["volume_low"] <= kd["keyword_info"]["search_volume"] <= kd["keyword_info"]["volume_high"]
+
+
+def test_sync_pulls_search_console_into_the_engine(store, monkeypatch):
+    monkeypatch.setattr(sources, "gsc_queries", lambda days=28, store=None: [
+        {"query": "retro soccer stickers", "impressions": 120, "position": 3.0}])
+    assert endpoints.sync(store) == {"search_console_rows": 1, "became_evidence": 1}
 
 
 def test_http_server_requires_the_login(store, monkeypatch):

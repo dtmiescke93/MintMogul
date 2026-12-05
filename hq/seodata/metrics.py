@@ -1,15 +1,12 @@
-"""Keyword metrics: exact Google volumes when Keyword Planner is connected, otherwise a self-calibrating estimate.
-
-The estimate: log10(volume) = a + b*log10(wikipedia monthly views + 1) + c*(words - 1) + d*commercial
-starts from a hand-set prior and re-fits itself (least squares, shrunk toward the prior) every time exact volumes are
-seen (Keyword Planner, or the optional DataForSEO fallback). Every estimated number says so:
-keyword_info.volume_source = "estimate" with a confidence, next to the standard DataForSEO fields.
+"""Keyword metrics in DataForSEO's shape. Search volume comes from the volume engine (volume.py): Google's own
+numbers where they exist (Keyword Planner, Search Console), a Bayesian estimate everywhere else. Every number says
+where it came from: keyword_info.volume_source, volume_low / volume_high and confidence.
 """
 import math
 import re
 import time
 
-from . import sources
+from . import sources, volume
 
 PRIOR = [2.6, 0.55, -0.35, 0.15]
 BUY = re.compile(r"\b(buy|price|cheap|deal|sale|for sale|discount|coupon|shop|order|bulk|wholesale|near me|gift|"
@@ -38,34 +35,17 @@ def features(kw, store=None, wiki=True):
     title, views, months = sources.wiki_views(kw, store) if wiki else (None, 0, [])
     match = _overlap(kw, title) if title else 0
     eff = views * match if match >= 0.5 else 0
-    return {"wiki": eff, "words": len(kw.split()), "commercial": int(intent(kw) in ("transactional", "commercial")),
+    return {"wiki": eff, "words": volume.content_words(kw), "commercial": int(intent(kw) in ("transactional", "commercial")),
             "months": months if eff else []}
 
 
-def _coef(store):
-    rows = store.calibration_rows() if store else []
-    if len(rows) < 15:
-        return PRIOR
-    try:
-        import numpy as np
-        X = np.array([[1, math.log10(f["wiki"] + 1), f["words"] - 1, f["commercial"]] for f, _ in rows])
-        y = np.array([math.log10(v + 1) for _, v in rows])
-        lam = 5.0                                                   # ridge toward the prior
-        A = X.T @ X + lam * np.eye(4)
-        coef = np.linalg.solve(A, X.T @ y + lam * np.array(PRIOR))
-        return [float(c) for c in coef]
-    except Exception:
-        return PRIOR
-
-
 def estimate(kw, f, store=None):
-    a, b, c, d = _coef(store)
-    vol = 10 ** (a + b * math.log10(f["wiki"] + 1) + c * (f["words"] - 1) + d * f["commercial"]) - 1
-    vol = int(max(0, round(vol, -1 if vol < 1000 else -2)))
-    conf = 0.55 if f["wiki"] else 0.25
-    if store and len(store.calibration_rows(15)) >= 15:
-        conf += 0.15
-    return vol, round(conf, 2)
+    """(volume, confidence) - kept for callers that only need the number."""
+    if store is None:
+        from . import core
+        store = core.Store()
+    e = volume.estimate(store, kw, f)
+    return e["volume"], e["confidence"]
 
 
 def monthly(vol, months):
@@ -107,26 +87,40 @@ def difficulty(vol, serp_items=None, ranks=None):
 def keyword_data(kw, location_code=2840, language="en", store=None, exact=None, serp_items=None, ranks=None, wiki=True):
     """One keyword in DataForSEO Labs shape (keyword_info / keyword_properties / search_intent_info)."""
     kw = kw.strip().lower()
-    f = features(kw, store, wiki=wiki and not exact)
-    if exact:
-        vol, src, conf = exact["search_volume"], "google_ads", 1.0
+    if store is None:
+        from . import core
+        store = core.Store()
+    f = features(kw, store, wiki=wiki)
+    feats = {k: f[k] for k in ("wiki", "words", "commercial")}
+    if exact and exact.get("limited"):                   # a non-spending account: Google's number is a range
+        lo, hi = volume.bucket_of(exact["search_volume"])
+        volume.add_range(store, kw, lo, hi)
+    elif exact:
+        volume.add_evidence(store, kw, "planner_exact", exact["search_volume"], volume.SD["planner_exact"], feats)
+    else:
+        volume.attach_features(store, kw, feats)
+    est = volume.estimate(store, kw, feats)
+    vol, conf, src = est["volume"], est["confidence"], est["source"]
+    if exact and not exact.get("limited"):
         comp = (exact.get("competition_index") or 0) / 100
         level = exact.get("competition") or "LOW"
         cpc = exact.get("cpc")
-        months = exact.get("monthly_searches") or monthly(vol, [])
-        if store:
-            store.calibrate(kw, f if f["wiki"] else features(kw, store), vol)
+        months = exact.get("monthly_searches") or monthly(vol, f["months"])
     else:
-        vol, conf = estimate(kw, f, store)
-        src = "estimate"
         comp, level = competition_from(kw, serp_items)
-        cpc = round(0.15 + 1.6 * comp, 2) if intent(kw) in ("transactional", "commercial") else round(0.05 + 0.4 * comp, 2)
+        if exact:
+            comp = max(comp, (exact.get("competition_index") or 0) / 100)
+            cpc = exact.get("cpc") or round(0.15 + 1.6 * comp, 2)
+        else:
+            cpc = (round(0.15 + 1.6 * comp, 2) if intent(kw) in ("transactional", "commercial")
+                   else round(0.05 + 0.4 * comp, 2))
         months = monthly(vol, f["months"])
     kd = difficulty(vol, serp_items, ranks)
     info = {"se_type": "google", "last_updated_time": time.strftime("%Y-%m-%d %H:%M:%S +00:00"), "competition": comp,
             "competition_level": level, "cpc": cpc, "search_volume": vol, "low_top_of_page_bid": None,
             "high_top_of_page_bid": None, "categories": None, "monthly_searches": months,
-            "search_volume_trend": _trend(months), "volume_source": src, "confidence": conf}
+            "search_volume_trend": _trend(months), "volume_source": src, "confidence": conf,
+            "volume_low": est["low"], "volume_high": est["high"], "volume_evidence": est["parts"]}
     return {"se_type": "google", "keyword": kw, "location_code": location_code, "language_code": language,
             "keyword_info": info, "keyword_info_normalized_with_clickstream": None,
             "keyword_properties": {"se_type": "google", "core_keyword": None, "keyword_difficulty": kd,

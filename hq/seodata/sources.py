@@ -219,17 +219,72 @@ def ads_volumes(keywords, location_code=2840, language="en", store=None):
     months = {m: i + 1 for i, m in enumerate(["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
                                              "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"])}
     out = {}
+    vals = [int((r.get("keywordMetrics") or {}).get("avgMonthlySearches") or 0) for r in d.get("results", [])]
+    mode = env("GOOGLE_ADS_LIMITED_DATA", "auto").lower()
+    # A non-spending account gets bucketed numbers. Say so with GOOGLE_ADS_LIMITED_DATA=1, or let "auto" spot it
+    # (5+ keywords that are all exact powers of ten).
+    limited = mode in ("1", "true", "yes", "on") or (mode == "auto" and len(vals) >= 5 and all(
+        v in (0, 10, 100, 1000, 10000, 100000, 1000000) for v in vals))
     for r in d.get("results", []):
         m = r.get("keywordMetrics") or {}
         low, high = int(m.get("lowTopOfPageBidMicros") or 0), int(m.get("highTopOfPageBidMicros") or 0)
         out[r.get("text", "").lower()] = {
             "search_volume": int(m.get("avgMonthlySearches") or 0),
+            "limited": limited,
             "competition": (m.get("competition") or "UNSPECIFIED").replace("UNSPECIFIED", "LOW"),
             "competition_index": int(m.get("competitionIndex") or 0),
             "cpc": round((low + high) / 2 / 1e6, 2) if high else None,
             "monthly_searches": [{"year": int(x.get("year") or 0), "month": months.get(x.get("month"), 0),
                                   "search_volume": int(x.get("monthlySearches") or 0)} for x in m.get("monthlySearchVolumes", [])],
         }
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ Search Console
+def gsc_configured():
+    return all(env(k) for k in ("GSC_CLIENT_ID", "GSC_CLIENT_SECRET", "GSC_REFRESH_TOKEN"))
+
+
+def _google_token(client_id, secret, refresh):
+    body = urllib.parse.urlencode({"client_id": client_id, "client_secret": secret, "refresh_token": refresh,
+                                   "grant_type": "refresh_token"}).encode()
+    req = urllib.request.Request("https://oauth2.googleapis.com/token", data=body, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as r:  # noqa: S310
+        return json.loads(r.read())["access_token"]
+
+
+def gsc_sites(token):
+    d = _get("https://www.googleapis.com/webmasters/v3/sites", {"Authorization": f"Bearer {token}"})
+    return [s["siteUrl"] for s in d.get("siteEntry", []) if s.get("permissionLevel") != "siteUnverifiedUser"]
+
+
+def gsc_queries(days=28, store=None, row_limit=25000):
+    """Every verified site's queries for the last `days` days: [{'query', 'impressions', 'clicks', 'position', 'site'}].
+    Read-only scope (webmasters.readonly). Sites: GSC_SITES (comma list) or every site the account can see."""
+    if not gsc_configured():
+        return []
+    import time as _t
+    try:
+        tok = _google_token(env("GSC_CLIENT_ID"), env("GSC_CLIENT_SECRET"), env("GSC_REFRESH_TOKEN"))
+        sites = [x.strip() for x in env("GSC_SITES").split(",") if x.strip()] or gsc_sites(tok)
+    except Exception:
+        return []
+    end = _t.strftime("%Y-%m-%d", _t.gmtime(_t.time() - 3 * 86400))       # Search Console lags ~2-3 days
+    start = _t.strftime("%Y-%m-%d", _t.gmtime(_t.time() - (days + 3) * 86400))
+    out = []
+    for site in sites[:20]:
+        try:
+            d = _post("https://www.googleapis.com/webmasters/v3/sites/" + urllib.parse.quote(site, safe="") +
+                      "/searchAnalytics/query",
+                      {"startDate": start, "endDate": end, "dimensions": ["query"], "rowLimit": row_limit,
+                       "dataState": "final"}, {"Authorization": f"Bearer {tok}"})
+            if store:
+                store.count("search_console")
+        except Exception:
+            continue
+        for r in d.get("rows", []):
+            out.append({"query": (r.get("keys") or [""])[0], "impressions": r.get("impressions", 0),
+                        "clicks": r.get("clicks", 0), "position": r.get("position", 0), "site": site})
     return out
 
 

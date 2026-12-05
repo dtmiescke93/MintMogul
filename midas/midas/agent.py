@@ -304,13 +304,19 @@ def t_web_read(url):
 def t_seo_data(action="keywords", keywords="", keyword="", target="", url=""):
     """MintMogul's own SEO data (DataForSEO-compatible, free sources): keyword volumes/difficulty/intent, keyword
     ideas, live Google results, competitors for keywords, domain strength, page audits.
-    action: keywords (comma list) | ideas (keyword) | serp (keyword) | competitors (comma list) | domain (target) | audit (url)."""
+    action: keywords (comma list) | ideas (keyword) | serp (keyword) | competitors (comma list) | domain (target) |
+            audit (url) | sync (pull Search Console's real numbers) | import_planner (keyword = Keyword Planner CSV text)."""
     import sys as _sys
     from pathlib import Path as _P
     root = str(_P(__file__).resolve().parents[2])
     if root not in _sys.path:
         _sys.path.insert(0, root)
-    from hq.seodata import handle
+    from hq.seodata import endpoints as _seo, handle
+    if action == "sync":
+        return _seo.sync()
+    if action == "import_planner":
+        out = handle("POST", "/v3/mintmogul/planner_import", [{"csv": keyword}])
+        return ((out.get("tasks") or [{}])[0].get("result") or [{}])[0]
     kws = [k.strip() for k in str(keywords).split(",") if k.strip()]
     calls = {"keywords": ("/v3/dataforseo_labs/google/keyword_overview/live", {"keywords": kws}),
              "ideas": ("/v3/dataforseo_labs/google/keyword_suggestions/live", {"keyword": keyword, "limit": 40,

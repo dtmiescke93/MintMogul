@@ -30,6 +30,17 @@ def jd(p):
         return {}
 
 
+
+def _seodata_sync():
+    """Feed Google Search Console's own numbers into MintMogul's SEO data service (no-op without GSC keys)."""
+    import sys as _sys
+    from pathlib import Path as _P
+    root = str(_P(__file__).resolve().parents[2])
+    if root not in _sys.path:
+        _sys.path.insert(0, root)
+    from hq.seodata import endpoints as _seo
+    return _seo.sync()
+
 class SkillContext:
     MAX_NEW_OPPS = 10   # per skill per run, so no skill can flood the pipeline
 
@@ -223,6 +234,7 @@ class Engine:
                 g("amplifier", amplifier.run, db)            # find top sellers and market them hard (no extra spend)
                 from . import program_brain
                 g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
+                g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
                 from . import distributor_scouts
                 g("distributor_scouts", distributor_scouts.run_team, db)
