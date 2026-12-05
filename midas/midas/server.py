@@ -1,6 +1,7 @@
 """HTTP server: JSON API + dashboard. Stdlib only."""
 import base64
 import hmac
+import html
 import json
 import mimetypes
 import time
@@ -358,6 +359,23 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             if r:
                 return self._send(r[0], r[1].encode(), "text/html; charset=utf-8")
+        if u.path in ("/ebay/connect", "/ebay/callback"):   # connect eBay from a phone (owner signs in on eBay)
+            from . import ebay_oauth
+            qs = parse_qs(u.query)
+            if u.path == "/ebay/connect":
+                if not self._auth():
+                    return self._send(401, {"error": "auth: open /ebay/connect?key=<dashboard password>"})
+                url = ebay_oauth.consent_url()
+                if not url:
+                    return self._send(400, {"error": "add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME first"})
+                self.send_response(302)
+                self.send_header("Location", url)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            ok, msg = ebay_oauth.callback((qs.get("code") or [""])[0], (qs.get("state") or [""])[0])
+            page = f"<!doctype html><meta name=viewport content='width=device-width'><h2>{'Done' if ok else 'Not connected'}</h2><p>{html.escape(msg)}</p>"
+            return self._send(200 if ok else 400, page.encode(), "text/html; charset=utf-8")
         if u.path == "/ebay/account-deletion":          # public: eBay's endpoint verification challenge
             from . import ebay_compliance
             code = (parse_qs(u.query).get("challenge_code") or [""])[0][:200]

@@ -347,3 +347,21 @@ def test_earnings_report_by_source_item_and_total(tmp_path):
     assert r["total_earned"] == 39.7 and r["total_pending"] == 9.0
     assert r["sales_earned"] == 8.2 and r["commissions_earned"] == 31.5
     assert r["by_item"][0]["item"] == "Keto Plan" and "$39.70 earned" in r["text"]
+
+
+def test_ebay_connect_from_phone(monkeypatch, tmp_path):
+    from urllib.parse import parse_qs, urlparse
+    from midas import config, ebay_oauth
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "s.json")
+    assert ebay_oauth.consent_url() is None
+    for k, v in {"EBAY_CLIENT_ID": "cid", "EBAY_CLIENT_SECRET": "sec", "EBAY_RUNAME": "Dylan-MIDAS-PRD"}.items():
+        monkeypatch.setenv(k, v)
+    q = parse_qs(urlparse(ebay_oauth.consent_url()).query)
+    assert q["redirect_uri"] == ["Dylan-MIDAS-PRD"] and "sell.account" in q["scope"][0]
+    ok, msg = ebay_oauth.callback("CODE", "forged-state", post=lambda *a: {"refresh_token": "x"})
+    assert not ok and "expired" in msg                                         # state must come from MIDAS
+    sent = []
+    ok, msg = ebay_oauth.callback("CODE", q["state"][0],
+                                  post=lambda url, body, basic: sent.append(body) or {"refresh_token": "RT-123"})
+    assert ok and config.load_secrets()["EBAY_REFRESH_TOKEN"] == "RT-123" and b"code=CODE" in sent[0]
+    assert not ebay_oauth.callback("CODE", q["state"][0])[0]                 # a state works once

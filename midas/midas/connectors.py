@@ -480,7 +480,8 @@ class EBay(Connector):
         import re as _re
         req = req or _req
         if not all(config.secret(k) for k in self.LOGIN):
-            return {"done": [], "todo": ["add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_REFRESH_TOKEN as GitHub secrets"]}
+            return {"done": [], "todo": ["add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_RUNAME as GitHub secrets, then "
+                                         "open /ebay/connect?key=<dashboard password> and sign in to eBay"]}
         h, done, todo, save = self._h(), [], [], {}
         acct = self.API + "/sell/account/v1"
         try:
