@@ -147,13 +147,26 @@ class Printify(Connector):
     name, kind, keys = "printify", "supplier", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"]
     BLUEPRINTS = {"tee": 6, "tote": 553, "sticker": 400, "card": 1094}   # card = greeting cards, envelopes included      # overridable: PRINTIFY_BLUEPRINT_TEE etc.
 
+    @staticmethod
+    def us_provider(h, blueprint_id, fallback=None, get=None):
+        """A print provider located in the US for this blueprint (the owner sources from the US). Raises when the
+        blueprint has none, so nothing is ever printed abroad by default."""
+        get = get or (lambda url: _req("GET", url, h))
+        provs = get(f"https://api.printify.com/v1/catalog/blueprints/{blueprint_id}/print_providers.json") or []
+        us = [p for p in provs if str(((p.get("location") or {}).get("country")) or "").upper() in ("US", "USA")]
+        if not us:
+            raise ValueError(f"no US print provider for Printify blueprint {blueprint_id}")
+        ids = [p["id"] for p in us]
+        return fallback if fallback in ids else ids[0]
+
     def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=99, shop=None):
         import base64
         h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
         shop = shop or config.secret("PRINTIFY_SHOP_ID")
         fmt = (listing.get("files") or {}).get("format") or "tee"
         blueprint_id = blueprint_id or int(config.secret(f"PRINTIFY_BLUEPRINT_{fmt.upper()}") or self.BLUEPRINTS.get(fmt, 6))
-        provider_id = int(config.secret(f"PRINTIFY_PROVIDER_{fmt.upper()}") or provider_id)
+        pinned = config.secret(f"PRINTIFY_PROVIDER_{fmt.upper()}")
+        provider_id = int(pinned) if pinned else self.us_provider(h, blueprint_id, provider_id)
         local = (listing.get("files") or {}).get("merch")
         up = ({"file_name": "design.png", "contents": base64.b64encode(open(local, "rb").read()).decode()} if local
               else {"file_name": "design.png", "url": image_url})

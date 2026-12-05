@@ -324,3 +324,13 @@ def test_suppliers_outside_the_us_are_refused_and_unconfirmed_ones_cannot_qualif
         retail_ops.add_supplier(db, {"candidate_id": 1, "supplier_name": "Shenzhen Co", "country": "CN"})
     s = retail_ops.add_supplier(db, {"candidate_id": 1, "supplier_name": "Lead Co"})["supplier"]
     assert not s["us_based"]
+
+
+def test_printify_prints_with_a_us_provider_only():
+    import pytest
+    from midas.connectors import Printify
+    provs = [{"id": 3, "location": {"country": "CN"}}, {"id": 29, "location": {"country": "US"}}]
+    assert Printify.us_provider({}, 6, 99, get=lambda url: provs) == 29
+    assert Printify.us_provider({}, 6, 29, get=lambda url: provs) == 29
+    with pytest.raises(ValueError):
+        Printify.us_provider({}, 6, 99, get=lambda url: provs[:1])
