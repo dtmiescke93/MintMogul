@@ -221,6 +221,8 @@ class Engine:
                 g("experiments", experiments.run, db)        # call A/B test winners (price, title, ad copy)
                 from . import amplifier
                 g("amplifier", amplifier.run, db)            # find top sellers and market them hard (no extra spend)
+                from . import program_brain
+                g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
                 from . import distributor_scouts
                 g("distributor_scouts", distributor_scouts.run_team, db)
