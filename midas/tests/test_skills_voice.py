@@ -267,6 +267,8 @@ def test_affiliate_tagging(monkeypatch):
     t2, _ = affiliate.tag_text("Deal https://www.ebay.com/itm/99 #ad")
     assert t2.count("#ad") == 1
     monkeypatch.delenv("AMAZON_ASSOC_TAG")
+    from midas import config
+    monkeypatch.setattr(config, "owner_settings", lambda: {})                # the real tag lives in owner_settings
     assert affiliate.tag_url("https://www.amazon.com/dp/B0ABCDEFGH")[1] is None       # no key -> nothing changes
 
 

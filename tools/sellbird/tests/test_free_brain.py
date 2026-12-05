@@ -200,7 +200,7 @@ def test_shared_skills_are_added_when_on(monkeypatch):
     from sellbird import free_brain
     mesh = types.SimpleNamespace(MARK="Expert playbook",
                                  addition=lambda prompt, job: f"Expert playbook 'cold-email' for {job}",
-                                 observe=lambda *a, **k: None)
+                                 observe=lambda *a, **k: None, LEAN={}, mode=lambda: "off")
     monkeypatch.setattr(free_brain, "_mesh", lambda: mesh)
     out = free_brain._with_skills("Write the first email to Dana.", agent="writer")
     assert out.startswith("Expert playbook 'cold-email' for cold_email") and out.endswith("Write the first email to Dana.")
