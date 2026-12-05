@@ -359,7 +359,7 @@ def _run_search(search, budget, q, n=8):
 
 
 def _status_for(row_status, pts, us, confidence, flags):
-    if row_status in ("approved", "rejected"):
+    if row_status in ("approved", "rejected", "approved_international"):
         return row_status
     if flags:
         return "flagged"
@@ -400,6 +400,7 @@ def verify(db, row, search=None, budget=None, reader=None):
     sig = set(json.loads(row.get("signals") or "[]"))
     sources = set(json.loads(row.get("sources") or "[]")) | {row["domain"]}
     flags = set()
+    texts = []
     year = row.get("established") or 0
     for q in (f'"{name}" BBB', f'"{name}" reviews complaints', f'"{row["domain"]}" wholesale distributor'):
         res = _run_search(search, budget, q, 6)
@@ -411,6 +412,7 @@ def verify(db, row, search=None, budget=None, reader=None):
             if name.lower()[:12] not in text.lower() and row["domain"] not in (url + text).lower():
                 continue                                    # about someone else
             d = _domain(url)
+            texts.append(text)
             s2, y2 = _signals(text, url)
             sig |= s2
             year = year or y2
@@ -429,6 +431,14 @@ def verify(db, row, search=None, budget=None, reader=None):
         flags.add("based overseas")
     pts = _points(sig, sorted(f for f in flags if f in RED_FLAGS), confidence, db)
     status = _status_for(row["status"], pts, us_strong, confidence, flags)
+    if status == "approved_international":
+        status = "approved_international" if not (flags - {"based overseas"}) else "flagged"
+    if "based overseas" in flags:                         # not usable by default; may still be worth showing the owner
+        try:
+            from . import intl_suppliers
+            intl_suppliers.assess(db, row["id"], " ".join(texts) + " " + (own or ""), pts, confidence, flags)
+        except Exception:
+            pass
     now = time.time()
     db.x("""UPDATE distributors SET signals=?,red_flags=?,sources=?,confidence=?,score=?,us_confirmed=?,established=?,
             status=?,verified_at=?,next_check=?,last_checked=? WHERE id=?""",
@@ -530,7 +540,8 @@ def plan(db, n):
 
 def recheck(db, search=None, budget=None, limit=3):
     """Re-verify vetted/approved distributors whose 30-day check is due (catches suppliers that go bad)."""
-    due = db.q("SELECT * FROM distributors WHERE status IN ('vetted','approved') AND next_check>0 AND next_check<? "
+    due = db.q("SELECT * FROM distributors WHERE status IN ('vetted','approved','approved_international') "
+               "AND next_check>0 AND next_check<? "
                "ORDER BY next_check LIMIT ?", (time.time(), limit))
     out = []
     for row in due:

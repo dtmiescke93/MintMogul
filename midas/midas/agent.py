@@ -304,9 +304,16 @@ def t_web_read(url):
 def t_scout_teams(action="summary", industry=""):
     """Scout teams: three bots per industry (finder, inspector, merchant) that find US distributors, triple-check them
     for fakes and pick the best products to sell. action: summary | best (top products now) | run | industry (one
-    industry's ranked products)."""
-    from . import scout_teams
+    industry's ranked products) | international (overseas suppliers that meet the quality bar, with shipping, landed
+    prices and the best US alternative) | approve_international / revoke_international (industry = supplier id)."""
+    from . import intl_suppliers, scout_teams
     db = get_db()
+    if action == "international":
+        return intl_suppliers.options(db)
+    if action == "approve_international":
+        return dict(intl_suppliers.approve(db, int(industry)))
+    if action == "revoke_international":
+        return dict(intl_suppliers.revoke(db, int(industry)))
     if action == "run":
         return scout_teams.run(db)
     if action == "best":

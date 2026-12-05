@@ -81,6 +81,10 @@ def finder(db, key, search, budget, rng, n=2):
     rows = db.q("SELECT * FROM scout_queries WHERE industry=?", (key,))
     ranked = sorted(rows, key=lambda r: -rng.betavariate(r["alpha"], r["beta"]))[:n]
     queries = [r["query"] for r in ranked]
+    if str(db.get_setting("intl_scouting") if db.get_setting("intl_scouting") is not None else "on").lower() in (
+            "1", "true", "on", "yes") and rng.random() < 0.15:
+        from . import intl_suppliers                          # now and then: strong overseas options to SHOW the owner
+        queries.append(rng.choice(intl_suppliers.queries_for(key)))
     if not queries:
         return {"ran": 0}
     out = ds.run_scout(db, key, search=search, budget=budget, verify_new=False, queries=queries)
@@ -190,10 +194,13 @@ def _merchant_weight(db, key):
 
 def rank_products(db, key, limit=10):
     """This industry's best products at its trusted suppliers, scored and explained."""
-    rows = db.q("""SELECT p.*, d.score dscore, d.status dstatus, d.domain FROM distributor_products p
+    from . import intl_suppliers
+    intl_suppliers.ensure(db)
+    # US suppliers, plus overseas ones ONLY when the owner approved them as international (landed cost applies)
+    rows = db.q("""SELECT p.*, d.score dscore, d.status dstatus, d.domain, d.ship_rate FROM distributor_products p
                    JOIN distributors d ON d.id=p.distributor_id
-                   WHERE d.status IN ('vetted','approved') AND d.us_confirmed=1 AND p.area=? AND p.status='idea'""",
-                (key,))
+                   WHERE ((d.status IN ('vetted','approved') AND d.us_confirmed=1) OR d.status='approved_international')
+                   AND p.area=? AND p.status='idea'""", (key,))
     w = _merchant_weight(db, key)
     out = []
     for r in rows:
@@ -203,10 +210,12 @@ def rank_products(db, key, limit=10):
         demand = _demand_for(db, r["title"])
         sell = _market_price(db, r["title"])
         cost = float(r["price"] or 0)
+        if r["dstatus"] == "approved_international" and cost:
+            cost = intl_suppliers.landed(db, cost, r["ship_rate"])
         margin = (sell * (1 - FEE) - cost) / sell if sell and cost else 0.35     # unknown prices: a cautious prior
         if margin < MIN_MARGIN:
             continue
-        trust = min(1.0, (r["dscore"] or 0) / 100) * (1.15 if r["dstatus"] == "approved" else 1.0)
+        trust = min(1.0, (r["dscore"] or 0) / 100) * {"approved": 1.15, "approved_international": 0.9}.get(r["dstatus"], 1.0)
         score = round((0.3 + demand) * margin * trust * w, 4)
         out.append({"product_id": r["id"], "title": r["title"], "url": r["url"], "supplier": r["domain"],
                     "score": score, "demand": demand, "margin": round(margin, 2), "trust": round(trust, 2),
