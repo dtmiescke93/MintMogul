@@ -192,7 +192,8 @@ def rank_products(db, key, limit=10):
     """This industry's best products at its trusted suppliers, scored and explained."""
     rows = db.q("""SELECT p.*, d.score dscore, d.status dstatus, d.domain FROM distributor_products p
                    JOIN distributors d ON d.id=p.distributor_id
-                   WHERE d.status IN ('vetted','approved') AND p.area=? AND p.status='idea'""", (key,))
+                   WHERE d.status IN ('vetted','approved') AND d.us_confirmed=1 AND p.area=? AND p.status='idea'""",
+                (key,))
     w = _merchant_weight(db, key)
     out = []
     for r in rows:

@@ -129,6 +129,29 @@ _US_RE = re.compile(r"\b(USA|U\.S\.A?\.?|United States|American[- ]owned|made in
                          "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"]) + r")\b")
 
 
+_STATE_ABBR = ("AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|"
+               "ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY")
+# A US business address: state + ZIP ("Chicago, IL 60607", "Texas 75001"), the strongest public sign of a US company.
+US_ADDRESS_RE = re.compile(r"\b(" + _STATE_ABBR + "|" + US_STATES + r")[,.]?\s+\d{5}(?:-\d{4})?\b")
+# Signs of a company based abroad (a US importer may mention these, so they only count when no US address exists).
+OVERSEAS = ("china", "guangzhou", "shenzhen", "yiwu", "hong kong", "ningbo", "dongguan", "vietnam", "bangladesh",
+            "pakistan", "india", "turkey", "made in prc", "factory direct from asia", "ships from overseas",
+            "international shipping from", "alibaba gold supplier")
+SHIPS_TO_US = re.compile(r"\b(ships?|shipping|deliver(y|s)?) (to|into) (the )?(usa|u\.s\.|us|united states)\b", re.I)
+
+
+def us_evidence(text, url=""):
+    """('address' | 'mention' | None, overseas: bool). 'Ships to the USA' is not evidence of a US company."""
+    t = SHIPS_TO_US.sub(" ", text or "")
+    low = t.lower()
+    overseas = any(w in low for w in OVERSEAS)
+    if US_ADDRESS_RE.search(t) or "bbb.org/us/" in (url or "").lower():
+        return "address", overseas
+    if _US_RE.search(t) or _domain(url).endswith(".us"):
+        return "mention", overseas
+    return None, overseas
+
+
 SCOUTS.update(INDUSTRIES)
 BUILT_IN = set(SCOUTS)
 
@@ -167,7 +190,7 @@ RED_FLAGS = {"scam": 30, "fraud": 30, "ripoff": 25, "rip-off": 25, "never receiv
              "bitcoin only": 20, "crypto only": 20, "no refunds": 10}
 SIGNALS = {  # signal -> base points (learned multipliers adjust these, see _weights)
     "us": 20, "authorized": 15, "resale_cert": 15, "wholesale": 10, "bbb_accredited": 10, "bbb_good": 8,
-    "age10": 10, "age3": 6, "registered": 5, "directory": 8, "dropship_api": 5}
+    "age10": 10, "age3": 6, "registered": 5, "directory": 8, "dropship_api": 5, "us_address": 12}
 DAILY_SEARCH_BUDGET = 30
 RECHECK_DAYS = 30
 
@@ -197,8 +220,13 @@ def _signals(text, url):
     low = (text or "").lower()
     d = _domain(url)
     found, year = set(), 0
-    if _US_RE.search(text or "") or d.endswith(".us"):
+    level, overseas = us_evidence(text, url)
+    if level:
         found.add("us")
+    if level == "address":
+        found.add("us_address")
+    elif overseas:
+        found.add("overseas")
     if any(w in low for w in ("authorized distributor", "authorized dealer", "authorized reseller", "official distributor")):
         found.add("authorized")
     if any(w in low for w in ("resale certificate", "reseller certificate", "tax id", "business license", "trade account",
@@ -396,13 +424,16 @@ def verify(db, row, search=None, budget=None, reader=None):
         year = year or y2
         flags |= set(_flags(own))
     confidence = len(sources)
-    pts = _points(sig, sorted(flags), confidence, db)
-    status = _status_for(row["status"], pts, "us" in sig or bool(row.get("us_confirmed")), confidence, flags)
+    us_strong = "us_address" in sig                      # a US business address (own site, BBB US, registries)
+    if "overseas" in sig and not us_strong:
+        flags.add("based overseas")
+    pts = _points(sig, sorted(f for f in flags if f in RED_FLAGS), confidence, db)
+    status = _status_for(row["status"], pts, us_strong, confidence, flags)
     now = time.time()
     db.x("""UPDATE distributors SET signals=?,red_flags=?,sources=?,confidence=?,score=?,us_confirmed=?,established=?,
             status=?,verified_at=?,next_check=?,last_checked=? WHERE id=?""",
          (json.dumps(sorted(sig)), json.dumps(sorted(flags)), json.dumps(sorted(sources)), confidence, pts,
-          int("us" in sig or bool(row.get("us_confirmed"))), year, status, now, now + RECHECK_DAYS * 86400, now, row["id"]))
+          int(us_strong), year, status, now, now + RECHECK_DAYS * 86400, now, row["id"]))
     return db.one("SELECT * FROM distributors WHERE id=?", (row["id"],))
 
 
@@ -439,7 +470,7 @@ def run_scout(db, key, search=None, per_query=8, budget=None, verify_new=True, q
                 continue
             db.x("""INSERT INTO distributors(name,domain,url,areas,score,us_confirmed,established,evidence,status,found_by,
                     notes,first_seen,last_checked,signals,sources,confidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                 ((r.get("title") or d)[:160], d, url[:400], json.dumps(areas), pts, int(us), year,
+                 ((r.get("title") or d)[:160], d, url[:400], json.dumps(areas), pts, int("us_address" in sig), year,
                   json.dumps({"query": q, "snippet": text[:500], "reasons": why}), "lead", key,
                   "Before buying: confirm legal business name + state registration, order samples, and for brand-name "
                   "goods get proof of authorized-dealer status.", now, now, json.dumps(sorted(sig)), json.dumps([d]), 1))
@@ -557,6 +588,9 @@ def set_status(db, distributor_id, status, search=None):
     row = db.one("SELECT * FROM distributors WHERE id=?", (int(distributor_id),))
     if not row:
         raise ValueError("distributor not found")
+    if status == "approved" and not row.get("us_confirmed"):
+        raise ValueError("only US-based suppliers can be approved: no US business address confirmed yet "
+                         "(run its check again, or add its US address evidence)")
     if status in ("approved", "rejected"):
         learn(db, row, status)
     db.x("UPDATE distributors SET status=?,last_checked=?,next_check=? WHERE id=?",

@@ -66,7 +66,7 @@ def link_candidates(db, search, budget=None, limit=5, per_candidate=3):
         areas = set(ds.areas_for(f"{c['title']} {c['category'] or ''}"))
         if not areas:
             continue
-        dists = [d for d in db.q("SELECT * FROM distributors WHERE status IN ('approved','vetted') "
+        dists = [d for d in db.q("SELECT * FROM distributors WHERE status IN ('approved','vetted') AND us_confirmed=1 "
                                  "ORDER BY status='approved' DESC, score DESC LIMIT 200")
                  if areas & set(json.loads(d.get("areas") or "[]"))][:per_candidate]
         for d in dists:
@@ -87,7 +87,7 @@ def link_candidates(db, search, budget=None, limit=5, per_candidate=3):
                 try:
                     from . import retail_ops
                     retail_ops.add_supplier(db, {
-                        "candidate_id": c["id"], "supplier_name": d["name"][:160], "supplier_url": url,
+                        "candidate_id": c["id"], "supplier_name": d["name"][:160], "supplier_url": url, "us_based": True,
                         "verified": False, "exact_match": False, "stock_qty": 0, "moq": 1,
                         "notes": f"Found by the distributor scouts (score {d['score']}, {d['status']}). Listing seen at {url}. "
                                  "Confirm price, live stock, MOQ, shipping and authorization before qualifying."})
@@ -168,7 +168,7 @@ def run(db, search, budget=None):
     """Daily: link open product ideas to distributors, then scan one approved distributor's catalog."""
     ensure(db)
     out = {"links": link_candidates(db, search, budget)}
-    for d in db.q("SELECT * FROM distributors WHERE status='approved' ORDER BY score DESC"):
+    for d in db.q("SELECT * FROM distributors WHERE status='approved' AND us_confirmed=1 ORDER BY score DESC"):
         if time.time() - float(db.get_setting(f"dist_scanned_{d['id']}") or 0) > RESCAN_DAYS * 86400:
             out["scan"] = {"domain": d["domain"], **scan_distributor(db, d, search, budget)}
             break

@@ -123,6 +123,7 @@ def test_retail_supplier_requires_supplier_owned_direct_fulfillment():
     supplier = retail_ops.add_supplier(db, {
         "candidate_id": candidate["id"],
         "supplier_name": "Unverified fulfillment model supplier",
+        "country": "US",
         "supplier_url": "https://supplier.example/catalog/item",
         "unit_cost": 30.0,
         "shipping_total": 5.0,

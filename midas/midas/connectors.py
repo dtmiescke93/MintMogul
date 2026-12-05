@@ -329,7 +329,8 @@ class CJDropship(Connector):
     def search(self, keyword):
         tok = _req("POST", "https://developers.cjdropshipping.com/api2.0/v1/authentication/getAccessToken", {},
                    {"apiKey": config.secret("CJ_DROPSHIP_KEY")})["data"]["accessToken"]
-        r = _req("GET", f"https://developers.cjdropshipping.com/api2.0/v1/product/list?productNameEn={urllib.parse.quote(keyword)}&pageSize=10",
+        # US warehouse stock only (countryCode=US): the owner sources from the US.
+        r = _req("GET", f"https://developers.cjdropshipping.com/api2.0/v1/product/list?productNameEn={urllib.parse.quote(keyword)}&pageSize=10&countryCode=US",
                  {"CJ-Access-Token": tok})
         return r.get("data", {}).get("list", [])
 

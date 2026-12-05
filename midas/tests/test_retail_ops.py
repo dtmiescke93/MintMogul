@@ -30,6 +30,7 @@ def supplier(db, cid, verified=True, exact=True, stock=100, fulfillment_model="s
     return retail_ops.add_supplier(db, {
         "candidate_id": cid,
         "supplier_name": "Example Wholesale LLC",
+        "country": "US",
         "supplier_url": "https://supplier.example/product",
         "unit_cost": 30,
         "shipping_total": 10,
@@ -149,6 +150,7 @@ def high_ticket_supplier(db, cid, **overrides):
     data = {
         "candidate_id": cid,
         "supplier_name": "Authorized Commercial Equipment Distributor",
+        "country": "US",
         "supplier_url": "https://authorized-distributor.example/product",
         "unit_cost": 800,
         "shipping_total": 100,
@@ -309,3 +311,16 @@ def test_downside_unprofitable_offer_is_blocked(db):
     assert result["qualified_supplier_matches"] == 0
     assert db.one("SELECT COUNT(*) n FROM retail_handoffs")["n"] == 0
     assert db.one("SELECT status FROM retail_suppliers")["status"] == "needs_review"
+
+
+def test_suppliers_outside_the_us_are_refused_and_unconfirmed_ones_cannot_qualify(tmp_path):
+    import pytest
+    db = DB(tmp_path / "us.db", quiet=True)
+    retail_ops.ensure(db)
+    now = 1.0
+    db.x("""INSERT INTO retail_candidates(marketplace,title,product_url,status,created,updated)
+            VALUES('walmart','Item','https://walmart.com/i','new',?,?)""", (now, now))
+    with pytest.raises(ValueError):
+        retail_ops.add_supplier(db, {"candidate_id": 1, "supplier_name": "Shenzhen Co", "country": "CN"})
+    s = retail_ops.add_supplier(db, {"candidate_id": 1, "supplier_name": "Lead Co"})["supplier"]
+    assert not s["us_based"]

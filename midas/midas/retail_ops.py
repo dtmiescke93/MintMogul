@@ -183,7 +183,8 @@ def ensure(db):
         if "fulfillment_model" not in supplier_columns:
             db.conn.execute("ALTER TABLE retail_suppliers ADD COLUMN fulfillment_model TEXT DEFAULT 'unknown'")
         for column, declaration in (("verified_at", "REAL DEFAULT 0"), ("downside_profit_unit", "REAL DEFAULT 0"),
-                                    ("downside_margin", "REAL DEFAULT 0"), ("break_even_price", "REAL DEFAULT 0")):
+                                    ("downside_margin", "REAL DEFAULT 0"), ("break_even_price", "REAL DEFAULT 0"),
+                                    ("us_based", "INTEGER DEFAULT 0")):
             if column not in supplier_columns:
                 db.conn.execute(f"ALTER TABLE retail_suppliers ADD COLUMN {column} {declaration}")
         db.conn.commit()
@@ -315,6 +316,10 @@ def add_supplier(db, data):
     allowed_fulfillment = {"unknown", "supplier_direct_dropship", "supplier_owned_3pl"}
     if fulfillment_model not in allowed_fulfillment:
         raise ValueError("fulfillment_model must be unknown, supplier_direct_dropship, or supplier_owned_3pl")
+    country = _clean(data.get("country") or "", 40).upper()
+    if country and country not in ("US", "USA", "UNITED STATES"):
+        raise ValueError("US suppliers only: this supplier is based outside the United States")
+    us_based = bool(data.get("us_based")) or country in ("US", "USA", "UNITED STATES")
     now = time.time()
     sid = db.x("""INSERT INTO retail_suppliers(candidate_id,supplier_name,supplier_url,unit_cost,shipping_total,
         stock_qty,moq,lead_days,fulfillment_model,verified,verified_at,exact_match,evidence_url,notes,status,created,updated)
@@ -323,6 +328,7 @@ def add_supplier(db, data):
          max(0,float(data.get("shipping_total") or 0)),stock,moq,max(0,int(data.get("lead_days") or 0)),
          fulfillment_model,int(verified),now if verified else 0,int(exact),evidence,_clean(data.get("notes"),1000),
          "pending_analysis",now,now))
+    db.x("UPDATE retail_suppliers SET us_based=? WHERE id=?", (int(us_based), sid))
     return {"ok": True, "supplier": _row(db.one("SELECT * FROM retail_suppliers WHERE id=?", (sid,)))}
 
 def _capture_rate(db, candidate):
@@ -407,6 +413,8 @@ def _analyse_supplier(db, c, s):
         if proof_count < HIGH_TICKET_MIN_EVIDENCE: flags.append("high-ticket lane requires 3 independent evidence domains")
     if float(s["unit_cost"] or 0) <= 0: flags.append("supplier unit cost missing")
     if not s["verified"]: flags.append("supplier legitimacy and stock not owner-verified")
+    if "us_based" in s.keys() and not s["us_based"]:
+        flags.append("supplier not confirmed US-based (US suppliers only: confirm its US business address)")
     verified_at = float(s["verified_at"] or 0) if "verified_at" in s.keys() else 0
     if not verified_at or time.time() - verified_at > 72 * 3600:
         flags.append("supplier stock/legitimacy verification is missing or older than 72 hours; re-verify before qualification")
@@ -598,6 +606,7 @@ def _external_supplier_hunt(db):
                 continue
             try:
                 add_supplier(db, {'candidate_id': c['id'], 'supplier_name': name, 'supplier_url': source_url,
+                    'us_based': bool(src.get('us_based')),
                     'unit_cost': src.get('cost') or 0, 'shipping_total': src.get('ship') or 0,
                     'stock_qty': 0, 'moq': 1, 'verified': False, 'exact_match': False,
                     'notes': 'Unverified wholesale search lead. URL/reference: ' + marker +

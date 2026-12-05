@@ -1,3 +1,4 @@
+import time
 import json
 
 from midas import distributor_scouts as ds, sourcing_graph as sg
@@ -47,7 +48,7 @@ def test_needs_independent_corroboration_before_vetted(tmp_path):
 def test_owner_decisions_teach_signal_weights(tmp_path):
     db = DB(tmp_path / "w.db", quiet=True)
     ds.ensure(db)
-    db.x("INSERT INTO distributors(name,domain,status,score,signals,areas) VALUES('A','a.com','vetted',80,?,?)",
+    db.x("INSERT INTO distributors(name,domain,status,score,signals,areas,us_confirmed) VALUES('A','a.com','vetted',80,?,?,1)",
          (json.dumps(["resale_cert", "us"]), json.dumps(["sports"])))
     before = ds._weights(db)["resale_cert"]
     ds.set_status(db, 1, "approved", search=lambda q, n=8: [])
@@ -79,7 +80,8 @@ def test_products_and_distributors_link_both_ways(tmp_path):
     from midas import retail_ops
     retail_ops.ensure(db)
     ds.ensure(db)
-    db.x("INSERT INTO distributors(name,domain,status,score,areas,signals) VALUES('Lakeshore','lakeshoreteam.com','approved',85,?,'[]')",
+    db.x("INSERT INTO distributors(name,domain,status,score,areas,signals,us_confirmed) "
+         "VALUES('Lakeshore','lakeshoreteam.com','approved',85,?,'[]',1)",
          (json.dumps(["sports"]),))
     now = 1.0
     db.x("""INSERT INTO retail_candidates(marketplace,title,category,product_url,status,created,updated)
@@ -110,3 +112,30 @@ def test_verify_reads_the_distributors_own_site_with_obscura(tmp_path):
     flags = json.loads(row["red_flags"])
     # own-site claims add signals / red flags but never count as independent corroboration
     assert row["confidence"] == 1 and flags
+
+
+def test_us_evidence_needs_a_us_business_address():
+    assert ds.us_evidence("Lakeshore Supply, 1200 W Lake St, Chicago, IL 60607")[0] == "address"
+    assert ds.us_evidence("Acme Wholesale LLC, Dallas, Texas 75201")[0] == "address"
+    assert ds.us_evidence("We ship to the USA from our Shenzhen factory")[0] is None   # shipping there isn't being there
+    level, overseas = ds.us_evidence("Factory in Yiwu, sells to USA retailers")
+    assert level != "address" and overseas
+    assert ds.us_evidence("x", "https://www.bbb.org/us/il/chicago/acme")[0] == "address"
+
+
+def test_overseas_supplier_is_flagged_never_vetted_and_cannot_be_approved(tmp_path):
+    db = DB(tmp_path / "o.db", quiet=True)
+    ds.ensure(db)
+    now = time.time()
+    db.x("""INSERT INTO distributors(name,domain,url,areas,score,us_confirmed,status,found_by,evidence,first_seen,
+            last_checked,signals,sources,confidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+         ("Global Sports Supply", "globalsports.example", "https://globalsports.example", '["sports"]', 75, 0, "lead",
+          "sports", "{}", now, now, '["wholesale","us"]', '["globalsports.example"]', 1))
+    row = db.one("SELECT * FROM distributors WHERE domain='globalsports.example'")
+    search = _fake({"BBB": [{"title": "Global Sports Supply reviews", "url": "https://reviews.example.org/g",
+                             "snippet": "Global Sports Supply wholesale, factory in Guangzhou, ships to USA. Est. 2010"}]})
+    out = ds.verify(db, row, search=search, reader=lambda u, dump="text", timeout=20: "")
+    assert out["status"] == "flagged" and out["us_confirmed"] == 0 and "based overseas" in out["red_flags"]
+    import pytest
+    with pytest.raises(ValueError):
+        ds.set_status(db, out["id"], "approved")

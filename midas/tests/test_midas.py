@@ -1343,7 +1343,7 @@ def test_walmart_gaps_source_wholesale_only_and_wait_for_yes(tmp_path):
     def search(q):
         return [{"title": "Amazon.com: Pet Fountain", "url": "https://www.amazon.com/x", "snippet": "$12.00"},
                 {"title": "PetSupply Wholesale Distributor", "url": "https://petsupplywholesale.example/f",
-                 "snippet": "Wholesale price $14.50 per unit, dropship available"}]
+                 "snippet": "Wholesale price $14.50 per unit, dropship available. Dallas, TX 75201"}]
     r = W.scan(db, wm=WM(), search=search, cj=False)
     q = db.get_setting("walmart_gaps")
     assert r["added"] == 1 and len(q) == 1 and q[0]["best_source"]["url"].startswith("https://petsupplywholesale")
@@ -1364,7 +1364,7 @@ def test_walmart_gap_uses_walmart_warehouse_only_within_stock_budget(tmp_path):
                                                    "gtin": "0009", "price": 34.99, "weight": 2.0}]
         def restock(self): return [{"gtin": "0009", "suggestedUnits": 40}]
     search = lambda q: [{"title": "HomeGoods Wholesale Supply", "url": "https://hgwholesale.example/p",
-                         "snippet": "Wholesale case price $9.00 per unit"}]
+                         "snippet": "Wholesale case price $9.00 per unit. Columbus, OH 43215"}]
     assert W.scan(db, wm=WM(), search=search, cj=False)["added"] == 0     # wholesale needs stock money: none yet
     db.set_setting("wfs_max_spend", 100)
     W.scan(db, wm=WM(), search=search, cj=False)
@@ -1697,3 +1697,13 @@ def test_replica_engine_mines_every_line_and_feeds_makers(tmp_path):
     (tmp_path / "app.js").write_text("const PropwireExport = 1")
     assert ok and not RP.preflight(str(tmp_path), ["Propwire"])[0]
 
+
+
+def test_walmart_gaps_skip_suppliers_without_us_evidence():
+    from midas import walmart_gaps as W
+    search = lambda q: [{"title": "Global Wholesale Factory", "url": "https://gwf.example/p",
+                         "snippet": "Wholesale price $3.00, factory in Shenzhen, ships to USA"},
+                        {"title": "Ohio Wholesale Supply", "url": "https://ows.example/p",
+                         "snippet": "Wholesale price $5.00. Columbus, OH 43215"}]
+    out = W.find_sources({"title": "Pour over set", "brand": ""}, search=search)
+    assert [o["url"] for o in out] == ["https://ows.example/p"] and out[0]["us_based"]
