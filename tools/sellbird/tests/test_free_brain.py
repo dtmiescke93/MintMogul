@@ -193,3 +193,17 @@ def test_free_is_the_default_provider_outside_the_test_suite(monkeypatch):
     monkeypatch.delenv("SELLBIRD_DEFAULT_PROVIDER", raising=False)
     assert BrainConfig().provider == "free"
     assert BrainConfig(provider="claude").provider == "claude"
+
+
+def test_shared_skills_are_added_when_on(monkeypatch):
+    import types
+    from sellbird import free_brain
+    mesh = types.SimpleNamespace(MARK="Expert playbook",
+                                 addition=lambda prompt, job: f"Expert playbook 'cold-email' for {job}",
+                                 observe=lambda *a, **k: None)
+    monkeypatch.setattr(free_brain, "_mesh", lambda: mesh)
+    out = free_brain._with_skills("Write the first email to Dana.", agent="writer")
+    assert out.startswith("Expert playbook 'cold-email' for cold_email") and out.endswith("Write the first email to Dana.")
+    assert free_brain._with_skills(out, agent="writer") == out          # never added twice
+    monkeypatch.setattr(free_brain, "_mesh", lambda: None)
+    assert free_brain._with_skills("x", agent="writer") == "x"

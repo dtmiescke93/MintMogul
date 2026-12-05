@@ -23,3 +23,9 @@ What changed: Sellbird thinks with free and open-weight models by default
 ## Humanizer on by default (MintMogul)
 
 - `sellbird/humanize.py`, `sellbird/config.py`: the Humanizer editing pass runs on every draft unless `writer.humanizer: false` or `SELLBIRD_HUMANIZER=off`; the skill text falls back to the repo copy in `vendor/playbooks/humanizer/humanizer.md`.
+
+## Shared MintMogul skills (skillmesh)
+
+- `sellbird/free_brain.py`: when Sellbird runs inside the MintMogul repo, every free-brain prompt gets the same expert
+  skills the rest of the project uses (hq.skillmesh: cold email, copywriting, prospecting...) and each call's result is
+  logged for MintMogul's toolsense learning. `SELLBIRD_SKILLS=off` turns it off; tests run with it off.

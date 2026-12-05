@@ -303,6 +303,12 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
     private=True keeps the request off the no-key public services (customer data, sales, anything personal)."""
     if isinstance(messages, str):
         messages = [{"role": "user", "content": messages}]
+    try:                                    # project-wide: every call gets its skills + the learned brief
+        from hq import skillmesh
+        messages = skillmesh.enrich(messages)
+    except Exception:
+        pass
+    _t0 = time.time()
     budget = int(_env("BRAIN_MAX_INPUT_CHARS", "60000"))
     if sum(len(m["content"]) for m in messages if isinstance(m.get("content"), str)) > budget:
         messages = [dict(m, content=compact(m["content"], budget // max(1, len(messages))))
@@ -312,6 +318,12 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
         if r:
             return r
     got = _attempt(_candidates(task, providers, private), messages, temperature, max_tokens, json_mode)
+    try:
+        from hq import skillmesh
+        skillmesh.observe("model", f"{got[2]}/{got[3]}" if got else "none", bool(got), (time.time() - _t0) * 1000,
+                          variant=task)
+    except Exception:
+        pass
     if not got:
         return None, None
     text, fin, p, m = got

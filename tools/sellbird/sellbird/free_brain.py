@@ -266,14 +266,53 @@ class FreeTransport:
 
     async def __call__(self, prompt: str, *, agent: str = "", task: str = "",
                        timeout: float = 300, expect_json: bool = False) -> str:
+        prompt = _with_skills(prompt, agent, task)
+        t0 = time.time()
         text, route, usage = await asyncio.to_thread(
             self.router.chat, prompt, json_mode=expect_json, timeout=timeout)
         self.last_route, self.last_usage = route, usage
+        _observe(route, bool(text), t0, agent or task)
         if text:
             logger.debug(f"Free brain answered via {route} ({agent}/{task})")
         else:
             logger.warning(f"Free brain: no free model answered ({agent}/{task}).")
         return text
+
+
+def _mesh():
+    """MintMogul's project-wide skill layer (hq.skillmesh), when Sellbird runs inside the MintMogul repo."""
+    if os.getenv("SELLBIRD_SKILLS", "on").strip().lower() in ("0", "off", "false", "no"):
+        return None
+    try:
+        import sys
+        from pathlib import Path
+        root = str(Path(__file__).resolve().parents[3])
+        if root not in sys.path:
+            sys.path.append(root)
+        from hq import skillmesh
+        return skillmesh
+    except Exception:
+        return None
+
+
+def _with_skills(prompt: str, agent: str = "", task: str = "") -> str:
+    """Same expert skills every MintMogul brain gets (cold email, copywriting, prospecting, humanizer...)."""
+    mesh = _mesh()
+    if not mesh or not isinstance(prompt, str) or mesh.MARK in prompt:
+        return prompt
+    job = "cold_email" if any(w in f"{agent} {task}".lower() for w in ("writer", "email", "draft", "followup",
+                                                                         "reply")) else None
+    try:
+        add = mesh.addition(prompt, job)
+    except Exception:
+        add = ""
+    return f"{add}\n\n---\n\n{prompt}" if add else prompt
+
+
+def _observe(route: str, ok: bool, t0: float, variant: str = "") -> None:
+    mesh = _mesh()
+    if mesh:
+        mesh.observe("model", f"sellbird:{route or 'none'}", ok, (time.time() - t0) * 1000, variant=variant)
 
 
 class FreeQuotaClient:

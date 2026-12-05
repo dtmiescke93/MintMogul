@@ -260,6 +260,15 @@ def _needs(db, key):
     return {"leads": lead, "trusted": trusted}
 
 
+def _brief(db):
+    try:
+        from . import toolsense
+        b = toolsense.saved_brief(db)
+        return f"\n\n{b}" if b else ""
+    except Exception:
+        return ""
+
+
 def promote(db, picks, top=5, ask=None):
     """Across every team: the council chooses (if any AI is available), winners become opportunities."""
     if not picks:
@@ -273,7 +282,8 @@ def promote(db, picks, top=5, ask=None):
             voted = council.deliberate(
                 db, "scout_team_pick",
                 f"Pick the products most likely to sell profitably on US marketplaces from these vetted-supplier "
-                f"items. Answer JSON {{\"items\": [{{\"title\": exact title, \"why\": short reason}}]}}.\n{listing}",
+                f"items. Answer JSON {{\"items\": [{{\"title\": exact title, \"why\": short reason}}]}}.\n{listing}"
+                + _brief(db),
                 "real buyer demand, margin after fees, low return/complaint risk, genuine and unbranded or authorized",
                 ask=ask)
             if voted:
@@ -338,6 +348,12 @@ def run(db, search=None, teams=None, rng=None, reader=None, ask=None):
         r["best"] = ranked[:3]
         picks += [dict(x, industry=key) for x in ranked]
         rounds.append(r)
+        try:
+            from . import toolsense
+            found = (len(r.get("finder") or []) if isinstance(r.get("finder"), list) else toolsense.size_of(r.get("finder")))
+            toolsense.record(db, "team", key, True, 0, found + len(ranked), variant="round")
+        except Exception:
+            pass
     picks.sort(key=lambda x: -x["score"])
     promoted = promote(db, picks, ask=ask)
     db.set_setting("scout_teams_last", {"ts": time.time(), "teams": [r["industry"] for r in rounds],

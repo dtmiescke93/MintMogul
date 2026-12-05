@@ -73,3 +73,45 @@ def test_hallmark_design_check(tmp_path):
     assert design_check.latest(db)
     assert any(t["kind"] == "design_fix" for t in db.get_setting("_human_tasks"))
     assert design_check.run(db, ask=ask) == {"skipped": "ran this week"}
+
+
+def test_toolsense_learns_and_briefs(tmp_path):
+    import random
+    from midas import toolsense
+    from midas.db import DB
+    db = DB(str(tmp_path / "t.db"))
+    for _ in range(6):
+        toolsense.record(db, "feed", "walmart", True, 300, 12)
+        toolsense.record(db, "feed", "bestbuy", False, 900, 0, note="401 bad key")
+    order = toolsense.rank(db, "feed", ["bestbuy", "walmart", "etsy"], random.Random(1))
+    assert order.index("walmart") < order.index("bestbuy") and order[-1] == "bestbuy"   # failing feed rests last
+    oid = db.insert("opportunities", title="Dino book", avenue="pod", source="scout_teams", status="launched")
+    db.insert("products", name="Dino book", avenue="pod", opportunity_id=oid, revenue=120.0,
+              data={"skills": ["copywriting", "ad-creative"]})
+    r = toolsense.learn(db)
+    assert r["credited"] >= 2
+    b = toolsense.brief(db)
+    assert "walmart" in b and "bestbuy" in b and "failing" in b and "scout_teams" in b
+    assert db.get_setting("toolsense_brief")["text"] == b
+    assert any(s["name"] == "copywriting" for s in toolsense.stats(db, "skill"))
+
+
+def test_skillmesh_reaches_every_brain(monkeypatch, tmp_path):
+    from hq import playbooks, skillmesh
+    monkeypatch.setenv("SKILLMESH", "on")
+    monkeypatch.setattr(skillmesh, "DATA", tmp_path)
+    monkeypatch.setattr(skillmesh, "BRIEF", tmp_path / "b.txt")
+    monkeypatch.setattr(skillmesh, "LOG", tmp_path / "l.jsonl")
+    assert playbooks.guess_job("find winning products from distributors") == "research"
+    assert playbooks.guess_job("write a cold email to a gym owner") == "cold_email"
+    skillmesh.save_brief("WHAT WORKS BEST: + walmart feed")
+    msgs = [{"role": "system", "content": "You are a scout."},
+            {"role": "user", "content": "Research winning products for pet owners this month and rank them."}]
+    out = skillmesh.enrich(msgs)
+    assert skillmesh.MARK in out[0]["content"] and "walmart feed" in out[0]["content"]
+    assert skillmesh.enrich(out) == out                                   # never twice
+    skillmesh.observe("model", "groq/llama", True, 120)
+    rows = skillmesh.drain()
+    assert rows and rows[0]["name"] == "groq/llama" and not (tmp_path / "l.jsonl").exists()
+    monkeypatch.setenv("SKILLMESH", "off")
+    assert skillmesh.enrich(msgs) == msgs

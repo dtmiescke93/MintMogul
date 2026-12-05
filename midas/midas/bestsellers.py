@@ -268,13 +268,19 @@ def collect(db, fetchers=None):
     """Run every API feed that is configured. Returns {feed: count | 'not set up' | 'error: ...'}."""
     fetchers = fetchers or {}
     out = {}
-    for name, fn in API.items():
+    from . import toolsense
+    for name in toolsense.rank(db, "feed", list(API)):           # learned order: best feeds first
+        fn = API[name]
+        t0 = time.time()
         try:
             items = fn(db, fetchers.get(name)) if name in fetchers else fn(db)
         except Exception as e:  # noqa: BLE001
             out[name] = f"error: {str(e)[:80]}"
+            toolsense.record(db, "feed", name, False, (time.time() - t0) * 1000, note=str(e)[:150])
             continue
         out[name] = "not set up" if items is None else _record(db, name, items)
+        if items is not None:
+            toolsense.record(db, "feed", name, True, (time.time() - t0) * 1000, float(len(items or [])))
     return out
 
 

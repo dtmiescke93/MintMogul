@@ -237,6 +237,8 @@ class Engine:
                 from . import program_brain
                 g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
                 g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
+                from . import toolsense
+                g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
                 from . import design_check
                 g("design_check", design_check.run, db)       # weekly Hallmark audit of every public page
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
@@ -353,6 +355,13 @@ class Engine:
         channel = "simulated"
         d = jd(product)
         d["listing"] = listing
+        try:                                             # which expert skills wrote this product's listing + ads
+            from . import llm as _llm
+            _llm._freebrain()
+            from hq import playbooks as _pb
+            d["skills"] = sorted(set(_pb.LAST.get("listing", []) + _pb.LAST.get("ad", [])))
+        except Exception:
+            pass
         need = guardrails.compliance(opp["title"], opp.get("niche") or "", "", opp["avenue"])
         if need and s["mode"] == "live" and not self.lab:
             # legal, with conditions: certificate / category approval / license first, then it can sell

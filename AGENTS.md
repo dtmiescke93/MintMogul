@@ -1,0 +1,17 @@
+# MintMogul / Goldloop: project rules for anyone (person or AI) changing this repo
+
+## Whole-project rule
+Anything added to the project is added for ALL of it. A new skill, tool, data source or learning loop must reach
+every brain and worker, not one module:
+
+- Skills: put the repo/files under vendor/ and register the pack in hq/playbooks.py (ROOT or EXTRA) and the jobs
+  in JOBS / GUESS. hq/skillmesh.py then gives them to every AI call: hq.freebrain (HQ agents), midas.llm (MIDAS)
+  and Sellbird's free brain.
+- Learning: report results with midas.toolsense.record (MIDAS) or hq.skillmesh.observe (anywhere else). toolsense
+  learns from them daily and its brief reaches every brain through skillmesh.
+- Public text goes through midas/voice.py (humanizer). Public pages are checked by midas/design_check.py (Hallmark).
+- CI and deploy check out submodules, so linked skill repos ship with the code.
+
+## Standing rules
+Keys only in GitHub secrets. No ad spend before real sales. US suppliers by default. No stealth scraping, robots.txt
+always obeyed. Nothing public or paid without the owner's yes.

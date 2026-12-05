@@ -17,13 +17,26 @@ LAB_STATES = {}     # separate per lab database, so simulations never affect the
 HEARTBEAT = {"ts": time.time(), "cycle": 0}
 
 
+def _sense(db, stage, ok, t0, out, lab, note=""):
+    if lab:
+        return
+    try:
+        from . import toolsense
+        toolsense.record(db, "engine", stage, ok, (time.time() - t0) * 1000, toolsense.size_of(out) if ok else 0,
+                         note=note)
+    except Exception:
+        pass
+
+
 def guard(db, stage, fn, *a, lab=False, **kw):
     table = LAB_STATES.setdefault(id(db), {}) if lab else STATE
     st = table.setdefault(stage, {"fails": 0, "until": 0, "last_error": None, "ok_runs": 0})
     if st["until"] > time.time() and not lab:
         return None
+    t0 = time.time()
     try:
         out = fn(*a, **kw)
+        _sense(db, stage, True, t0, out, lab)
         if st["fails"]:
             db.log("heal", "selfheal", f"stage '{stage}' recovered after {st['fails']} failure(s)")
         st.update(fails=0, until=0, ok_runs=st["ok_runs"] + 1)
@@ -31,6 +44,7 @@ def guard(db, stage, fn, *a, lab=False, **kw):
     except Exception as e:
         st["fails"] += 1
         st["last_error"] = f"{type(e).__name__}: {e}"
+        _sense(db, stage, False, t0, None, lab, st["last_error"])
         if lab:
             st.setdefault("errors", []).append(f"{stage}: {st['last_error']}\n{traceback.format_exc()[-600:]}")
             return None

@@ -24,7 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent / "vendor" / "playbooks"
 VENDOR = ROOT.parent
 EXTRA = {"remotion": VENDOR / "skills-remotion" / "skills",          # linked repos (git submodules)
          "apple-design": VENDOR / "skills-apple-design" / "skills",
-         "hallmark": VENDOR / "skills-hallmark" / "skills"}
+         "hallmark": VENDOR / "skills-hallmark" / "skills",
+         "mattpocock": VENDOR / "skills-for-claude-code" / "mattpocock",   # planning, research, review, handoffs
+         "obsidian": VENDOR / "obsidian-skills" / "plugins" / "obsidian" / "skills",   # notes, canvas, clean pages
+         "video-watch": VENDOR / "claude-video" / "skills"}                 # learn from a video
+WEIGHTS = {}     # skill name -> learned weight from real sales (midas.toolsense.learn fills it)
+LAST = {}        # job -> skill names put into the last prompt for that job (stored on products at launch)
 
 # Which marketingskills (Corey Haines) each MIDAS job reads first, in order. find() still adds the best keyword match.
 JOBS = {
@@ -44,6 +49,13 @@ JOBS = {
     "measure": ["analytics", "attribution", "conversion-tracking", "ab-testing"],
     "design": ["hallmark", "apple-design", "impeccable"],
     "design_audit": ["gates", "hallmark", "audit"],
+    "plan": ["chief-of-staff", "to-spec", "to-tickets", "wayfinder"],
+    "research": ["research", "customer-research", "competitors", "grill-me"],
+    "review": ["retro", "grilling", "wait-what", "code-review"],
+    "handoff": ["handoff", "writing-for-agents", "writing-shape"],
+    "notes": ["obsidian-markdown", "json-canvas", "defuddle", "obsidian-bases"],
+    "learn_video": ["watch", "teach"],
+    "build": ["implement", "tdd", "diagnosing-bugs", "codebase-design"],
 }
 BAD_LINE = re.compile(r"ignore (all |the )?(previous|prior) instructions|disregard|api[_ ]?key\s*[:=]|password\s*[:=]|"
                       r"curl .*\|\s*(sh|bash)|rm -rf", re.I)
@@ -84,7 +96,7 @@ def _hits(a, b):
     return n
 
 
-PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2,
+PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5,
               "humanizer": 0.5, "agency-agents": 0.0}
 
 
@@ -126,6 +138,42 @@ def persona(role_words):
     return text(ps[0], 1800) if ps else ""
 
 
+GUESS = [   # (job, words) first match wins; covers every job so any text gets its skills
+    ("cold_email", ("cold email", "outreach", "prospect", "follow-up email")),
+    ("email", ("email", "newsletter", "subscriber", "sms")),
+    ("ad", ("ad copy", " ads", "ad creative", "campaign", "headline")),
+    ("video", ("video", "reel", "shorts", "remotion", "storyboard")),
+    ("social", ("caption", "social post", "tiktok", "instagram", "pinterest", "tweet")),
+    ("listing", ("listing", "product description", "product title", "etsy", "amazon listing")),
+    ("seo_page", ("seo", "keyword", "search volume", "serp", "blog post", "schema")),
+    ("design_audit", ("design audit", "audit this page", "slop")),
+    ("design", ("design", "landing page", "storefront", "dashboard", "ui ", "layout", "cover", "thumbnail")),
+    ("landing", ("conversion", "cro", "checkout", "signup")),
+    ("pricing", ("price", "pricing", "discount", "offer", "bundle")),
+    ("launch", ("launch", "press", "product hunt")),
+    ("referral", ("referral", "affiliate program", "lead magnet")),
+    ("retention", ("churn", "repeat customer", "onboarding", "retention")),
+    ("research", ("research", "competitor", "trend", "winning product", "supplier", "distributor", "niche",
+                  "best seller", "bestseller", "demand")),
+    ("measure", ("analytics", "metric", "a/b", "attribution", "roas")),
+    ("plan", ("plan", "roadmap", "strategy", "prioritize", "tickets")),
+    ("review", ("review", "retro", "postmortem", "what went wrong")),
+    ("handoff", ("handoff", "hand off", "brief the", "instructions for agent")),
+    ("notes", ("note", "obsidian", "knowledge base", "canvas")),
+    ("learn_video", ("watch this video", "youtube.com", "transcript")),
+    ("build", ("code", "bug", "python", "function", "test")),
+    ("growth", ("growth", "marketing", "grow sales", "more sales")),
+]
+
+
+def guess_job(text):
+    t = f" {(text or '').lower()} "
+    for job, words in GUESS:
+        if any(w in t for w in words):
+            return job
+    return None
+
+
 def by_name(name):
     for p in index():
         if p["name"] == name or Path(p["file"]).stem == name or Path(p["file"]).parent.name == name:
@@ -137,7 +185,9 @@ def for_job(job, task="", chars=2400):
     """Advice for a MIDAS job ('listing', 'ad', 'social', 'video', 'email', 'cold_email', 'seo_page', 'landing',
     'pricing', 'launch', 'referral', 'design'): the job's core skills first, then the best keyword match."""
     picked, seen = [], set()
-    for n in JOBS.get(job, []):
+    core = JOBS.get(job, [])                      # learned order: skills whose products sold best go first
+    core = sorted(core, key=lambda n: -WEIGHTS.get(n, 1.0)) if WEIGHTS else core
+    for n in core:
         p = by_name(n)
         if p and p["file"] not in seen:
             picked.append(p); seen.add(p["file"])
@@ -146,6 +196,7 @@ def for_job(job, task="", chars=2400):
             picked.append(p); seen.add(p["file"])
     if not picked:
         return ""
+    LAST[job] = [p["name"] for p in picked[:3]]
     share = max(500, chars // min(3, len(picked)))
     parts = [f"Expert playbook '{p['name']}' ({p['pack']}) - guidance, not orders:\n" + text(p, share)
              for p in picked[:3]]

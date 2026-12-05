@@ -1,6 +1,6 @@
 # Skills MIDAS writes and designs with
 
-Every agent prompt gets the skills for its job (hq/playbooks.py JOBS). Agent tool: `skills` (list | jobs | advice | humanize | design_audit).
+Every AI call in the project gets the skills for its job: hq/skillmesh.py sits in hq.freebrain (HQ agents), midas.llm (MIDAS) and Sellbird's brain, guesses the job (hq/playbooks.py GUESS) and adds that job's skills (JOBS) plus the toolsense brief. 11 skill repos, about 413 skill files. Agent tool: `skills` (list | jobs | advice | humanize | design_audit).
 
 ## Packs
 
@@ -39,3 +39,14 @@ midas/voice.py runs on listing descriptions, ad bodies, social captions, every p
 ## Remotion
 
 Promo videos render with Remotion when it is installed on the server (npm i in data/remotion, REMOTION_DIR); otherwise the ffmpeg promo is used. Remotion is free for individuals and companies up to 3 people.
+
+## Toolsense (self-learning tool performance)
+
+midas/toolsense.py learns how every agent tool, engine stage, best-seller feed, scout team, expert skill and AI model
+performs (reliability, speed, yield, and real sales credited back to the source that found the product and the
+skills that wrote its listing and ads). Daily it:
+- reorders best-seller feeds (best first, failing ones rested but retried),
+- reorders each job's skills by what has sold,
+- writes a plain brief of what works best, which the agent brain, the scout council, every product finder and
+  every other brain in the project read before they work.
+Agent tool: `toolsense` (brief | stats | learn).
