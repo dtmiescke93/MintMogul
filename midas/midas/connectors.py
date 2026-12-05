@@ -206,7 +206,7 @@ class MetaCatalog(Connector):
         G = "https://graph.facebook.com/" + (config.secret("META_API_VERSION") or "v23.0")
         item = {"id": f"ml-{product['id']}", "title": product["name"][:150], "description": (description or product["name"])[:5000],
                 "availability": "in stock", "condition": "new", "price": f"{float(product.get('price') or 0):.2f} USD",
-                "link": link, "image_link": image_url, "brand": config.secret("BRAND_NAME") or "Wigglebee"}
+                "link": link, "image_link": image_url, "brand": config.secret("STORE_BRAND") or config.secret("BRAND_NAME") or "Wigglebee"}
         data = urllib.parse.urlencode({"access_token": config.secret("META_ACCESS_TOKEN"), "item_type": "PRODUCT_ITEM",
                                        "allow_upsert": "true",
                                        "requests": json.dumps([{"method": "UPDATE", "data": item}])}).encode()
@@ -514,7 +514,7 @@ class EBay(Connector):
                         "location": {"address": {"city": m.group(1).strip().split(",")[-1].strip(),
                                                  "stateOrProvince": m.group(2), "postalCode": m.group(3),
                                                  "country": "US"}},
-                        "locationTypes": ["WAREHOUSE"], "name": "MIDAS ship-from", "merchantLocationStatus": "ENABLED"})
+                        "locationTypes": ["WAREHOUSE"], "name": (config.secret("STORE_BRAND") or "MIDAS") + " ship-from", "merchantLocationStatus": "ENABLED"})
                     done.append("ship-from location created")
                 except Exception as e:  # noqa: BLE001 - it may already exist
                     done.append(f"ship-from location: {str(e)[:60]}")
