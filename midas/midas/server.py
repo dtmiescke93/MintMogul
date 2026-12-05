@@ -1,7 +1,7 @@
 """HTTP server: JSON API + dashboard. Stdlib only."""
 import base64
 import hmac
-import html
+import html as _html
 import json
 import mimetypes
 import time
@@ -374,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return None
             ok, msg = ebay_oauth.callback((qs.get("code") or [""])[0], (qs.get("state") or [""])[0])
-            page = f"<!doctype html><meta name=viewport content='width=device-width'><h2>{'Done' if ok else 'Not connected'}</h2><p>{html.escape(msg)}</p>"
+            page = f"<!doctype html><meta name=viewport content='width=device-width'><h2>{'Done' if ok else 'Not connected'}</h2><p>{_html.escape(msg)}</p>"
             return self._send(200 if ok else 400, page.encode(), "text/html; charset=utf-8")
         if u.path == "/ebay/account-deletion":          # public: eBay's endpoint verification challenge
             from . import ebay_compliance
