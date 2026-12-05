@@ -232,6 +232,8 @@ class Engine:
                 g("experiments", experiments.run, db)        # call A/B test winners (price, title, ad copy)
                 from . import amplifier
                 g("amplifier", amplifier.run, db)            # find top sellers and market them hard (no extra spend)
+                from . import commission_lane
+                g("commission_lane", commission_lane.promote, db)  # vetted commission products (sellers ship them)
                 from . import program_brain
                 g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
                 g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
