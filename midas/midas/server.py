@@ -372,6 +372,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "auth"})
             route = {
                 "/api/overview": lambda: overview(),
+                "/api/earnings": lambda: __import__("midas.earnings", fromlist=["report"]).report(
+                    get_db(), int(q.get("days") or 0) or None),
                 "/api/retail": lambda: retail_ops.snapshot(get_db()),
                 "/api/commerce-loop": lambda: commerce_loop.snapshot(get_db()),
                 "/api/programs": lambda: programs_payload(),

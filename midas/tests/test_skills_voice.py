@@ -324,3 +324,26 @@ def test_commissions_from_every_network(monkeypatch, tmp_path):
                                                             "earnings.csv")["booked"] == 0
     s = commissions.summary(db)
     assert s["api_connected"]["clickbank"] and "amazon_associates" in s["report_upload_networks"]
+
+
+def test_earnings_report_by_source_item_and_total(tmp_path):
+    from midas import commissions, earnings, sales_sync
+    from midas.db import DB
+    db = DB(str(tmp_path / "e.db"))
+    db.insert("products", name="Dino Coloring Book", avenue="kdp_books", status="testing")
+    sales_sync.record_sale(db, "Dino Coloring Book", 4.10, 1, "KDP", sale_id="k1")
+    sales_sync.record_sale(db, "Dino Coloring Book", 4.10, 1, "KDP", sale_id="k2")
+    commissions.book(db, "clickbank", [{"id": "CB1", "title": "Keto Plan", "amount": 31.5, "status": "approved"}])
+    commissions.book(db, "impact", [{"id": "I1", "title": "Walmart", "amount": 4.0, "status": "approved"},
+                                    {"id": "I2", "title": "Best Buy", "amount": 9.0, "status": "pending"}])
+    commissions.book(db, "impact", [{"id": "I1", "title": "Walmart", "amount": 4.0, "status": "reversed"}])
+    db.book(0, "revenue", 99.0, simulated=True, note="lab sale: fake")          # simulated money never counts
+    r = earnings.report(db)
+    src = {d["source"]: d for d in r["by_source"]}
+    assert src["KDP"]["earned"] == 8.2 and src["KDP"]["top_items"][0]["item"] == "Dino Coloring Book"
+    assert src["commission:clickbank"]["earned"] == 31.5
+    assert src["commission:impact"]["earned"] == 0 and src["commission:impact"]["reversed"] == 4.0
+    assert src["commission:impact"]["pending"] == 9.0
+    assert r["total_earned"] == 39.7 and r["total_pending"] == 9.0
+    assert r["sales_earned"] == 8.2 and r["commissions_earned"] == 31.5
+    assert r["by_item"][0]["item"] == "Keto Plan" and "$39.70 earned" in r["text"]

@@ -31,7 +31,11 @@ def build(db, now=None):
 def send(db):
     from . import notify
     s = build(db)
-    lines = [f"Sales this week: ${s['revenue_7d']:.2f}"]
+    try:                                   # every source + the total for all together (commissions included)
+        from . import earnings
+        lines = earnings.report(db, days=7)["text"].splitlines()
+    except Exception:
+        lines = [f"Sales this week: ${s['revenue_7d']:.2f}"]
     if s["grow"]:
         lines.append("Grow: " + ", ".join(s["grow"]))
     if s["drop"]:
