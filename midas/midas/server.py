@@ -250,9 +250,11 @@ def _run_job(name, fn):
 
 
 def _dashboard_password():
-    """DASHBOARD_PASSWORD (Fly deploy) or MIDAS_DASHBOARD_PASSWORD (Oracle deploy copies secrets by their own name).
+    """DASHBOARD_PASSWORD (Fly deploy) or MIDAS_DASHBOARD_PASSWORD (Oracle deploy copies secrets by their own name),
+    else the owner's MINTMOGUL_OWNER_TOKEN (one owner secret for both apps).
     Too-short passwords are refused: the dashboard then stays private to the server instead of opening weakly."""
-    pw = config.secret("DASHBOARD_PASSWORD") or config.secret("MIDAS_DASHBOARD_PASSWORD") or ""
+    pw = (config.secret("DASHBOARD_PASSWORD") or config.secret("MIDAS_DASHBOARD_PASSWORD")
+          or config.secret("MINTMOGUL_OWNER_TOKEN") or "")
     return pw if len(str(pw)) >= 12 else ""
 
 
@@ -775,7 +777,7 @@ def serve(host=None, port=8787):
     if host is None:
         # safe default: only this machine can reach the dashboard unless a password protects it
         host = "0.0.0.0" if _dashboard_password() else "127.0.0.1"
-    if host not in ("127.0.0.1", "localhost") and not config.secret("DASHBOARD_PASSWORD"):
+    if host not in ("127.0.0.1", "localhost") and not _dashboard_password():
         print("  WARNING: dashboard is reachable from the network WITHOUT a password. "
               "Set DASHBOARD_PASSWORD in Settings or data/secrets.json.", flush=True)
     httpd = ThreadingHTTPServer((host, port), Handler)
