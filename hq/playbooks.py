@@ -13,6 +13,9 @@
                     tokens that fully do the job; review / audit / debt skills. Every code-writing agent reads it
   caveman           JuliusBrussee/caveman (Apache-2.0, linked repo): terse internal voice, compress skills
                     (hq.tokensaver uses its rules for internal calls only, never customer text)
+  nvidia            NVIDIA/skills (Apache-2.0 / CC-BY-4.0), selected: ethos (agent purpose + boundaries),
+                    nemotron-policy-generator (content-safety policies), nemotron-speech (TTS / ASR / translation),
+                    data-designer (synthetic test data), nemo-retriever + retrieval recipes (embed / rerank search)
   hallmark          Nutlope/hallmark (MIT, linked repo): anti-AI-slop design rules, 60+ gate slop test, page
                     macrostructures; verbs build / audit / redesign / study. Store pages, landing pages, dashboard
   apple-design      Apple design skill (vendor/skills-apple-design, MIT; Apple HIG notes stay Apple's): clarity,
@@ -61,6 +64,11 @@ JOBS = {
     "handoff": ["handoff", "writing-for-agents", "writing-shape"],
     "notes": ["obsidian-markdown", "json-canvas", "defuddle", "obsidian-bases"],
     "learn_video": ["watch", "teach"],
+    "agent_charter": ["ethos-write", "ethos-explore", "ethos-orchestrate"],
+    "safety": ["nemotron-policy-generator"],
+    "voice": ["nemotron-speech"],
+    "test_data": ["data-designer"],
+    "search_index": ["nemo-retriever", "nemotron-retrieval-recipes"],
     "build": ["ponytail", "implement", "diagnosing-bugs"],
     "code_review": ["ponytail-review", "code-review"],
     "code_audit": ["ponytail-audit", "ponytail-debt"],
@@ -104,7 +112,7 @@ def _hits(a, b):
     return n
 
 
-PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0, "caveman": 0.3,
+PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0, "caveman": 0.3, "nvidia": 0.6,
               "humanizer": 0.5, "agency-agents": 0.0}
 
 
@@ -171,6 +179,9 @@ GUESS = [   # (job, words) first match wins; covers every job so any text gets i
     ("handoff", ("handoff", "hand off", "brief the", "instructions for agent")),
     ("notes", ("note", "obsidian", "knowledge base", "canvas")),
     ("learn_video", ("watch this video", "youtube.com", "transcript")),
+    ("voice", ("voiceover", "voice over", "text to speech", "tts", "speech to text", "narrat")),
+    ("safety", ("content safety", "policy violation", "safe to post", "moderat")),
+    ("agent_charter", ("agent purpose", "agent boundaries", "ethos", "charter")),
     ("build", ("code", "bug", "python", "function", "test", "script", "traceback", "skill file", "def ")),
     ("growth", ("growth", "marketing", "grow sales", "more sales")),
 ]

@@ -73,3 +73,7 @@ Every AI call in the project (MIDAS, HQ agents, Sellbird) passes through these, 
 5. Savings logged to toolsense.
 Switches: PONYTAIL, CAVEMAN, TOKENSAVER_COMPRESS, TOKENSAVER_HEADROOM, TOKENSAVER_CACHE_HOURS (0 = off),
 TOKENSAVER=off for everything.
+
+## NVIDIA skills (vendor/playbooks/nvidia)
+
+Selected from NVIDIA/skills (Apache-2.0 / CC-BY-4.0): ethos-write / ethos-explore / ethos-orchestrate (each agent's purpose and boundaries), nemotron-policy-generator (content-safety rules), nemotron-speech (voiceovers, speech-to-text, translation), data-designer (synthetic test data), nemo-retriever + nemotron-retrieval-recipes (embedding / rerank search). Left out: GPU-hardware, robotics, biology and medical skills (DeepStream, Jetson, Isaac, BioNeMo...), which need NVIDIA GPUs MIDAS does not run on.
