@@ -146,17 +146,24 @@ def chat(messages, temperature=0.7, max_tokens=1500):
     return offline_brain(messages), "offline"
 
 
-def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", topic=None, **kw):
-    """topic (ads, marketing, social, art, store, agents...) adds the owner's video lessons for it to the prompt."""
+JOB_OF_TOPIC = {"ads": "ad", "social": "social", "email": "email", "seo": "seo_page", "store": "design",
+                "art": "design", "video": "video", "agents": "growth"}
+
+
+def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", topic=None, job=None, **kw):
+    """topic (ads, marketing, social, art, store, agents...) adds the owner's video lessons for it to the prompt.
+    job (listing, ad, social, video, email, cold_email, seo_page, landing, pricing, launch, design...) adds the
+    matching expert skills (Corey Haines' marketingskills, Remotion, Apple design, impeccable) - see hq.playbooks.JOBS."""
     t = topic or _guess_topic(prompt)
     lessons = _lessons(t)
     if lessons:
         system = f"{system}\n\n{lessons}"
-    if t:                                               # expert playbook for the task (open-source skill packs)
+    if t or job:                                        # expert playbooks for the task (open-source skill packs)
         try:
             _freebrain()
             from hq import playbooks
-            pb = playbooks.advice(prompt[:400], chars=1800)
+            j = job or JOB_OF_TOPIC.get(t)
+            pb = playbooks.for_job(j, prompt[:300], chars=2400) if j else playbooks.advice(prompt[:400], chars=1800)
             if pb:
                 system = f"{system}\n\n{pb}"
         except Exception:
@@ -166,7 +173,8 @@ def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator."
 
 def _guess_topic(text):
     t = (text or "").lower()
-    for topic, words in (("ads", ("ad ", "ads", "campaign", "creative")), ("social", ("post", "caption", "tiktok", "reel")),
+    for topic, words in (("ads", ("ad ", "ads", "campaign", "creative")), ("video", ("video", "remotion", "shorts")),
+                         ("social", ("post", "caption", "tiktok", "reel")),
                          ("email", ("email", "newsletter")), ("seo", ("keyword", "seo", "listing")),
                          ("agents", ("agent", "workflow", "automation"))):
         if any(w in t for w in words):

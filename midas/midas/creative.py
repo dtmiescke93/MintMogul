@@ -34,9 +34,10 @@ Mix platforms {PLATFORMS} and angles {ANGLES}. Platform-native tone. Honest clai
 no fake reviews, no income or health claims, no brand names.
 Return JSON {{"creatives":[{{"platform":"...","angle":"...","headline":"<=40 chars","body":"<=125 chars",
 "cta":"...","image_prompt":"visual scene for an AI image model"}}]}}"""
-    data = llm.ask_json(prompt, default={}) or {}
+    data = llm.ask_json(prompt, default={}, job="ad") or {}
     items = data.get("creatives", []) if isinstance(data, dict) else []
-    items = [c for c in items if isinstance(c, dict)]
+    from . import voice
+    items = [voice.ad(c) for c in items if isinstance(c, dict)]      # humanizer gate, still inside ad length
     if len(items) < n:
         items += _template_creatives(product, n - len(items), rng)
     return _finalize(product, items, n)
@@ -93,9 +94,10 @@ Return JSON {{"title":"<=80 chars, SEO","description":"benefit-led, 120-200 word
     except Exception:
         pass
     if not offline:
-        d = llm.ask_json(prompt, default=None)
+        d = llm.ask_json(prompt, default=None, job="listing")
     if isinstance(d, dict) and d.get("title"):
-        return d
+        from . import voice
+        return voice.listing(d)                                       # humanizer gate on the description
     return {"title": product["name"][:80],
             "description": f"{product['name']} is built for {product.get('niche')}. Instant, practical and ready to use. "
                            f"Everything is laid out so you can start today without any setup.",

@@ -50,6 +50,8 @@ jobs:
       ORG: ${{ inputs.org }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Only deploy code whose tests passed
         if: ${{ inputs.skip_test_gate != true }}
         env:

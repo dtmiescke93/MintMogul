@@ -109,6 +109,12 @@ def send(to, subject, body, opener=None):
     """Returns (ok, detail). opener is for tests."""
     if not ready():
         return False, "Gmail via Composio not set up (COMPOSIO_CONNECT_KEY)"
+    if opener is None:                     # humanizer gate on every email we send (tests pass an opener and skip it)
+        try:
+            from . import voice
+            body = voice.public(body, "email", keep="Keep the address, STOP and unsubscribe lines exactly.")
+        except Exception:
+            pass
     if config.secret("COMPOSIO_CONNECT_KEY"):
         try:
             return _send_connect(config.secret("COMPOSIO_CONNECT_KEY"), to, subject, body, opener)

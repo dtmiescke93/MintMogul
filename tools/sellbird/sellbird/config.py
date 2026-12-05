@@ -761,9 +761,9 @@ class BrainConfig(BaseModel):
 class WriterConfig(BaseModel):
     # Run every draft through one extra editing-only brain call using the
     # Humanizer skill's instructions (~/.claude/skills/humanizer/SKILL.md,
-    # or SELLBIRD_HUMANIZER_SKILL). Off by default: installing the skill for
-    # your own Claude Code use never changes what Sellbird sends on its own.
-    humanizer: bool = False
+    # or SELLBIRD_HUMANIZER_SKILL, else the repo's vendored copy). MintMogul
+    # copy: ON by default; set false (or SELLBIRD_HUMANIZER=off) to skip it.
+    humanizer: bool = True
     # Your own rules for the emails Sellbird drafts, as a markdown file:
     # length, structure, what to say about the product, links, subject lines,
     # sign-off. When set, it replaces the Writer's built-in shape (email 1

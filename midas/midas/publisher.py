@@ -136,6 +136,14 @@ def publish(db, content_id):
     c = db.one("SELECT * FROM content WHERE id=?", (content_id,))
     if not c or c["channel"] not in HANDLERS:
         return False
+    try:                                   # humanizer gate: every post / pin / email body reads like a person wrote it
+        from . import voice
+        hb = voice.public(c.get("body") or "", f"{c['channel']} post", keep="Keep [business address] and [unsubscribe link] placeholders exactly.")
+        if hb and hb != c.get("body"):
+            db.update("content", content_id, body=hb)
+            c = dict(c, body=hb)
+    except Exception:
+        pass
     try:
         url = HANDLERS[c["channel"]](db, c)
         if c["channel"] == "pinterest":            # mirror product posts to Facebook / X / TikTok (each OFF until turned on)

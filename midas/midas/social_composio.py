@@ -85,6 +85,11 @@ def _media(db, product_id, content_id=None):
 def _caption(c, link, limit):
     title = (c.get("title") or "").strip()
     body = (c.get("body") or "").strip().split("\n")[0]
+    try:
+        from . import voice
+        body = voice.public(body, "social media caption", limit=len(body) + 40)
+    except Exception:
+        pass
     text = title if not body or body.lower().startswith(title.lower()) else f"{title} — {body}"
     room = limit - (24 if link else 0)
     if len(text) > room:

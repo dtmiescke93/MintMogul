@@ -331,6 +331,28 @@ def _esc(t):
     return re.sub(r"[^A-Za-z0-9 .,!?&'-]", "", t or "").replace("'", "’").replace(":", " ")[:42]
 
 
+def _remotion():
+    try:
+        from . import llm
+        llm._freebrain()
+        from hq import remotion
+        return remotion
+    except Exception:
+        return None
+
+
+def _scene_captions(name, n):
+    """Short on-screen lines, one per scene, written with the video + social skills and humanized."""
+    try:
+        from . import llm, voice
+        d = llm.ask_json(f'Write {n} short on-screen captions (max 8 words each) for a vertical promo video of '
+                         f'"{name}". First one is the hook. Honest, no prices or claims. Return JSON {{"lines":[...]}}',
+                         default={}, job="video") or {}
+        return [voice.public(str(x), "video caption", limit=90) for x in (d.get("lines") or [])][:n]
+    except Exception:
+        return []
+
+
 def make_video(db, pid, now=None, size=(1080, 1920), seconds=3.0, force=False):
     """Vertical 9:16 promo (TikTok / Reels / Shorts) from the product's own images: slow zoom on each, a caption bar.
     Saved as promo_<id>.mp4 in the product's build folder, which makes it a public link the social posters pick up.
@@ -339,7 +361,8 @@ def make_video(db, pid, now=None, size=(1080, 1920), seconds=3.0, force=False):
     import subprocess
     from pathlib import Path
     now = now or time.time()
-    if not shutil.which("ffmpeg"):
+    rem = _remotion()
+    if not shutil.which("ffmpeg") and not (rem and rem.ready()):
         return None
     row = db.one("SELECT build_id, dir FROM builds WHERE product_id=? ORDER BY id DESC LIMIT 1", (pid,))
     if not row or not row.get("dir") or not Path(row["dir"]).is_dir():
@@ -354,6 +377,12 @@ def make_video(db, pid, now=None, size=(1080, 1920), seconds=3.0, force=False):
     if not imgs:
         return None
     p = db.one("SELECT name FROM products WHERE id=?", (pid,)) or {"name": ""}
+    if rem and rem.ready() and size == (1080, 1920):   # Remotion first (animated captions, end card), ffmpeg as fallback
+        got = rem.render(rem.scenes(imgs, p["name"], _scene_captions(p["name"], len(imgs)), seconds=seconds), out)
+        if got:
+            return got
+    if not shutil.which("ffmpeg"):
+        return None
     w, h = size
     fr = 30
     n = int(seconds * fr)

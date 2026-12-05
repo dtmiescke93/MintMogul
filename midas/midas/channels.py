@@ -267,7 +267,7 @@ def write_script(fmt, topic, brain):
         import sys
         sys.path.append(str(Path(__file__).resolve().parents[2]))
         from hq import playbooks
-        pb = playbooks.advice("tiktok short video script hook", chars=1000)
+        pb = playbooks.for_job("video", "tiktok short video script hook", chars=1400)
         ask = (pb + "\n\n" + ask) if pb else ask
     except Exception:
         pass

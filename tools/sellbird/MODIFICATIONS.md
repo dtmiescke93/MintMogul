@@ -19,3 +19,7 @@ What changed: Sellbird thinks with free and open-weight models by default
 | `.env.example` | Free model keys. |
 | `tests/conftest.py`, `tests/test_free_brain.py` | Upstream tests keep their Claude default; new tests for the free brain. |
 | `.github/` | Removed (MintMogul runs these tests in its own workflow). |
+
+## Humanizer on by default (MintMogul)
+
+- `sellbird/humanize.py`, `sellbird/config.py`: the Humanizer editing pass runs on every draft unless `writer.humanizer: false` or `SELLBIRD_HUMANIZER=off`; the skill text falls back to the repo copy in `vendor/playbooks/humanizer/humanizer.md`.

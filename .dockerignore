@@ -1,0 +1,6 @@
+vendor/skills-hallmark/site
+vendor/skills-hallmark/docs
+vendor/skills-hallmark/eval
+vendor/skills-remotion/scripts
+**/node_modules
+.git

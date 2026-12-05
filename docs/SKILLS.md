@@ -1,0 +1,41 @@
+# Skills MIDAS writes and designs with
+
+Every agent prompt gets the skills for its job (hq/playbooks.py JOBS). Agent tool: `skills` (list | jobs | advice | humanize | design_audit).
+
+## Packs
+
+- **agency-agents** (137): agency roles used as personas (freelance desk, overseers, hunters)
+- **apple-design** (1): Apple design skill (MIT; HIG notes stay Apple's): clarity, deference, depth
+- **hallmark** (100): Nutlope/hallmark (MIT, linked repo): anti-AI-slop design, slop-test gates, macrostructures; weekly audit of public pages (midas/design_check.py)
+- **humanizer** (1): blader/humanizer: the gate every public text passes (midas/voice.py)
+- **impeccable** (2): design vocabulary (store pages, covers, thumbnails)
+- **last30days** (1): research the last 30 days
+- **marketingskills** (53): Corey Haines marketingskills (MIT): copy, ads, CRO, SEO, email, cold email, pricing, launch, referrals
+- **remotion** (71): Remotion official skills (linked repo): video compositions, captions, render (hq/remotion.py)
+
+## Which skills each job reads first
+
+- **listing**: copywriting, product-marketing, marketing-psychology, pricing, copy-editing
+- **ad**: ad-creative, ads, copywriting, marketing-psychology
+- **social**: social, copywriting, content-strategy, influencer-marketing
+- **video**: video, remotion-best-practices, social, ad-creative
+- **email**: emails, copywriting, sms
+- **cold_email**: cold-email, prospecting, copywriting
+- **seo_page**: programmatic-seo, seo-audit, ai-seo, schema, site-architecture
+- **landing**: hallmark, cro, copywriting, popups
+- **pricing**: pricing, offers, paywalls, marketing-psychology
+- **launch**: launch, product-marketing, public-relations, directory-submissions
+- **referral**: referrals, free-tools, lead-magnets, co-marketing
+- **retention**: churn-prevention, onboarding, emails
+- **growth**: marketing-plan, marketing-loops, marketing-ideas, marketing-council
+- **measure**: analytics, attribution, conversion-tracking, ab-testing
+- **design**: hallmark, apple-design, impeccable
+- **design_audit**: gates, hallmark, audit
+
+## Humanizer gate
+
+midas/voice.py runs on listing descriptions, ad bodies, social captions, every published post/pin/email body and every Gmail send. Sellbird drafts get its own humanizer pass (on by default). Off switch: HUMANIZE=off; daily cap HUMANIZE_DAILY (400).
+
+## Remotion
+
+Promo videos render with Remotion when it is installed on the server (npm i in data/remotion, REMOTION_DIR); otherwise the ffmpeg promo is used. Remotion is free for individuals and companies up to 3 people.

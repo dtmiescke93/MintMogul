@@ -1,3 +1,12 @@
 [submodule "tools/open-seo"]
 	path = tools/open-seo
 	url = https://github.com/every-app/open-seo
+[submodule "vendor/skills-remotion"]
+	path = vendor/skills-remotion
+	url = https://github.com/remotion-dev/skills
+[submodule "vendor/skills-apple-design"]
+	path = vendor/skills-apple-design
+	url = https://github.com/dickwu/apple-design-skill
+[submodule "vendor/skills-hallmark"]
+	path = vendor/skills-hallmark
+	url = https://github.com/Nutlope/hallmark

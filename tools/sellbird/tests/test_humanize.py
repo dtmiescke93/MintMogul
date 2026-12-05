@@ -111,9 +111,13 @@ def _config(**extra):
     return SellbirdConfig(**{**base, **extra})
 
 
-def test_humanizer_is_off_by_default():
-    assert humanizer_enabled(_config()) is False
+def test_humanizer_is_on_by_default_in_this_copy(monkeypatch):
+    monkeypatch.delenv("SELLBIRD_HUMANIZER", raising=False)
+    assert humanizer_enabled(_config()) is True
     assert humanizer_enabled(None) is False
+    assert humanizer_enabled(_config(writer={"humanizer": False})) is False
+    monkeypatch.setenv("SELLBIRD_HUMANIZER", "off")
+    assert humanizer_enabled(_config()) is False
 
 
 def test_humanizer_opt_in_from_config():

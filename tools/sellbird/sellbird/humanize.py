@@ -5,8 +5,10 @@ Claude Code skill can't be invoked directly. Instead the skill's
 instructions are read from the operator's skills folder and sent as a
 second, editing-only call over drafts that are already written.
 
-Off unless ``writer.humanizer: true`` is set in sellbird.yaml; the skill
-being installed is not enough on its own.
+MintMogul copy: ON by default (owner rule: every text the system writes gets
+the humanizer pass). ``writer.humanizer: false`` in sellbird.yaml or
+SELLBIRD_HUMANIZER=off turns it off. The skill is read from the repo's
+vendor/playbooks/humanizer/humanizer.md when no installed skill exists.
 
 Fails open: no skill file, a failed call, or a rewrite that breaks a rule
 (lost merge variable, new em dash, much longer, meta-text) keeps the
@@ -25,10 +27,12 @@ from sellbird.untrusted import UNTRUSTED_RULE, fence
 
 logger = logging.getLogger("sellbird.humanize")
 
+_INSTALLED = Path.home() / ".claude" / "skills" / "humanizer" / "SKILL.md"
+_REPO_COPY = Path(__file__).resolve().parents[3] / "vendor" / "playbooks" / "humanizer" / "humanizer.md"
 SKILL_PATH = Path(
     os.getenv(
         "SELLBIRD_HUMANIZER_SKILL",
-        str(Path.home() / ".claude" / "skills" / "humanizer" / "SKILL.md"),
+        str(_INSTALLED if _INSTALLED.exists() or not _REPO_COPY.exists() else _REPO_COPY),
     )
 )
 MERGE_VAR = re.compile(r"\{\{\s*\w+\s*\}\}")
@@ -38,8 +42,10 @@ META_PREFIXES = ("i can't", "i cannot", "as an ai", "sorry,", "here is", "here's
 
 
 def humanizer_enabled(config) -> bool:
-    """True only when the operator turned the pass on in sellbird.yaml."""
-    return bool(getattr(getattr(config, "writer", None), "humanizer", False))
+    """On unless sellbird.yaml says writer.humanizer: false or SELLBIRD_HUMANIZER=off."""
+    if config is None or os.getenv("SELLBIRD_HUMANIZER", "on").strip().lower() in ("0", "off", "false", "no"):
+        return False
+    return bool(getattr(getattr(config, "writer", None), "humanizer", True))
 
 
 def load_skill(path: Path | None = None) -> str:

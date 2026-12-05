@@ -145,7 +145,10 @@ def brief(name, job):
     if per:
         parts.append("EXPERT ROLE (guidance):\n" + per[:1500])
     if s["playbook"]:
-        pb = playbooks.advice(s["playbook"] + " " + job.get("title", ""), chars=1500)
+        jobs = {"designer": "design", "media": "video", "writer": "listing", "seo": "seo_page", "data": "measure",
+                "automation": "growth"}
+        pb = (playbooks.for_job(jobs[name], job.get("title", ""), chars=1800) if name in jobs
+              else playbooks.advice(s["playbook"] + " " + job.get("title", ""), chars=1500))
         if pb:
             parts.append(pb)
     r = rules(name)
