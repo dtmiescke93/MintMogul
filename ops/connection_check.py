@@ -42,20 +42,30 @@ def bearer(k):
     return {"Authorization": f"Bearer {env(k)}"}
 
 
-def kaggle_probe():
-    """Lists your own notebooks with the kaggle CLI (read-only). 200 = works, 401 = bad token/username."""
+def kaggle_probe(name="KAGGLE_API_TOKEN"):
+    """Lists your own notebooks with the kaggle CLI (read-only), trying the secret as a new-style token and as an
+    old-style key. 200 = works, 401 = rejected. Prints which style worked (never the value)."""
     import shutil
     import subprocess
     if not shutil.which("kaggle"):
         return 0
-    r = subprocess.run(["kaggle", "kernels", "list", "--mine", "--page-size", "1"], capture_output=True, text=True, timeout=60)
-    out = (r.stdout + r.stderr).lower()
-    if r.returncode == 0:
-        return 200
-    return 401 if ("401" in out or "unauthorized" in out or "credentials" in out) else 0
+    val = env(name)
+    base = {k: v for k, v in os.environ.items() if k not in ("KAGGLE_API_TOKEN", "KAGGLE_KEY")}
+    code = 401
+    for style in ("KAGGLE_API_TOKEN", "KAGGLE_KEY"):
+        r = subprocess.run(["kaggle", "kernels", "list", "--mine", "--page-size", "1"], capture_output=True, text=True,
+                           timeout=60, env={**base, style: val})
+        if r.returncode == 0:
+            print(f"  ({name} works as {style})")
+            return 200
+        first = next((ln for ln in (r.stdout + r.stderr).splitlines() if ln.strip()), "")[:160]
+        print(f"  ({name} as {style}: {first.replace(val, '***') if val else first})")
+    return code
 
 
 def chat_probe(url, k, model):
+    if os.environ.get("CHECK_DEBUG"):
+        print(f"  (probing {model})")
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": "Say ok"}], "max_tokens": 2}).encode()
     return call(url, {**bearer(k), "Content-Type": "application/json"}, body)
 
@@ -75,7 +85,7 @@ TESTS = {
     "PRINTIFY_TOKEN": lambda: call("https://api.printify.com/v1/shops.json", bearer("PRINTIFY_TOKEN")),
     # free GPU (ad pictures + clips)
     "KAGGLE_API_TOKEN": kaggle_probe,
-    "KAGGLE_KEY": kaggle_probe,
+    "KAGGLE_KEY": lambda: kaggle_probe("KAGGLE_KEY"),
     # hosting
     "FLY_API_TOKEN": lambda: call("https://api.machines.dev/v1/apps?org_slug=personal", bearer("FLY_API_TOKEN")),
 }
