@@ -43,7 +43,7 @@ def test_live_posts_each_platform_and_respects_caps(tmp_path, monkeypatch):
     assert tk["privacy_level"] == "SELF_ONLY"                       # private until TikTok audits the app
     tw = next(a for s, a in calls if s == "TWITTER_CREATION_OF_A_POST")
     assert len(tw["text"]) <= 280
-    for _ in range(10):
+    for _ in range(30):
         sc.cross_post(db, c, "")
     assert sc.status(db)["facebook"]["posted_today"] == sc.DAILY_CAP["facebook"]
 

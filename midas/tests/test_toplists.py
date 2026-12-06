@@ -53,7 +53,7 @@ def test_build_makes_drafts_for_every_platform_and_posts_nothing(db):
     assert r["ok"] and len(r["list"]["items"]) == 10
     drafts = db.get_setting("social_drafts")
     pins = [d for d in drafts if d["platform"] == "pinterest"]
-    assert len(pins) == 10 and pins[0]["payload"]["args"]["board_id"] == toplists.BOARDS["Gift Ideas"]
+    assert len(pins) == 3 and pins[0]["payload"]["args"]["board_id"] == toplists.BOARDS["Gift Ideas"]
     assert "#affiliate" in pins[0]["payload"]["args"]["description"] and "campid" in pins[0]["payload"]["args"]["link"]
     fb = next(d for d in drafts if d["platform"] == "facebook")["payload"]["args"]["message"]
     assert "#ad" in fb and "1. Brand0 Earbuds" in fb and "campid=5339" in fb
@@ -76,3 +76,41 @@ def test_plan_falls_back_to_seasonal_and_filters_regulated(db):
 
 def test_tick_waits_for_a_product_source(db):
     assert "no product source" in toplists.tick(db)["skipped"]
+
+
+def test_comment_number_gets_that_picks_link_once(db, monkeypatch):
+    from midas import engagement
+    sc.set_live(db, "facebook", True)
+    sc.set_live(db, "instagram", True)
+    db.set_setting("facebook_page_id", "PAGE")
+    lst = {"id": 1, "ts": __import__("time").time(), "title": "Top 10 Air Fryers", "fb_post_id": "PAGE_1", "ig_media_id": "IG1",
+           "items": [{"name": f"Fryer {i}", "price": 50, "image": "x", "url": f"https://www.ebay.com/itm/{i}?campid=1",
+                      "source": "eBay"} for i in range(1, 11)]}
+    db.set_setting("_toplists", [lst])
+    sent = []
+
+    def ex(slug, args):
+        if slug == "FACEBOOK_GET_COMMENTS":
+            return True, {"data": [{"id": "c1", "message": "3!", "from": {"id": "u1"}},
+                                   {"id": "c2", "message": "love these", "from": {"id": "u2"}},
+                                   {"id": "c3", "message": "link?", "from": {"id": "u3"}},
+                                   {"id": "c4", "message": "#5", "from": {"id": "PAGE"}}]}
+        if slug == "INSTAGRAM_GET_IG_MEDIA_COMMENTS":
+            return True, {"data": [{"id": "i1", "text": "number 7 please", "username": "amy"}]}
+        sent.append((slug, args))
+        return True, {}
+    assert engagement.tick(db, execute=ex)["replied"] == 3
+    msgs = {a.get("object_id") or a.get("ig_comment_id"): a["message"] for _, a in sent}
+    assert "Fryer 3" in msgs["c1"] and "itm/3" in msgs["c1"] and "Fryer 1" in msgs["c3"] and "itm/7" in msgs["i1"]
+    assert "c2" not in msgs and "c4" not in msgs                       # chatter and our own comments are left alone
+    sent.clear()
+    assert engagement.tick(db, execute=ex)["replied"] == 0             # never answers the same comment twice
+    assert engagement._pick("$25 is a great price", 10) == 0 and engagement._pick("2", 10) == 2
+
+
+def test_no_replies_while_platform_is_off(db):
+    from midas import engagement
+    db.set_setting("_toplists", [{"id": 1, "ts": __import__("time").time(), "fb_post_id": "P_1", "items": []}])
+    calls = []
+    engagement.tick(db, execute=lambda s, a: calls.append(s) or (True, {}))
+    assert calls == []

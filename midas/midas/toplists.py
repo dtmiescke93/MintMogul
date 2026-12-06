@@ -14,27 +14,42 @@ from . import topsources
 
 STRATEGY = {   # what each platform rewards (owner-facing, also used to shape every post)
     "pinterest": {"name": "Pinterest", "format": "One pin per product, each linking straight to it; a vertical photo and a "
-                  "keyword title", "cadence": "Up to 10 pins a day, spread out", "best_time": "8-11 pm",
+                  "keyword title", "cadence": "3 pins per list, a list every 2 hours (~36 a day)", "best_time": "8-11 pm",
                   "why": "People search Pinterest to shop and save gift ideas; pins keep bringing clicks for months",
                   "disclosure": "#affiliate in every pin description"},
     "facebook": {"name": "Facebook Page", "format": "One list post: a photo of the #1 pick, the numbered list with a link "
-                 "for each", "cadence": "1 list a day", "best_time": "12-1 pm or 7-9 pm",
+                 "for each", "cadence": "A list every 2 hours (12 a day)", "best_time": "12-1 pm or 7-9 pm",
                  "why": "Lists get saved and shared; links in the post are clickable",
                  "disclosure": "#ad at the end and 'we earn a commission' line"},
     "instagram": {"name": "Instagram", "format": "The #1 pick's photo with the full list in the caption; links live on "
-                  "Facebook and Pinterest", "cadence": "1 post a day", "best_time": "11 am-1 pm",
+                  "Facebook and Pinterest", "cadence": "A list every 2 hours (12 a day)", "best_time": "11 am-1 pm",
                   "why": "Reach and follows; Instagram captions can't hold clickable links",
                   "disclosure": "#ad in the caption"},
 }
-SEASONAL = [   # used when the AI planner is unavailable; (title, eBay search, max price, board)
-    ("Top 10 Wireless Earbuds Under $50", "wireless earbuds", 50, "Gift Ideas"),
-    ("Top 10 Gifts for Gamers", "gaming headset", 80, "Gift Ideas"),
-    ("Top 10 Stocking Stuffers Under $25", "stocking stuffer gift", 25, "Gift Ideas"),
-    ("Top 10 STEM Toys for Kids 6-10", "stem toy kids", 60, "Gift Ideas"),
-    ("Top 10 Cozy Throw Blankets", "sherpa throw blanket", 60, "Cozy Home Decor"),
-    ("Top 10 Coffee Gadgets", "coffee gadget", 60, "Mugs & Tumblers"),
-    ("Top 10 Teacher Gifts They'll Actually Use", "teacher gift", 30, "Teacher Gifts"),
-    ("Top 10 Dog Toys That Last", "durable dog toy", 30, "Pet Lover Gifts"),
+# One product TYPE per list, rotating through every category (used when the AI planner is unavailable).
+# (title, eBay search, max price or None, board)
+SEASONAL = [
+    ("Top 10 Comforter Sets", "comforter set queen", 120, "Bedding & Bath"),
+    ("Top 10 Air Fryers", "air fryer", 150, "Kitchen Finds"),
+    ("Top 10 Wireless Earbuds Under $50", "wireless earbuds", 50, "Tech & Gadgets"),
+    ("Top 10 Throw Blankets", "sherpa throw blanket", 60, "Cozy Home Decor"),
+    ("Top 10 STEM Toys", "stem toy kids", 60, "Toys & Games"),
+    ("Top 10 Dog Beds", "orthopedic dog bed", 90, "Pet Lover Gifts"),
+    ("Top 10 Coffee Makers", "coffee maker", 150, "Kitchen Finds"),
+    ("Top 10 Car Phone Mounts", "car phone mount", 30, "Car & Garage"),
+    ("Top 10 Desk Organizers", "desk organizer", 40, "Office & Desk"),
+    ("Top 10 Bath Towel Sets", "bath towel set", 60, "Bedding & Bath"),
+    ("Top 10 Board Games for Families", "family board game", 50, "Toys & Games"),
+    ("Top 10 Camping Lanterns", "camping lantern", 40, "Outdoor & Fitness"),
+    ("Top 10 Closet Organizers", "closet organizer", 60, "Home Organization"),
+    ("Top 10 Insulated Tumblers", "insulated tumbler", 40, "Mugs & Tumblers"),
+    ("Top 10 Bluetooth Speakers", "bluetooth speaker", 80, "Tech & Gadgets"),
+    ("Top 10 Resistance Band Sets", "resistance bands set", 35, "Outdoor & Fitness"),
+]
+CTA = [   # easy engagement: a one-number reply; the bot answers with that pick's link
+    "Which one would you pick? Comment the number and we'll reply with the link 👇",
+    "Comment the number of your favorite and we'll send you the link 👇",
+    "Which number are you grabbing? Drop it in the comments for the link 👇",
 ]
 BOARDS = {   # Northvale Supply Co boards (created Dec 6, 2026); owner setting pinterest_boards overrides
     "Kids Coloring Books": "261701497036301675", "Printable Activities for Kids": "261701497036301674",
@@ -43,7 +58,10 @@ BOARDS = {   # Northvale Supply Co boards (created Dec 6, 2026); owner setting p
     "Kids & Baby Clothes": "261701497036301678", "Mugs & Tumblers": "261701497036301677",
     "Wall Art & Posters": "261701497036301680", "Cozy Home Decor": "261701497036301683",
     "Stickers & Notebooks": "261701497036301681", "Pet Lover Gifts": "261701497036301682",
-    "Phone Cases & Accessories": "261701497036301684"}
+    "Phone Cases & Accessories": "261701497036301684", "Bedding & Bath": "261701497036301726",
+    "Kitchen Finds": "261701497036301725", "Tech & Gadgets": "261701497036301727", "Toys & Games": "261701497036301728",
+    "Outdoor & Fitness": "261701497036301729", "Car & Garage": "261701497036301732", "Office & Desk": "261701497036301730",
+    "Home Organization": "261701497036301731"}
 WEEK = 7 * 86400
 
 
@@ -70,11 +88,15 @@ def plan(db, ask=None, force=False):
         demand = [r["phrase"] for r in db.q("SELECT phrase FROM demand_signals ORDER BY score DESC LIMIT 25")]
     except Exception:  # noqa: BLE001
         demand = []
+    recent = db.get_setting("_toplist_types") or []
     topics = []
     try:
         r = (ask or _ask())(
-            f"Plan 8 'Top 10' product lists for a US shopping page this week ({time.strftime('%B %Y')}). Pick what people "
-            "are buying right now (season, holidays, trends). Recent searches: " + "; ".join(demand[:25]) + ". "
+            f"Plan 24 'Top 10' product lists for a US shopping page this week ({time.strftime('%B %Y')}). Each list is ONE "
+            "product type (e.g. comforter sets, air fryers, dog beds), and the 24 types span many categories: home, "
+            "bedding, kitchen, tech, toys, pets, outdoor, car, office, organization. Pick what people are buying right now "
+            "(season, holidays, trends). Don't repeat these recent types: " + "; ".join(recent[:40]) + ". Recent searches: "
+            + "; ".join(demand[:25]) + ". "
             "For each: {\"title\": \"Top 10 ...\" (under 60 characters), \"query\": a 2-4 word eBay search for new items, "
             "\"max_price\": number, \"board\": one of " + json.dumps(list(BOARDS)) + "}. No weapons, adult items, "
             "medicine, supplements, alcohol, tobacco or anything age-restricted. Reply JSON {\"topics\": [...]}.") or {}
@@ -86,9 +108,10 @@ def plan(db, ask=None, force=False):
     except Exception:  # noqa: BLE001
         topics = []
     if len(topics) < 4:
-        topics = [{"title": a, "query": b, "max_price": c, "board": d} for a, b, c, d in SEASONAL]
+        topics = [{"title": a, "query": b, "max_price": c, "board": d} for a, b, c, d in SEASONAL
+                  if b not in recent[-8:]] or [{"title": a, "query": b, "max_price": c, "board": d} for a, b, c, d in SEASONAL]
     from . import guardrails
-    topics = [t for t in topics if guardrails.check_product(t["title"] + " " + t["query"], "", avenue="affiliate")[0]][:8]
+    topics = [t for t in topics if guardrails.check_product(t["title"] + " " + t["query"], "", avenue="affiliate")[0]][:24]
     out = {"ts": time.time(), "week": time.strftime("%Y-%m-%d"), "topics": topics, "strategy": STRATEGY,
            "sources": topsources.status()}
     db.set_setting("_toplist_plan", out)
@@ -130,32 +153,41 @@ def build(db, topic, find=None, ask=None):
     c = {"id": f"toplist-{lid}", "title": topic["title"]}
     board = (db.get_setting("pinterest_boards") or BOARDS).get(topic.get("board") or "Gift Ideas") or BOARDS["Gift Ideas"]
     pins = 0
-    for n, i in enumerate(items, 1):
+    for n, i in enumerate(items[:3], 1):                # 3 pins per list, 12 lists a day: ~36 pins, under spam flags
         desc = f"#{n} in {topic['title']}. {i['name']}, ${i['price']:.2f} on {i['source']} when we checked. #affiliate"
         sc.pin(db, board, i["image"], f"{i['name']} | {topic['title'][7:]}", desc, i["url"], c)
         pins += 1
     lines = "\n".join(f"{n}. {i['name']} (${i['price']:.0f}): {i['url']}" for n, i in enumerate(items, 1))
-    fb = f"{topic['title']}\n\n{intro}\n\n{lines}\n\nPrices change; check the listing. We earn a commission on purchases. #ad"
-    sc.facebook_photo(db, items[0]["image"], fb, c)
+    cta = CTA[lid % len(CTA)]
+    fb = (f"{topic['title']}\n\n{intro}\n\n{lines}\n\n{cta}\n\nPrices change; check the listing. We earn a commission "
+          "on purchases. #ad")
+    fbr = sc.facebook_photo(db, items[0]["image"], fb, c)
     ig_lines = "\n".join(f"{n}. {i['name']}" for n, i in enumerate(items, 1))
-    ig = (f"{topic['title']}\n\n{intro}\n\n{ig_lines}\n\nLinks to every pick are on our Facebook page and Pinterest "
-          "(@NorthvaleSupplyCo). #ad #giftideas #toplist")
-    sc.instagram_image(db, items[0]["image"], ig, c)
+    ig = f"{topic['title']}\n\n{intro}\n\n{ig_lines}\n\n{cta}\n\n#ad #toplist #shopping"
+    igr = sc.instagram_image(db, items[0]["image"], ig, c)
     rec["posts"] = {"pinterest": pins, "facebook": 1, "instagram": 1}
+    if isinstance(fbr, dict):                          # live post ids: the comment helper answers on them
+        rec["fb_post_id"] = str(fbr.get("post_id") or fbr.get("id") or "")
+    if isinstance(igr, dict) and igr.get("id"):
+        rec["ig_media_id"] = str(igr["id"])
+    db.set_setting("_toplist_types", ((db.get_setting("_toplist_types") or []) + [topic["query"]])[-60:])
     db.set_setting("_toplists", (lists + [rec])[-30:])
     db.log("info", "toplists", f"built '{topic['title']}' ({len(items)} items, {len(dropped)} dropped by the quality bar)")
     return {"ok": True, "list": rec, "dropped": dropped[:10]}
 
 
 def tick(db, find=None, ask=None):
-    """Daily: refresh the weekly plan when due, then build the next list in it (one a day)."""
+    """Every 2 hours: build the next list in the plan (a fresh plan of new product types when it runs out)."""
     if not any(topsources.status().values()) and find is None:
         return {"skipped": "no product source connected yet (eBay keys, or Amazon / Walmart API keys)"}
     p = plan(db, ask)
     done = {x["title"] for x in (db.get_setting("_toplists") or []) if x["ts"] >= p["ts"]}
     nxt = next((t for t in p["topics"] if t["title"] not in done), None)
+    if not nxt:                                        # the plan ran out: make a fresh one (new product types)
+        p = plan(db, ask, force=True)
+        nxt = next((t for t in p["topics"] if t["title"] not in done), p["topics"][0] if p["topics"] else None)
     if not nxt:
-        return {"skipped": "this week's lists are all built"}
+        return {"skipped": "no topic available"}
     return build(db, nxt, find, ask)
 
 

@@ -21,7 +21,8 @@ from pathlib import Path
 from . import config
 
 PLATFORMS = ("facebook", "instagram", "x", "tiktok", "pinterest")
-DAILY_CAP = {"facebook": 3, "instagram": 3, "x": 6, "tiktok": 2, "pinterest": 10}          # gentle: new accounts that post too much get throttled
+# Owner chose a Top 10 list every 2 hours (Dec 6, 2026): Facebook / Instagram 12 a day, Pinterest 3 pins per list.
+DAILY_CAP = {"facebook": 12, "instagram": 12, "x": 6, "tiktok": 2, "pinterest": 36}          # gentle: new accounts that post too much get throttled
 _BACKOFF = 6 * 3600                                         # after "not connected", stop trying for 6 hours
 
 
