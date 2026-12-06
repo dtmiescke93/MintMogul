@@ -38,7 +38,7 @@ DASH_MAX_BODY = 40 * 1024 * 1024   # signed-in dashboard uploads; MIDAS checks s
 
 # Public MIDAS pages (the kids' book store, seller/buyer sign-ups, eBay callbacks) are served by MIDAS on 127.0.0.1:
 # MIDAS_PORT; this public port forwards just those paths to it, so customers reach them on the normal https address.
-MIDAS_GET = ("/books", "/free", "/pub/", "/out/", "/deals", "/sell", "/ebay/", "/sitemap.xml", "/robots.txt")
+MIDAS_GET = ("/candles", "/books", "/free", "/pub/", "/out/", "/deals", "/sell", "/ebay/", "/sitemap.xml", "/robots.txt")
 _INDEXNOW = re.compile(r"^/[0-9a-f]{32}\.txt$")
 MIDAS_POST = ("/books/join", "/free/join", "/api/sellers", "/api/buyers", "/api/subscribe", "/ebay/account-deletion")
 

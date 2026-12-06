@@ -414,6 +414,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path in ("/candles", "/candles/"):   # Northvale Candle Company website
+            from . import brandline
+            return self._send(200, brandline.candle_page().encode(), "text/html; charset=utf-8")
         if u.path == "/deals/":            # public buyer sign-up page (owner shares the link in groups and posts)
             from . import site, re_desk
             cfg = re_desk._cfg(get_db())

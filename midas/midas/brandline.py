@@ -82,31 +82,114 @@ def _description(p):
     return f"{brand}. {body}"
 
 
-def tick(db, limit=3, make=None):
-    """List the next few brand-line products in the owner's Printify store that sells on eBay (Etsy stays paused).
-    Independent of practice/live mode: the owner asked for this line to sell now. At most `limit` a day."""
+def _shops(get):
+    """Every Printify store on a marketplace that's on, one per marketplace (the Northvale-named one when there are two)."""
+    pick = {}
+    for x in get("https://api.printify.com/v1/shops.json") or []:
+        ch = str(x.get("sales_channel") or "").lower()
+        if ch in ("", "disconnected"):
+            continue
+        key = ch if ch != "custom_integration" else f"custom-{x['id']}"
+        old = pick.get(key)
+        if old is None or ("northvale" in str(x.get("title") or "").lower() and "northvale" not in str(old.get("title") or "").lower()):
+            pick[key] = x
+    return list(pick.values())
+
+
+def _fits(p, shop):
+    """A store named for candles sells only candles; a coffee-named one only coffee; any other store sells both."""
+    t = str(shop.get("title") or "").lower()
+    if "candle" in t:
+        return p["kind"] == "candle"
+    if "coffee" in t:
+        return p["kind"] == "coffee"
+    return True
+
+
+def tick(db, limit=3, make=None, shops=None):
+    """List the next few brand-line products in EVERY Printify store that's connected to a marketplace (eBay, Etsy,
+    TikTok Shop, a Printify Pop-Up store...). Independent of practice/live mode: the owner asked for this line to sell
+    now. At most `limit` new products a day, each going to every store that fits it."""
     from . import config
+    import time
     listed = db.get_setting("_brandline_listed") or {}
-    todo = [p for p in LINE if p["title"] not in listed][:limit]
-    if not todo:
-        return {"done": len(listed)}
-    if make is None:
+    if make is None or shops is None:
         if not config.secret("PRINTIFY_TOKEN"):
             return {"skipped": "Printify isn't connected"}
-        from .connectors import Printify
-        make = Printify().create_listing
-    out = []
-    for p in todo:
-        try:
-            r = make({"id": "bl" + str(LINE.index(p)), "name": p["title"]},
-                     {"title": p["title"], "description": _description(p), "price": 24.99 if p["kind"] == "candle" else 19.99,
-                      "tags": [p["group"].lower(), p["kind"], "northvale", p["name"].lower()][:13]})
-        except Exception as e:  # noqa: BLE001  (e.g. no store connected, eBay's new-seller limit): try again tomorrow
-            db.log("warn", "brandline", f"couldn't list {p['title']}: {str(e)[:200]}")
+        from .connectors import Printify, _req
+        pf = Printify()
+        h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
+        shops = shops if shops is not None else _shops(lambda u: _req("GET", u, h))
+        make = make or pf.create_listing
+    if not shops:
+        return {"skipped": "no Printify store is connected to a marketplace"}
+    out, n = [], 0
+    for p in LINE:
+        done = listed.get(p["title"]) or {}
+        if not isinstance(done, dict) or "ts" in done:   # older record shape: the first store it went to
+            done = {"_first": done}
+        todo = [s for s in shops if _fits(p, s) and str(s["id"]) not in done]
+        if not todo:
+            continue
+        if n >= limit:
             break
-        listed[p["title"]] = {"ts": __import__("time").time(), "id": (r or {}).get("external_id")}
+        n += 1
+        for s in todo:
+            try:
+                r = make({"id": "bl" + str(LINE.index(p)), "name": p["title"]},
+                         {"title": p["title"], "description": _description(p),
+                          "price": 24.99 if p["kind"] == "candle" else 19.99,
+                          "tags": [p["group"].lower(), p["kind"], "northvale", p["name"].lower()][:13]},
+                         shop=str(s["id"]))
+            except Exception as e:  # noqa: BLE001  (a store's limit, a product Printify can't make): next time
+                db.log("warn", "brandline", f"couldn't list {p['title']} in {s.get('title')}: {str(e)[:200]}")
+                continue
+            done[str(s["id"])] = {"ts": time.time(), "id": (r or {}).get("external_id")}
+            out.append(f"{p['name']} → {s.get('title')}")
+        listed[p["title"]] = done
         db.set_setting("_brandline_listed", listed)
-        out.append(p["title"])
     if out:
-        db.log("info", "brandline", f"listed {len(out)} brand-line product(s) on eBay: {', '.join(out)}")
-    return {"listed": out, "total": len(listed), "of": len(LINE)}
+        db.log("info", "brandline", f"listed: {'; '.join(out)}")
+    return {"listed": out}
+
+
+def candle_page():
+    """The Northvale Candle Company website (/candles/): every scent, with links to where it's sold."""
+    import html as _h
+    import urllib.parse as _u
+    def shop(where, q):
+        url = {"eBay": "https://www.ebay.com/sch/i.html?_nkw=", "Etsy": "https://www.etsy.com/search?q="}[where]
+        return url + _u.quote_plus(q)
+    from . import config
+    popup = config.secret("NORTHVALE_CANDLE_SHOP_URL")
+    cards = []
+    for p in [x for x in LINE if x["kind"] == "candle"]:
+        q = f"Northvale Candle Company {p['name']}"
+        btn = (f'<a class="b" href="{_h.escape(popup)}">Shop now</a>' if popup else "")
+        cards.append(f'<article><p class="k">SOY CANDLE · 9 OZ</p><h3>{_h.escape(p["name"])}</h3><p>{_h.escape(p["notes"])}</p>'
+                     f'<div class="row">{btn}<a class="l" href="{shop("Etsy", q)}">Etsy</a>'
+                     f'<a class="l" href="{shop("eBay", q)}">eBay</a></div></article>')
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Northvale Candle Company · Hand-poured soy candles</title>
+<meta name="description" content="Hand-poured soy candles made in the USA: cedar, pine, vanilla bourbon, fireside and more.">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+<style>body{{margin:0;background:#F3EEE4;color:#191816;font-family:Montserrat,sans-serif}}
+header{{background:#191816;color:#ECE5D6;text-align:center;padding:64px 20px 56px}}
+h1{{font-weight:500;letter-spacing:.35em;font-size:clamp(26px,5vw,40px);margin:18px 0 0;padding-left:.35em}}
+.s{{color:#B8955A;letter-spacing:.4em;font-size:11px;font-weight:600;margin-top:10px}}
+.lede{{font-family:'Cormorant Garamond',serif;font-size:23px;line-height:1.4;color:#D2C9B6;max-width:540px;margin:22px auto 0}}
+main{{max-width:1160px;margin:0 auto;padding:40px 20px 64px}}
+.g{{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px}}
+article{{background:#FBF8F2;border:.5px solid #C9BCA3;padding:26px 24px;display:flex;flex-direction:column;gap:8px}}
+.k{{font-size:9px;letter-spacing:.3em;color:#8C6F3E;font-weight:600;margin:0}}
+h3{{font-family:'Cormorant Garamond',serif;font-style:italic;font-weight:500;font-size:30px;margin:0}}
+article p{{font-size:13px;line-height:1.6;color:#4E4639;margin:0;flex-grow:1}}
+.row{{display:flex;gap:8px;flex-wrap:wrap;border-top:.5px solid #C9BCA3;padding-top:14px;margin-top:8px}}
+.b,.l{{font-size:10px;letter-spacing:.2em;font-weight:600;text-decoration:none;padding:13px 16px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;text-transform:uppercase}}
+.b{{background:#191816;color:#F3EEE4}}.l{{border:1px solid #191816;color:#191816}}
+footer{{text-align:center;font-size:11px;line-height:1.8;color:#4E4639;padding:0 20px 48px}}</style></head><body>
+<header><svg aria-hidden="true" width="52" height="52" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30.5" fill="none" stroke="#B8955A" stroke-width="1.2"/><path d="M12 42 L25 26 L31 33 L38 22 L52 42" fill="none" stroke="#ECE5D6" stroke-width="1.6" stroke-linejoin="round"/><path d="M32 9 L33 13 L37 14 L33 15 L32 19 L31 15 L27 14 L31 13 Z" fill="#B8955A"/><line x1="12" y1="47" x2="52" y2="47" stroke="#ECE5D6"/></svg>
+<h1>NORTHVALE</h1><div class="s">CANDLE COMPANY</div><p class="lede">Hand-poured soy candles, made to order in the USA. Twelve scents for every season.</p></header>
+<main><div class="g">{''.join(cards)}</div></main>
+<footer>100% soy wax · cotton wick · about 50 hours of burn time.<br>Trim the wick to 1/4 in. before each burn. Never leave a burning candle unattended.</footer>
+</body></html>"""

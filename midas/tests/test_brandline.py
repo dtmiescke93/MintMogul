@@ -11,10 +11,23 @@ def test_line_covers_every_roast_flavor_and_scent_with_brand_labels():
     assert podcatalog.kind_of("Funny Coffee Mug For Dad") == "mug"          # a coffee MUG is still a mug
 
 
-def test_tick_lists_three_a_day_and_stops_on_error(tmp_path):
+def test_tick_lists_each_product_in_every_fitting_store(tmp_path):
     db = DB(str(tmp_path / "t.db"), quiet=True)
+    shops = [{"id": 1, "title": "Northvale Supply Co", "sales_channel": "ebay"}, {"id": 2, "title": "Etsy shop", "sales_channel": "etsy"},
+             {"id": 3, "title": "Northvale Candle Company", "sales_channel": "custom_integration"}]
     made = []
-    r = brandline.tick(db, make=lambda prod, lst: made.append(lst) or {"external_id": "x"})
-    assert len(r["listed"]) == 3 and "Northvale" in made[0]["description"]
-    r = brandline.tick(db, make=lambda prod, lst: (_ for _ in ()).throw(RuntimeError("limit")))
-    assert r["listed"] == [] and r["total"] == 3
+    r = brandline.tick(db, shops=shops, make=lambda prod, lst, shop: made.append((lst["title"], shop)) or {"external_id": "x"})
+    coffee = [m for m in made if "Coffee" in m[0]]
+    assert len({m[0] for m in made}) == 3 and coffee and all(s != "3" for _, s in coffee)   # coffee skips the candle store
+    made.clear()
+    brandline.tick(db, shops=shops, make=lambda prod, lst, shop: (_ for _ in ()).throw(RuntimeError("limit")))
+    assert db.get_setting("_brandline_listed") and len(db.get_setting("_brandline_listed")) >= 3
+
+
+def test_shops_one_per_marketplace_prefers_northvale_and_candle_page_lists_scents():
+    shops = brandline._shops(lambda u: [{"id": 1, "title": "Midas", "sales_channel": "ebay"},
+                                        {"id": 2, "title": "Northvale Supply Co", "sales_channel": "ebay"},
+                                        {"id": 3, "title": "x", "sales_channel": "disconnected"}])
+    assert [s["id"] for s in shops] == [2]
+    page = brandline.candle_page()
+    assert "Cedar &amp; Smoke" in page and "etsy.com/search" in page and "Coffee Co" not in page and "Roast" not in page
