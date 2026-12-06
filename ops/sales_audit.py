@@ -134,6 +134,13 @@ pt = os.environ.get("PRINTIFY_TOKEN")
 if pt:
     h = {"Authorization": f"Bearer {pt}"}
     shops = safe("shops", lambda: get("https://api.printify.com/v1/shops.json", h))
+    for sh in shops or []:                          # every store: how many products, how many published to its marketplace
+        def per(sh=sh):
+            d = get(f"https://api.printify.com/v1/shops/{sh['id']}/products.json?limit=50", h).get("data", [])
+            return {"store": sh.get("title"), "channel": sh.get("sales_channel"), "products": len(d),
+                    "published": sum(1 for x in d if (x.get("external") or {}).get("id")),
+                    "newest": [x.get("title") for x in d[:4]]}
+        safe(f"store {sh['id']}", per)
     sid = os.environ.get("PRINTIFY_SHOP_ID") or (shops[0]["id"] if shops else None)
     if sid:
         safe("products", lambda: [{"title": p.get("title"), "visible": p.get("visible"), "locked": p.get("is_locked"),
@@ -142,9 +149,21 @@ if pt:
         safe("orders", lambda: [{"id": o.get("id"), "status": o.get("status"), "total": o.get("total_price"),
                                  "created": o.get("created_at")} for o in get(f"https://api.printify.com/v1/shops/{sid}/orders.json?limit=10", h).get("data", [])])
 
+section("Brand line (Northvale) on the server")
+try:
+    con2 = sqlite3.connect("file:/data/midas/midas.db?mode=ro", uri=True, timeout=10)
+    con2.row_factory = sqlite3.Row
+    row = con2.execute("SELECT value FROM settings WHERE key='_brandline_listed'").fetchone()
+    done = json.loads(row["value"]) if row else {}
+    print("products listed somewhere:", len(done), "| store listings:", sum(len(v) for v in done.values() if isinstance(v, dict)))
+    for r in con2.execute("SELECT level, module, message FROM events WHERE module IN ('brandline','toplists','brand_line') ORDER BY id DESC LIMIT 12"):
+        print(" ", r["level"], r["module"], str(r["message"])[:300])
+except Exception as e:  # noqa: BLE001
+    print("brand line:", e)
+
 section("Public routes")
 base = "http://127.0.0.1:8080"
-for p in ("/", "/books/", "/midas/login", "/robots.txt"):
+for p in ("/", "/books/", "/candles/", "/midas/login", "/robots.txt"):
     def hit(p=p):
         try:
             with urllib.request.urlopen(base + p, timeout=15) as r:
