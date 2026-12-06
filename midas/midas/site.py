@@ -20,23 +20,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import config
+from . import config, webkit
 
 SAMPLES = 3
 IMPRINT = "Wigglebee Books"
 PREVIEW_W = 640                                  # sales-picture width: clear on a phone, too small to print a page from
-STYLE = """*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#24223a;background:#fffaf2}
-a{color:#5b3fd6}header,main,footer{max-width:1080px;margin:0 auto;padding:18px}header{display:flex;justify-content:space-between;align-items:center}
-.logo{font-weight:800;font-size:22px;text-decoration:none;color:#24223a}h1{font-size:30px;line-height:1.2;margin:8px 0 6px}.sub{color:#5d5a72}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin:18px 0}
-.card{background:#fff;border-radius:16px;box-shadow:0 2px 12px #0001;padding:12px;text-decoration:none;color:inherit;display:block}
-.card img,.shot img{width:100%;border-radius:10px;border:1px solid #eee;background:#fff;display:block}.card b{display:block;margin-top:8px}
-.price{font-size:26px;font-weight:800}.btn{display:inline-block;background:#5b3fd6;color:#fff;padding:12px 20px;border-radius:999px;
-text-decoration:none;font-weight:700;border:0;font-size:16px;margin:4px 6px 4px 0}.btn.alt{background:#ffb000;color:#24223a}
-.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}@media(max-width:720px){.hero{grid-template-columns:1fr}}
-.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}.box{background:#fff;border-radius:18px;padding:18px;margin:22px 0;
-box-shadow:0 2px 12px #0001}ul.facts{padding-left:20px}form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input[type=email]{padding:11px;border-radius:999px;border:1px solid #ccc;font-size:16px;min-width:230px}small{color:#77748a}"""
+STYLE = webkit.css("wigglebee")                  # shared design system (webkit.py); kept as a name for old callers
 
 
 def slug(s):
@@ -134,19 +123,19 @@ def _img(b, name):
     return f"/pub/{b['token']}/{name}"
 
 
-def _layout(title, desc, body, canonical, extra_head=""):
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{_esc(title)}</title><meta name="description" content="{_esc(desc)}"><link rel="canonical" href="{_esc(_base() + canonical)}">
-<meta property="og:title" content="{_esc(title)}"><meta property="og:description" content="{_esc(desc)}"><meta property="og:type" content="website">
-<style>{STYLE}</style>{extra_head}</head><body><header><a class="logo" href="/books/">🐝 {IMPRINT}</a><a href="/books/">All books</a></header>
-<main>{body}</main><footer><small>{IMPRINT}: original coloring books for kids, printed on demand and shipped to your door.
-Every page is an original drawing, printed single-sided so markers never bleed through.</small></footer></body></html>"""
+def _layout(title, desc, body, canonical, extra_head="", theme="wigglebee"):
+    if theme == "wigglebee":
+        nav, home = [("All books", "/books/")], "/books/"
+        foot = (f"{IMPRINT}: original coloring books for kids, printed on demand and shipped to your door. "
+                "Every page is an original drawing, printed single-sided so markers never bleed through.")
+    else:
+        nav, home, foot = [], "/", f"{webkit.THEMES[theme]['brand']} · Wisconsin, USA"
+    return webkit.page(title, desc, body, canonical, _base(), theme=theme, nav=nav, footer=foot, extra_head=extra_head, home=home)
 
 
 def _signup(source):
-    return f"""<form method="post" action="/books/join"><input type="hidden" name="source" value="{_esc(source)}">
-<input type="email" name="email" required placeholder="Parent's email"><label><input type="checkbox" name="consent" value="1" required>
-<small>I'm 18+ and want emails about new books (unsubscribe anytime)</small></label><button class="btn alt">Tell me about new books</button></form>"""
+    return webkit.email_form("/books/join", {"source": source}, "Tell me about new books",
+                             consent="I'm 18+ and want emails about new books (unsubscribe anytime)", placeholder="Parent's email")
 
 
 def _buttons(b):

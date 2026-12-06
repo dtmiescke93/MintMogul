@@ -56,7 +56,8 @@ JOBS = {
     "retention": ["churn-prevention", "onboarding", "emails"],
     "growth": ["marketing-plan", "marketing-loops", "marketing-ideas", "marketing-council"],
     "measure": ["analytics", "attribution", "conversion-tracking", "ab-testing"],
-    "design": ["hallmark", "apple-design", "impeccable"],
+    "design": ["hallmark", "apple-design", "impeccable", "website-kit"],
+    "website": ["website-kit", "hallmark", "apple-design", "seo-audit", "schema", "cro"],
     "design_audit": ["gates", "hallmark", "audit"],
     "plan": ["chief-of-staff", "to-spec", "to-tickets", "wayfinder"],
     "research": ["research", "customer-research", "competitors", "grill-me"],
@@ -112,7 +113,7 @@ def _hits(a, b):
     return n
 
 
-PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0, "caveman": 0.3, "nvidia": 0.6,
+PACK_BONUS = {"marketingskills": 1.5, "impeccable": 1.0, "last30days": 1.0, "remotion": 1.0, "apple-design": 1.0, "hallmark": 1.2, "mattpocock": 0.5, "obsidian": 0.3, "video-watch": 0.5, "ponytail": 1.0, "caveman": 0.3, "nvidia": 0.6, "northvale": 1.5,
               "humanizer": 0.5, "agency-agents": 0.0}
 
 
@@ -163,6 +164,7 @@ GUESS = [   # (job, words) first match wins; covers every job so any text gets i
     ("listing", ("listing", "product description", "product title", "etsy", "amazon listing")),
     ("seo_page", ("seo", "keyword", "search volume", "serp", "blog post", "schema")),
     ("design_audit", ("design audit", "audit this page", "slop")),
+    ("website", ("website", "web page", "webpage", "homepage", "storefront", "store page", "landing page")),
     ("design", ("design", "landing page", "storefront", "dashboard", "ui ", "layout", "cover", "thumbnail")),
     ("landing", ("conversion", "cro", "checkout", "signup")),
     ("pricing", ("price", "pricing", "discount", "offer", "bundle")),

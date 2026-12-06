@@ -377,3 +377,66 @@ def test_nvidia_all_chat_models_learned_order(monkeypatch):
     ids = ["a/slow-flaky", "nvidia/nv-embedqa-e5-v5", "b/reliable", "c/new-model", "black-forest-labs/flux.1-dev"]
     order = f._rank("nvidia", ids, "smart")
     assert order == ["b/reliable", "c/new-model", "a/slow-flaky"]          # non-chat models dropped, learned order
+
+
+def test_webkit_pages_are_accessible_and_themed():
+    """Every public page uses one design system: labels, skip link, focus ring, dark mode, one h1, no JS needed."""
+    from midas import webkit
+    body = "<h1>Hi</h1>" + webkit.email_form("/books/join", {"source": "x"}, "Join", consent="I'm 18+")
+    html = webkit.page("T", "D", body, "/x", "https://ex.com", theme="northvale", nav=[("Books", "/books/")])
+    assert webkit.lint(html) == []
+    assert "Skip to content" in html and ":focus-visible" in html and "prefers-color-scheme:dark" in html
+    assert "Northvale Supply Co" in html and "<script" not in html and 'for="em-/books/join"' in html
+    assert "image without alt text" in webkit.lint(html.replace("<h1>Hi</h1>", "<h1>Hi</h1><img src=a.png>"))
+    assert webkit.lint(html.replace("<h1>Hi</h1>", "<h1>Hi</h1><img src='a.png' alt='a'>")) == []
+    assert "page should have exactly one <h1>" in webkit.lint(html.replace("<h1>Hi</h1>", ""))
+
+
+def test_website_job_reaches_the_skill_mesh():
+    from hq import playbooks
+    assert playbooks.guess_job("redesign the storefront homepage") == "website"
+    assert "website-kit" in playbooks.JOBS["website"] and playbooks.by_name("website-kit")
+
+
+def test_free_gpu_ads_queue_send_collect_and_feed_ad_videos(tmp_path, monkeypatch):
+    """Kaggle free GPU: real product photo goes in, one batch at a time, weekly budget, files come back, ads use them."""
+    from PIL import Image
+    from midas.db import DB
+    from midas.studio import gpu_kaggle as g
+    db = DB(str(tmp_path / "g.db"))
+    monkeypatch.setattr(g, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(g, "OUT", tmp_path / "media")
+    monkeypatch.setattr(g, "configured", lambda: True)
+    monkeypatch.setattr(g, "setting", lambda k, d=None: {"KAGGLE_USERNAME": "me", "GPU_HOURS_WEEK": "25"}.get(k, d))
+    Image.new("RGB", (300, 400), (200, 50, 50)).save(tmp_path / "cover.png")
+    calls = []
+
+    def fake(*args, timeout=300):
+        calls.append(args)
+        if args[1] == "push":
+            script = (Path(args[3]) / "run.py").read_text()
+            assert '"product_b64"' in script and "JOBS = []" not in script
+            meta = (Path(args[3]) / "kernel-metadata.json").read_text()
+            assert '"is_private": true' in meta and '"enable_gpu": true' in meta
+            return 0, "pushed"
+        if args[1] == "status":
+            return 0, 'status "complete"'
+        if args[1] == "output":
+            d = Path(args[4])
+            for jid in g._load()["batch"]["ids"]:
+                (d / f"{jid}.mp4").write_bytes(b"mp4")
+            (d / "report.json").write_text('{"gpu_minutes": 30}')
+            return 0, "ok"
+    monkeypatch.setattr(g, "_kaggle", fake)
+    jid = g.queue(db, "product_clip", "craft table", product_image=tmp_path / "cover.png", key="cover:b1")
+    assert g.queue(db, "product_clip", "craft table", product_image=tmp_path / "cover.png", key="cover:b1") == jid
+    assert g.ready(db, "cover:b1") is None
+    assert g.tick(db)["sent"] == 1 and g.submit(db) == 0                    # one batch at a time
+    r = g.tick(db)
+    assert r["collected"] == 1 and g.ready(db, "cover:b1", ext=".mp4").name == f"{jid}.mp4"
+    assert g.hours_this_week() == 0.5 and "product_b64" not in g._load()["jobs"][jid]
+    with __import__("pytest").raises(ValueError):
+        g.queue(db, "product_image", "x")                                    # never invents the product
+    monkeypatch.setattr(g, "hours_this_week", lambda s=None: 25)
+    g.queue(db, "image", "sunny kitchen", key="k2")
+    assert g.submit(db) == 0                                                # weekly free budget respected

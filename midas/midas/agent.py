@@ -346,6 +346,24 @@ def t_marketplace_setup(name="all", action="status"):
     return out
 
 
+def t_gpu_media(action="status", kind="image", prompt="", key="", aspect="9:16", product_image=""):
+    """Free ad pictures and clips on Kaggle's free weekly GPU (open weights: FLUX.1-schnell, Wan2.1).
+    status | queue (kind image|product_image|product_clip|clip, prompt, key, aspect, product_image=path of the REAL
+    product photo for product_* kinds: it is cut out and kept exactly as is) | run (send/collect now) | ready (key)."""
+    from .studio import gpu_kaggle
+    db = get_db()
+    if action == "queue":
+        if not prompt:
+            return "prompt needed"
+        return {"job": gpu_kaggle.queue(db, kind, prompt, product_image=product_image or None, key=key, aspect=aspect)}
+    if action == "run":
+        return gpu_kaggle.tick(db)
+    if action == "ready":
+        p = gpu_kaggle.ready(db, key)
+        return str(p) if p else "not ready"
+    return gpu_kaggle.status(db)
+
+
 def t_storage(action="usage"):
     """The Fly data volume: usage (MB per folder) | forecast (MB per kind of data, MB/day growth, days until full,
     pressure level) | last (last cleanup) | preview (what a cleanup would delete, nothing
@@ -993,6 +1011,7 @@ TOOLS = {
     "earnings": (t_earnings, "what each network/channel and item made, plus the total for all together (days=0 all time)"),
     "commissions": (t_commissions, "affiliate commissions from every network: summary | pull | import (network + report path)"),
     "marketplace_setup": (t_marketplace_setup, "eBay / Walmart / Amazon: status (connected, missing keys) | run (name=ebay one-time setup)"),
+    "gpu_media": (t_gpu_media, "free GPU ad pictures/clips on Kaggle (FLUX.1-schnell, Wan2.1, real-product composites): status|queue|run|ready"),
     "storage": (t_storage, "disk use, growth forecast + safe cleanup of the data volume: usage|forecast|last|preview|clean"),
     "toolsense": (t_toolsense, "how well each tool / feed / scout team / skill performs (self-learned): brief|stats|learn"),
     "skills": (t_skills, "expert skills it writes with (marketingskills, Hallmark, Remotion, Apple design, humanizer...): list|jobs|advice|humanize|design_audit"),

@@ -243,6 +243,8 @@ class Engine:
                 g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
                 from . import design_check
                 g("design_check", design_check.run, db)       # weekly Hallmark audit of every public page
+                from .studio import gpu_kaggle
+                g("gpu_kaggle", gpu_kaggle.tick, db)          # free Kaggle GPU: send/collect ad pictures + clips
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products

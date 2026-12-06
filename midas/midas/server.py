@@ -323,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                     "required></p><p><input name=e type=email placeholder='Email' required></p><p><input name=b placeholder="
                     "'What you buy (area, type, price)'></p><p><label><input name=c type=checkbox required> Email me deals "
                     "(unsubscribe any time)</label></p><p><button>Join</button></p></form>")
-            return self._send(200, site._layout("Off-market deals", "", html, "/deals/").encode(), "text/html; charset=utf-8")
+            return self._send(200, site._layout("Off-market deals", "Off-market property deals, emailed to buyers who ask for them.", html, "/deals/", theme="northvale").encode(), "text/html; charset=utf-8")
         if u.path.startswith("/sell"):     # public seller page, in the seller's language (worldwide, consent-based)
             from . import site, re_desk, re_global
             cfg = re_desk._cfg(get_db())
@@ -340,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
                     f"<p><input name=p placeholder='{L['price']}'></p><p><input name=e type=email placeholder='Email' required></p>"
                     f"<p><label><input name=c type=checkbox required> {L['consent']}</label></p><p><button>{L['send']}</button></p></form>"
                     f"<p style='font-size:.85em'>{L['disclose']}</p>")
-            return self._send(200, site._layout(cfg["company"], "", html, "/sell/").encode(), "text/html; charset=utf-8")
+            return self._send(200, site._layout(cfg["company"], L["intro"][:155], html, "/sell/", theme="northvale").encode(), "text/html; charset=utf-8")
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path.startswith(("/books", "/free")) or u.path in ("/sitemap.xml", "/robots.txt") or re.match(r"^/[0-9a-f]{32}\.txt$", u.path):
             from . import site                       # public book store (print on demand; sales pictures only)
