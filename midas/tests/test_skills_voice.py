@@ -521,3 +521,53 @@ def test_brain_prefers_fast_reliable_models(tmp_path, monkeypatch):
                              "nvidia": {"slowpoke": {"ok": 40, "fail": 1, "ms": 34000}}}})
     assert f._order(["nvidia", "gemini", "cerebras"]) == ["gemini", "cerebras", "nvidia"]
     assert f._learned_order("gemini", ["big", "lite"]) == ["lite", "big"]
+
+
+def test_queue_pruning_keeps_the_best_ideas(tmp_path):
+    """Stale weak ideas and anything past the queue limit are dropped; strong and validating ideas stay."""
+    import time
+    from midas import engine as E
+    from midas.db import DB
+    db = DB(str(tmp_path / "q.db"))
+    eng = E.Engine(db=db, lab=True, seed=1, overrides={"evolve_enabled": False})
+    db.x("DELETE FROM opportunities")
+    old = time.time() - 40 * 86400
+    for i in range(10):
+        oid = db.insert("opportunities", title=f"idea {i}", avenue="kdp_books", score=i / 10, status="queued")
+        if i < 5:
+            db.x("UPDATE opportunities SET created=? WHERE id=?", (old, oid))
+    v = db.insert("opportunities", title="checking", avenue="kdp_books", score=0.0, status="validating")
+    assert eng.prune_queue(max_queue=4, max_age_days=21) == 6
+    left = [r["title"] for r in db.q("SELECT title FROM opportunities WHERE status='queued' ORDER BY score DESC")]
+    assert left == ["idea 9", "idea 8", "idea 7", "idea 6"]
+    assert db.one("SELECT status FROM opportunities WHERE id=?", (v,))["status"] == "validating"
+    assert "pruned" in db.one("SELECT reason FROM opportunities WHERE title='idea 0'")["reason"]
+
+
+def test_store_links_turn_a_finished_book_into_a_buyable_page(tmp_path):
+    """Owner pastes the Gumroad/Amazon link -> the book gets a store page with Buy buttons; junk links are refused."""
+    import json
+    from PIL import Image, ImageDraw
+    from midas import server, site
+    from midas.db import DB
+    db = DB(str(tmp_path / "s.db"))
+    book = tmp_path / "book"
+    book.mkdir()
+    Image.new("RGB", (1275, 1650), (250, 214, 140)).save(book / "cover_front.png")
+    for i in range(1, 4):
+        pg = Image.new("L", (1275, 1650), 255)
+        ImageDraw.Draw(pg).rectangle((200, 300, 1000, 1300), outline=0, width=12)
+        pg.save(book / f"page_{i:02d}.png")
+    db.insert("builds", build_id="b1", token="t1", kind="story_coloring", title="Farm Friends Coloring Book", pages=60,
+              dir=str(book), status="ready", videos="[]", listing=json.dumps({"amazon_kdp": {"list_price_usd": 7.99}}))
+    assert site.urls(db) == ["/books/"]                                        # no buy link yet -> no book page
+    assert "error" in server.save_store_links(db, "b1", shop_url="http://gumroad.com/x")          # not https
+    assert "error" in server.save_store_links(db, "b1", shop_url="https://evil.example/x")        # not a store
+    assert "error" in server.save_store_links(db, "nope", shop_url="https://x.gumroad.com/l/a")
+    r = server.save_store_links(db, "b1", shop_url="https://northvale.gumroad.com/l/farm")
+    assert r["ok"] and r["links"] == {"shop": "https://northvale.gumroad.com/l/farm"}
+    urls = site.urls(db)
+    assert len(urls) == 2
+    code, html = site.render(db, urls[1])
+    assert code == 200 and "northvale.gumroad.com/l/farm" in html
+    assert server.save_store_links(db, "b1")["ok"] and site.urls(db) == ["/books/"]   # clearing hides it again

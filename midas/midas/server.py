@@ -136,6 +136,7 @@ def studio_payload():
                        "product_id": r["product_id"], "files": manager.files(db, r["build_id"]),
                        "videos": json.loads(r["videos"] or "[]"), "ai": lst.get("ai_content_disclosure", {}).get("images", ""),
                        "price": (lst.get("amazon_kdp") or {}).get("list_price_usd"),
+                       "links": lst.get("store_links", {}),
                        "platforms": [k for k in ("amazon_kdp", "lulu", "barnes_noble_press", "etsy_printable",
                                                  "teachers_pay_teachers", "gumroad_payhip_shopify_digital", "shopify_print") if k in lst]})
     return {"builds": builds, "kinds": {k: v["label"] for k, v in factory.KINDS.items()},
@@ -143,6 +144,39 @@ def studio_payload():
             "ffmpeg": bool(video.ffmpeg_path()), "higgsfield": higgsfield.available(), "lulu": fulfillment.configured(),
             "lulu_sandbox": "sandbox" in fulfillment.base(),
             "fulfillments": db.q("SELECT * FROM fulfillments ORDER BY id DESC LIMIT 30")}
+
+
+STORE_HOSTS = ("gumroad.com", "amazon.com", "amzn.to", "payhip.com", "etsy.com", "ebay.com", "lulu.com",
+               "teacherspayteachers.com", "barnesandnoble.com", "fourthwall.com", "myshopify.com")
+
+
+def save_store_links(db, build_id, shop_url="", amazon_url=""):
+    """Where a finished book is for sale. Only https links to known stores; empty clears it. -> {"ok"} or {"error"}"""
+    from urllib.parse import urlparse
+    row = db.one("SELECT * FROM builds WHERE build_id=?", (build_id or "",))
+    if not row:
+        return {"error": "book not found"}
+    links = {}
+    for k, u in (("shop", (shop_url or "").strip()), ("amazon", (amazon_url or "").strip())):
+        if not u:
+            continue
+        host = (urlparse(u).hostname or "").lower()
+        if urlparse(u).scheme != "https" or not any(host == h or host.endswith("." + h) for h in STORE_HOSTS):
+            return {"error": f"{k} link must be an https link to a store ({', '.join(STORE_HOSTS[:4])}...)"}
+        if k == "amazon" and "amazon." not in host and host != "amzn.to":
+            return {"error": "the Amazon link must be an amazon.com link"}
+        links[k] = u
+    lst = json.loads(row["listing"] or "{}")
+    lst["store_links"] = links
+    db.x("UPDATE builds SET listing=? WHERE build_id=?", (json.dumps(lst), build_id))
+    if row["product_id"]:
+        p = db.one("SELECT data FROM products WHERE id=?", (row["product_id"],))
+        if p:
+            d = json.loads(p["data"] or "{}")
+            d["shop_url"], d["amazon_url"] = links.get("shop", ""), links.get("amazon", "")
+            db.update("products", row["product_id"], data=d)
+    db.log("info", "studio", f"store links saved for '{row['title'][:50]}': {', '.join(links) or 'cleared'}")
+    return {"ok": True, "links": links}
 
 
 def programs_payload():
@@ -723,6 +757,8 @@ class Handler(BaseHTTPRequestHandler):
             if a == "delete":
                 manager.delete(db, b["build_id"])
                 return {"ok": True}
+            if a == "links":                         # owner pastes where the book is for sale -> store page gets Buy buttons
+                return save_store_links(db, b.get("build_id"), b.get("shop_url", ""), b.get("amazon_url", ""))
             return {"error": "unknown action"}
         if path == "/api/adteam":
             from . import adteam

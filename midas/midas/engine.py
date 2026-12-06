@@ -249,6 +249,7 @@ class Engine:
                 g("design_check", design_check.run, db)       # weekly Hallmark audit of every public page
                 from .studio import gpu_kaggle
                 g("gpu_kaggle", gpu_kaggle.tick, db)          # free Kaggle GPU: send/collect ad pictures + clips
+                g("prune_queue", self.prune_queue)            # drop stale, weak ideas so the best get the test slots
             if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
@@ -282,6 +283,29 @@ class Engine:
         return True
 
     # -------------------------------------------------------------- launch
+    def prune_queue(self, max_queue=None, max_age_days=None):
+        """Keep the idea queue lean: ideas older than max_age_days that don't score in the top 30% are dropped, and
+        past max_queue the lowest scores go. Ideas being validated are never touched. -> number dropped"""
+        db = self.db
+        s = config.all_settings(db)
+        max_queue = int(max_queue or s.get("queue_max", 60))
+        max_age = float(max_age_days or s.get("queue_max_age_days", 21)) * 86400
+        rows = db.q("SELECT id, score, created FROM opportunities WHERE status='queued' ORDER BY score DESC, id DESC")
+        if not rows:
+            return 0
+        top_cut = rows[max(0, int(len(rows) * .3) - 1)]["score"]
+        now = time.time()
+        drop = {r["id"]: "stale: no launch in time and not a top-30% idea" for r in rows
+                if r["created"] and now - r["created"] > max_age and r["score"] < top_cut}
+        keep = [r for r in rows if r["id"] not in drop]
+        for r in keep[max_queue:]:
+            drop[r["id"]] = f"queue full: below the top {max_queue} ideas"
+        for oid, why in drop.items():
+            db.update("opportunities", oid, status="rejected", reason=f"pruned: {why}")
+        if drop:
+            db.log("info", "launcher", f"pruned {len(drop)} weak or stale ideas; {len(rows) - len(drop)} left in the queue")
+        return len(drop)
+
     def launch_batch(self):
         s = config.all_settings(self.db)
         testing = self.db.one("SELECT COUNT(*) c FROM products WHERE status='testing'")["c"]

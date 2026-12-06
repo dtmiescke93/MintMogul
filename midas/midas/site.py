@@ -101,8 +101,9 @@ def books(db):
             continue
         lst = json.loads(b["listing"] or "{}")
         pd = json.loads(b["pdata"] or "{}") if b["pdata"] else {}
-        buy = {k: v for k, v in {"amazon": pd.get("amazon_url") or (b["listing_url"] if "amazon." in (b["listing_url"] or "") else ""),
-                                 "shop": pd.get("shop_url") or (b["listing_url"] if b["listing_url"] and "amazon." not in b["listing_url"] else "")}.items() if v}
+        sl = lst.get("store_links") or {}                # links the owner pasted on the dashboard (Studio tab)
+        buy = {k: v for k, v in {"amazon": sl.get("amazon") or pd.get("amazon_url") or (b["listing_url"] if "amazon." in (b["listing_url"] or "") else ""),
+                                 "shop": sl.get("shop") or pd.get("shop_url") or (b["listing_url"] if b["listing_url"] and "amazon." not in b["listing_url"] else "")}.items() if v}
         try:
             pics = _previews(d)
         except Exception:

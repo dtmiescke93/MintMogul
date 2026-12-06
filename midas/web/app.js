@@ -69,7 +69,8 @@ async function loadOverview() {
   $("#k-profit").innerHTML = `<span class="${m.profit >= 0 ? "pos" : "neg"}">${fmt$(m.profit)}</span>`;
   $("#k-profit-f").textContent = `after ad spend, fees and product costs`;
   $("#k-rev").textContent = fmt$(m.revenue);
-  $("#k-rev-f").textContent = `${fmtN((o.counts.winner || 0) + (o.counts.scaling || 0))} winners · ${fmtN(o.counts.testing || 0)} in test`;
+  const practice = o.mode !== "live" || !m.has_real;   // simulated "wins" are practice numbers, never shown as real results
+  $("#k-rev-f").textContent = `${fmtN((o.counts.winner || 0) + (o.counts.scaling || 0))} ${practice ? "practice winners (not real sales)" : "winners"} · ${fmtN(o.counts.testing || 0)} in test`;
   $("#k-spend").textContent = fmt$(m.spend);
   $("#k-spend-f").textContent = o.funding_mode === "bootstrap"
     ? (o.wallet.earned > 0 ? `paid from sales · ${fmt$(o.wallet.available)} left in wallet` : `$0 so far: selling through free channels`)
@@ -213,7 +214,7 @@ async function loadCreatives() {
   }
   const ads = await api("/api/creatives" + (sel.value ? "?product_id=" + sel.value : ""));
   const rel = u => (u || "").replace(/^\//, "") + ((u || "").startsWith("/files/") && KEY ? "?key=" + encodeURIComponent(KEY) : "");
-  $("#ads").innerHTML = ads.map(c => `<div class="ad">${c.video ? `<video controls playsinline preload="none" style="width:100%;aspect-ratio:9/16;background:#000" src="${rel(c.video)}"></video><div style="display:none">` : ""}<div class="img" style="background-image:url('${esc(c.image_url && c.image_url.startsWith("/files/") ? rel(c.image_url) : c.image_url)}');${c.video ? "display:none" : ""}"><span class="pl">${pill(c.status === "winner" ? "active" : c.status === "retired" ? "rejected" : "info", c.status === "winner" ? "Top performer" : c.status)}</span></div>
+  $("#ads").innerHTML = ads.map(c => `<div class="ad">${c.video ? `<video controls playsinline preload="none" style="width:100%;aspect-ratio:9/16;background:#000" src="${rel(c.video)}"></video><div style="display:none">` : ""}<div class="img" style="background-image:url('${esc(c.image_url && c.image_url.startsWith("/files/") ? rel(c.image_url) : c.image_url)}');${c.video ? "display:none" : ""}"><span class="pl">${pill(c.status === "winner" ? "active" : c.status === "retired" ? "rejected" : "info", c.status === "winner" ? (STATE && STATE.mode === "live" ? "Top performer" : "Practice top (simulated)") : c.status)}</span></div>
     <div class="body"><div class="muted" style="font-size:11.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">${esc(c.platform)} · ${esc(c.angle)}</div>
     <div class="h">${esc(c.headline)}</div><div class="b">${esc(c.body)}</div>
     <div class="f"><span>${esc(c.product)}</span><span>CTR ${((c.ctr || 0) * 100).toFixed(2)}%</span></div></div>${c.video ? "</div>" : ""}</div>`).join("") || `<div class="empty">No creatives yet</div>`;
@@ -382,6 +383,11 @@ async function loadStudio() {
         ${b.videos.some(v => v.status !== "ready") && !b.videos.some(v => v.status === "ready") ? `<div style="font-size:12px;color:var(--warn)">Videos need ffmpeg on this machine</div>` : ""}
         <div class="files" style="font-size:12px;color:var(--text-2)">Listings ready for: ${b.platforms.map(x => x.replace(/_/g, " ")).join(", ")}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm primary" onclick="studioVideo('${b.build_id}', this)">${b.videos.length ? "More video ads" : "Make video ads"}</button>
+          <button class="btn sm" onclick="this.parentElement.querySelector('.links-form').style.display='grid'">${b.links && (b.links.shop || b.links.amazon) ? "Edit store links" : "Add store links"}</button>
+          <form class="links-form" style="display:none" onsubmit="event.preventDefault();studioLinks('${b.build_id}',this)">
+            <input class="in" name="shop_url" type="url" placeholder="Gumroad / shop link (https://...)" value="${esc((b.links || {}).shop || "")}">
+            <input class="in" name="amazon_url" type="url" placeholder="Amazon link (https://www.amazon.com/dp/...)" value="${esc((b.links || {}).amazon || "")}">
+            <button class="btn sm primary">Save: puts Buy buttons on the store page</button></form>
           <button class="btn sm" onclick="this.nextElementSibling.style.display='grid'">Send a print order</button>
           <form class="ful-form" style="display:none" onsubmit="event.preventDefault();studioFulfill('${b.build_id}',this)">
             <input class="in" name="order_ref" placeholder="Order #" required><input class="in" name="email" placeholder="Customer email" required>
@@ -395,6 +401,10 @@ async function loadStudio() {
 async function studioBuild() {
   toast("Building the book..."); const r = await api("/api/studio", { action: "build", kind: $("#st-kind").value, theme: $("#st-theme").value, pages: +$("#st-pages").value, title: $("#st-title").value });
   toast(r.ok ? "Book ready" : (r.error || "Failed")); loadStudio();
+}
+async function studioLinks(id, f) {
+  const r = await api("/api/studio", { action: "links", build_id: id, shop_url: f.shop_url.value, amazon_url: f.amazon_url.value });
+  toast(r.ok ? "Saved. The book's store page now has Buy buttons." : (r.error || "Failed")); if (r.ok) loadStudio();
 }
 async function studioVideo(id, btn) {
   btn.disabled = true; btn.textContent = "Rendering (about 1 min)..."; const r = await api("/api/studio", { action: "video", build_id: id, ratios: ["9:16", "1:1"] });
