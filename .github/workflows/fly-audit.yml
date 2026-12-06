@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/connection-check]
-    paths: [".github/workflows/fly-audit.yml", "ops/server_audit.py"]
+    paths: [".github/workflows/fly-audit.yml", "ops/server_audit.py", "ops/server_stack.sh"]
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,10 @@ jobs:
         run: |
           b64=$(base64 -w0 ops/server_audit.py)
           flyctl ssh console -a "$APP" -C "python3 -c \"import base64;exec(base64.b64decode('$b64'))\"" 2>&1 | tail -150
+      - name: Where each process is (py-spy) + Kaggle error
+        run: |
+          b64=$(base64 -w0 ops/server_stack.sh)
+          flyctl ssh console -a "$APP" -C "sh -c \"echo $b64 | base64 -d > /tmp/s.sh && sh /tmp/s.sh\"" 2>&1 | tail -300
       - name: Recent logs
         if: always()
         run: flyctl logs -a "$APP" --no-tail 2>&1 | grep -iE -B2 -A12 "traceback|database is locked|timed out" | tail -120 || true
