@@ -452,6 +452,7 @@ class Studio(unittest.TestCase):
         pid = db.insert("products", name="Toddler First Coloring Book for Parents Of Toddlers", avenue="kdp_books",
                         niche="parents of toddlers", price=6.99, status="testing", data={})
         eng.studio_cycle()
+        eng._build_thread.join(600)
         row = db.one("SELECT * FROM builds WHERE product_id=?", (pid,))
         self.assertIsNotNone(row)
         self.assertIn("interior.pdf", manager.files(db, row["build_id"]))

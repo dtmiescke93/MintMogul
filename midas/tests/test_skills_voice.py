@@ -510,3 +510,14 @@ def test_watchdog_never_doubles_a_busy_engine(tmp_path, monkeypatch):
     eng._loop = lambda: None
     eng._watch()
     assert any("died - restarting" in r["message"] for r in db.q("SELECT message FROM events"))   # a dead loop is replaced
+
+
+def test_brain_prefers_fast_reliable_models(tmp_path, monkeypatch):
+    """A provider whose proven models all take 25 s+ is asked after quick ones; within a provider, slow models rank lower."""
+    from hq import freebrain as f
+    monkeypatch.setattr(f, "STATE", tmp_path / "s.json")
+    f._save({"model_stats": {"gemini": {"big": {"ok": 20, "fail": 8, "ms": 82000}, "lite": {"ok": 5, "fail": 0, "ms": 450}},
+                             "cerebras": {"gpt-oss-120b": {"ok": 114, "fail": 16, "ms": 1000}},
+                             "nvidia": {"slowpoke": {"ok": 40, "fail": 1, "ms": 34000}}}})
+    assert f._order(["nvidia", "gemini", "cerebras"]) == ["gemini", "cerebras", "nvidia"]
+    assert f._learned_order("gemini", ["big", "lite"]) == ["lite", "big"]

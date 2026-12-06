@@ -200,7 +200,7 @@ def _learned_order(p, ids):
         if not m:
             return (0.5, 0.0)
         rate = (m.get("ok", 0) + 1) / (m.get("ok", 0) + m.get("fail", 0) + 2)
-        return (rate, -m.get("ms", 0) / 60000)
+        return (round(rate - min(m.get("ms", 0) / 120000, .4), 3), -m.get("ms", 0))   # slow answers cost points
     return sorted(ids, key=score, reverse=True)
 
 
@@ -299,8 +299,15 @@ def _order(route):
     single free tier becomes the bottleneck (and every tier still has room left late in the day)."""
     s = _load()
     used = s.get("usage", {}).get(_day(), {})
+    slow_ms = float(_env("BRAIN_SLOW_MS", "25000"))
+    stats = s.get("model_stats", {})
+
+    def slow(p):        # every proven model of this provider takes 25 s+: ask it after the quick ones
+        proven = [d.get("ms", 0) for d in stats.get(p, {}).values() if d.get("ok", 0) >= 3]
+        return bool(proven) and min(proven) > slow_ms
     fresh = [p for p in route if used.get(p, 0) < DAILY[p] * .75]
-    return fresh + [p for p in route if p not in fresh]
+    ordered = fresh + [p for p in route if p not in fresh]
+    return [p for p in ordered if not slow(p)] + [p for p in ordered if slow(p)]
 
 
 def _one(p, m, messages, temperature, max_tokens, json_mode):

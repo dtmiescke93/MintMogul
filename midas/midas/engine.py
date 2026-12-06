@@ -944,10 +944,26 @@ class Engine:
                 theme = factory.story_theme_for(p["name"]) if kind == "story_coloring" else manager._theme_from(p["name"], p.get("niche"))
                 opp = self.db.one("SELECT data FROM opportunities WHERE id=?", (p["opportunity_id"],)) if p.get("opportunity_id") else None
                 age = (jd(opp).get("age") if opp else None) or (2 if "toddler" in p["name"].lower() else 6)
-                b = manager.build(self.db, kind, theme, p["name"][:80], 30 if kind != "abc_tracing" else 26, p["id"], wallet=wallet, age=age)
-                d = jd(p)
-                d["build_id"] = b["build_id"]
-                self.db.update("products", p["id"], data=d)
+                if getattr(self, "_build_busy", False):      # one book at a time, in the background
+                    break
+                self._build_busy = True
+
+                def build_job(p=p, kind=kind, theme=theme, age=age):
+                    try:
+                        b = manager.build(self.db, kind, theme, p["name"][:80], 30 if kind != "abc_tracing" else 26, p["id"],
+                                          wallet=wallet, age=age)
+                        d = jd(p)
+                        d["build_id"] = b["build_id"]
+                        self.db.update("products", p["id"], data=d)
+                    except Exception as e:
+                        self.db.log("error", "studio", f"book build failed: {type(e).__name__}: {e}")
+                    finally:
+                        self._build_busy = False
+                if self.lab:                                  # tests: build inline so results are immediate
+                    build_job()
+                else:                                         # a book can take 30 min: never hold up the engine
+                    self._build_thread = threading.Thread(target=build_job, daemon=True, name="midas-build")
+                    self._build_thread.start()
                 break
         if s["video_ads"] and video.ffmpeg_path() and not getattr(self, "_video_busy", False):
             for b in self.db.q("SELECT b.build_id, b.product_id, b.videos FROM builds b JOIN products p ON p.id=b.product_id "
