@@ -82,3 +82,17 @@ def test_stuck_midas_never_ties_up_the_store(monkeypatch):
     assert seen["status"].startswith("503") and not calls and time.time() - t < 1
     assert S._forward_timeout(True, "POST", 5_000_000) == 300 and S._forward_timeout(False, "GET", 0) == 20
     S._MIDAS_DOWN["until"] = 0
+
+
+def test_live_server_never_takes_test_coins(monkeypatch, tmp_path):
+    """On the live server a storefront still pointed at a test network refuses payment instead of taking fake money."""
+    from types import SimpleNamespace
+    app = S.App.__new__(S.App)
+    pol = SimpleNamespace(allows=lambda k: True)
+    app.co = SimpleNamespace(policy=pol, settings=SimpleNamespace(pay_to_evm="0x" + "ab" * 20, x402_network="eip155:84532"),
+                             db=SimpleNamespace(one=lambda *a: {"status": "published"}))
+    monkeypatch.setenv("FLY_APP_NAME", "mintmogul")
+    ok, why = app._live_ready({"id": 1})
+    assert not ok and "test network" in why
+    app.co.settings.x402_network = "eip155:8453"
+    assert app._live_ready({"id": 1}) == (True, "ok")

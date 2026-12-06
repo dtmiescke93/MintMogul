@@ -51,6 +51,8 @@ def _midas_path(method, path):
     return method == "POST" and (path in MIDAS_POST or path.startswith("/hook/"))
 
 
+TESTNETS = ("eip155:84532", "eip155:11155111", "base-sepolia")    # test coins: never real money
+
 # When MIDAS stops answering, the store answers "busy" at once for a short while instead of tying up a worker per
 # request: a stuck dashboard must never starve the store pages or the health check (that takes the whole site down).
 _MIDAS_DOWN = {"until": 0.0}
@@ -150,6 +152,8 @@ class App:
             return False, "public publishing is disabled by owner policy"
         if not self.co.settings.pay_to_evm:
             return False, "no receiving address configured"
+        if os.environ.get("FLY_APP_NAME") and self.co.settings.x402_network in TESTNETS:
+            return False, "storefront is on a test network; real money needs MINTMOGUL_X402_NETWORK=eip155:8453"
         lst = self.co.db.one("SELECT status FROM listings WHERE product_id=? AND marketplace='x402_storefront'", (product["id"],))
         if not lst or lst["status"] != "published":
             return False, "product is not published on the x402 storefront"

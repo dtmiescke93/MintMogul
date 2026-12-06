@@ -142,6 +142,8 @@ def _storefront_status():
         live = False
     if not os.environ.get("MINTMOGUL_PAY_TO_EVM"):
         return "Needs your wallet address"
+    if (os.environ.get("MINTMOGUL_X402_NETWORK") or "eip155:84532") in ("eip155:84532", "eip155:11155111", "base-sepolia"):
+        return "On a test network (no real money)"
     return "Live" if live else "Off until you say go"
 
 
