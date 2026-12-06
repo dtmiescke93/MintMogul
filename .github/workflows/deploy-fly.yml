@@ -257,6 +257,10 @@ jobs:
         env:
           KOKORO_BUILD: ${{ vars.KOKORO }}     # repo variable KOKORO=1 adds the Kokoro voice (bigger image)
         run: flyctl deploy -a "$APP" --remote-only --ha=false --yes --build-arg KOKORO=${KOKORO_BUILD:-0}
+      - name: Free internet addresses (shared IPv4 + IPv6, no charge; never a paid dedicated IPv4)
+        run: |
+          flyctl ips list -a "$APP" --json | grep -q '"Type": *"v6"' || flyctl ips allocate-v6 -a "$APP"
+          flyctl ips list -a "$APP" --json | grep -q 'shared_v4\|"Type": *"v4"' || flyctl ips allocate-v4 --shared -a "$APP"
       - name: Health check
         run: |
           for i in $(seq 1 20); do
