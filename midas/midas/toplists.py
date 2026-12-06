@@ -154,16 +154,23 @@ def build(db, topic, find=None, ask=None):
     board = (db.get_setting("pinterest_boards") or BOARDS).get(topic.get("board") or "Gift Ideas") or BOARDS["Gift Ideas"]
     pins = 0
     for n, i in enumerate(items[:3], 1):                # 3 pins per list, 12 lists a day: ~36 pins, under spam flags
-        desc = f"#{n} in {topic['title']}. {i['name']}, ${i['price']:.2f} on {i['source']} when we checked. #affiliate"
+        kind = topic["title"][7:].split(" Under")[0]
+        desc = (f"{i['name']}: #{n} on our list of the {kind.lower()} worth buying right now, from a top-rated US seller "
+                f"on {i['source']}. About ${i['price']:.0f} when we checked; tap to see today's price and reviews. "
+                f"More {kind.lower()} ideas on this board. #affiliate")
         sc.pin(db, board, i["image"], f"{i['name']} | {topic['title'][7:]}", desc, i["url"], c)
         pins += 1
     lines = "\n".join(f"{n}. {i['name']} (${i['price']:.0f}): {i['url']}" for n, i in enumerate(items, 1))
     cta = CTA[lid % len(CTA)]
-    fb = (f"{topic['title']}\n\n{intro}\n\n{lines}\n\n{cta}\n\nPrices change; check the listing. We earn a commission "
-          "on purchases. #ad")
+    fb_cta = ("Which one would you pick? Comment the number 👇", "Which number are you grabbing? 👇",
+              "Team #1 or a sleeper pick? Comment your number 👇")[lid % 3]       # links are already in the post
+    fb = (f"{topic['title']}\n\n{intro}\n\n{lines}\n\n{fb_cta}\n\nPrices change; check the listing. We earn a "
+          "commission on purchases. #ad")
     fbr = sc.facebook_photo(db, items[0]["image"], fb, c)
     ig_lines = "\n".join(f"{n}. {i['name']}" for n, i in enumerate(items, 1))
-    ig = f"{topic['title']}\n\n{intro}\n\n{ig_lines}\n\n{cta}\n\n#ad #toplist #shopping"
+    tags = " ".join("#" + re.sub(r"[^a-z0-9]", "", w.lower()) for w in topic["title"][7:].split(" Under")[0].split()[:3])
+    board_tag = "#" + re.sub(r"[^a-z0-9]", "", (topic.get("board") or "finds").lower().split("&")[0])
+    ig = f"{topic['title']}\n\n{intro}\n\n{ig_lines}\n\n{cta}\n\n#ad {tags} {board_tag} #toplist #founditon{items[0]['source'].lower()}"
     igr = sc.instagram_image(db, items[0]["image"], ig, c)
     rec["posts"] = {"pinterest": pins, "facebook": 1, "instagram": 1}
     if isinstance(fbr, dict):                          # live post ids: the comment helper answers on them
