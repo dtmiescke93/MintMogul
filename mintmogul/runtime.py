@@ -66,7 +66,10 @@ class Scheduler:
 
     def loop(self, tick_seconds: float = 30):
         while not self.stop.is_set():
-            self.run_due()
+            try:
+                self.run_due()
+            except Exception:  # e.g. a busy database: log it and try again next tick, never let the loop die
+                print(f"[runtime] tick failed, retrying: {traceback.format_exc()[-400:]}", flush=True)
             self.stop.wait(tick_seconds)
 
 

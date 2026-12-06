@@ -34,8 +34,12 @@ def guard(db, stage, fn, *a, lab=False, **kw):
     if st["until"] > time.time() and not lab:
         return None
     t0 = time.time()
+    if not lab:                                   # alive and working: each stage counts as a heartbeat
+        HEARTBEAT.update(ts=t0, stage=stage, stage_ts=t0)
     try:
         out = fn(*a, **kw)
+        if not lab:
+            HEARTBEAT.update(ts=time.time(), stage=f"after {stage}")
         _sense(db, stage, True, t0, out, lab)
         if st["fails"]:
             db.log("heal", "selfheal", f"stage '{stage}' recovered after {st['fails']} failure(s)")

@@ -477,3 +477,35 @@ def test_brain_rests_one_model_on_quota_and_drops_retired_models(tmp_path, monke
     assert f._load()["model_rest"].get("gemini/busy", 0) > __import__("time").time()
     assert f._load()["model_stats"]["gemini"]["retired"]["fail"] >= 5
     assert "calibration" not in "".join(m for m in ["nvidia/ising-calibration-1.5-31b"] if not f.NOT_CHAT.search(m))
+
+
+def test_watchdog_never_doubles_a_busy_engine(tmp_path, monkeypatch):
+    """A long first daily batch must not make the watchdog start extra engine copies every 30 s."""
+    import threading
+    from midas import engine as E, selfheal
+    from midas.db import DB
+    db = DB(str(tmp_path / "w.db"))
+    eng = E.Engine(db=db, lab=True, seed=1, overrides={"evolve_enabled": False})
+    busy = threading.Event()
+    eng._thread = threading.Thread(target=busy.wait, daemon=True)
+    eng._thread.start()
+    eng.running, eng.paused = True, False
+    selfheal.HEARTBEAT.update(ts=0, stage="hunter")
+    n = {"i": 0}
+
+    def tick_once(s):
+        n["i"] += 1
+        if n["i"] > 2:
+            eng.running = False
+    monkeypatch.setattr(E.time, "sleep", tick_once)
+    before = threading.active_count()
+    eng._watch()
+    assert threading.active_count() == before                                  # nothing new started
+    assert any("busy" in r["message"] and "hunter" in r["message"] for r in db.q("SELECT message FROM events"))
+    busy.set()
+    eng._thread.join(2)
+    eng.running = True
+    n["i"] = 0
+    eng._loop = lambda: None
+    eng._watch()
+    assert any("died - restarting" in r["message"] for r in db.q("SELECT message FROM events"))   # a dead loop is replaced

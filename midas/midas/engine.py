@@ -145,11 +145,15 @@ class Engine:
             dead = not (self._thread and self._thread.is_alive())
             lag = time.time() - selfheal.HEARTBEAT["ts"]
             limit = max(300, 5 * config.get(self.db, "cycle_seconds"))
-            if dead or (not self.paused and lag > limit):
-                self.db.log("heal", "watchdog", f"engine loop {'died' if dead else f'stalled {int(lag)}s'} - restarting it")
+            if dead:                                  # only a dead loop is replaced (a busy one is never doubled)
+                self.db.log("heal", "watchdog", "engine loop died - restarting it")
                 self.db.alert("warn", "Engine loop restarted by watchdog")
                 self._thread = threading.Thread(target=self._loop, daemon=True, name="midas-engine")
                 self._thread.start()
+            elif not self.paused and lag > limit and time.time() - getattr(self, "_stall_note", 0) > 900:
+                self._stall_note = time.time()        # one note per 15 min, naming the slow stage
+                stage = selfheal.HEARTBEAT.get("stage", "?")
+                self.db.log("warn", "watchdog", f"engine busy {int(lag)}s in stage '{stage}' (not restarted: still alive)")
 
     def stop(self):
         self.running = False
