@@ -77,7 +77,7 @@ TESTS = {
     "CEREBRAS_API_KEY": lambda: call("https://api.cerebras.ai/v1/models", bearer("CEREBRAS_API_KEY")),
     "NVIDIA_API_KEY": lambda: chat_probe("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_API_KEY",
                                          "openai/gpt-oss-120b"),
-    "MISTRAL_API_KEY": lambda: call("https://api.mistral.ai/v1/models", bearer("MISTRAL_API_KEY")),
+    "MISTRAL_API_KEY": lambda: chat_probe("https://api.mistral.ai/v1/chat/completions", "MISTRAL_API_KEY", "mistral-small-latest"),
     "SAMBANOVA_API_KEY": lambda: call("https://api.sambanova.ai/v1/models", bearer("SAMBANOVA_API_KEY")),
     "GROQ_API_KEY": lambda: call("https://api.groq.com/openai/v1/models", bearer("GROQ_API_KEY")),
     "OLLAMA_API_KEY": lambda: chat_probe("https://ollama.com/v1/chat/completions", "OLLAMA_API_KEY", "gpt-oss:20b"),
