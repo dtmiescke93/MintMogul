@@ -55,7 +55,7 @@ def test_sellable_lists_every_kind_the_catalog_has():
 
 
 def test_price_always_leaves_profit():
-    assert podcatalog.floor_price(1250) == 16.99                # $12.50 cost -> at least +$4
+    assert podcatalog.floor_price(1250) == 20.99                # $12.50 cost -> $4 kept after eBay's 13.6% + $0.40
     assert podcatalog.floor_price(3000) >= 40.5
 
 
@@ -86,7 +86,7 @@ def test_printify_listing_makes_a_mug_with_a_design_and_fixes_low_prices(tmp_pat
         return {}
     r = Printify().create_listing({"id": 5, "name": "Mug For Men", "price": 12.99},
                                   {"title": "Mug For Men", "description": "d"}, get=get, post=post, put=put, workdir=tmp_path)
-    assert r["kind"] == "mug" and r["blueprint_id"] == 69 and r["published"] and r["repriced"] == 1
+    assert r["kind"] == "mug" and r["blueprint_id"] == 69 and r["published"] and r["repriced"] == 2
     made = next(c for c in calls if c[1].endswith("/shops/777/products.json"))[2]
     assert made["print_provider_id"] == 28 and made["print_areas"][0]["placeholders"][0]["position"] == "front"
     fix = next(c for c in calls if c[0] == "PUT")[2]["variants"]
