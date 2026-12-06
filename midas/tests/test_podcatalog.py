@@ -90,7 +90,7 @@ def test_printify_listing_makes_a_mug_with_a_design_and_fixes_low_prices(tmp_pat
     made = next(c for c in calls if c[1].endswith("/shops/777/products.json"))[2]
     assert made["print_provider_id"] == 28 and made["print_areas"][0]["placeholders"][0]["position"] == "front"
     fix = next(c for c in calls if c[0] == "PUT")[2]["variants"]
-    assert {v["id"]: v["price"] for v in fix}[1] == 1599          # $11 cost -> $15.99, never a loss
+    assert {v["id"]: v["price"] for v in fix}[1] == 1799          # $11 cost -> $17.99: a profit after eBay fees
 
 
 def test_no_shop_id_no_listing(monkeypatch):
