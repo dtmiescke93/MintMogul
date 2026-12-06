@@ -25,7 +25,7 @@ _health = {}   # provider -> {"fails": n, "until": ts}
 
 def _post(url, payload, headers, timeout=90):
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", **headers})
+                                 headers={"Content-Type": "application/json", "User-Agent": "midas/1.0", **headers})  # Groq blocks the default
     with urllib.request.urlopen(req, timeout=timeout, context=_ctx) as r:
         return json.loads(r.read().decode())
 

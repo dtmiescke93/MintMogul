@@ -108,9 +108,9 @@ def _base(p):
 
 def _skipped():
     """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: ollamacloud (free tier gone, HTTP 402) and
-    mistral (card on file: never run up paid usage; owner turns it on).
+    mistral and sambanova (they now want a card: never run up paid usage; owner turns them on).
     BRAIN_SKIP=none to use all."""
-    v = _env("BRAIN_SKIP", "ollamacloud,mistral").lower()
+    v = _env("BRAIN_SKIP", "ollamacloud,mistral,sambanova").lower()
     return set() if v in ("none", "off", "") else {x.strip() for x in v.split(",") if x.strip()}
 
 
@@ -159,7 +159,7 @@ def _day():
 
 
 def _http(method, url, key=None, body=None, timeout=120, headers=None):
-    h = {"Content-Type": "application/json", **(headers or {})}
+    h = {"Content-Type": "application/json", "User-Agent": "goldloop-brain/1.0", **(headers or {})}  # Groq's firewall rejects Python's default name (error 1010)
     if key and key not in ("local", "nokey"):
         h["Authorization"] = f"Bearer {key}"
     data = json.dumps(body).encode() if body is not None else None
