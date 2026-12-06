@@ -471,37 +471,6 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         pass
                 return self._send(r[0], r[1].encode(), "text/html; charset=utf-8")
-        if u.path in ("/gifts", "/gifts/") or u.path.startswith("/gifts/go/"):   # holiday gift guide (Amazon Associates)
-            from . import giftguide, site, traffic
-            db = get_db()
-            if u.path == "/gifts":
-                self.send_response(301)
-                self.send_header("Location", "/gifts/")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            if u.path.startswith("/gifts/go/"):
-                url = giftguide.target(db, u.path.rsplit("/", 1)[-1])
-                if not url:
-                    return self._send(404, {"error": "not found"})
-                try:
-                    traffic.record_out(db, "/gifts/", "Amazon", self.headers.get("User-Agent", ""))
-                except Exception:
-                    pass
-                self.send_response(302)
-                self.send_header("Location", url)
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            code, page = giftguide.render(db)
-            try:
-                own = (urlparse(site._base()).hostname or "").lower()
-                traffic.record_view(db, "/gifts/", self.headers.get("Referer", ""), self.headers.get("User-Agent", ""),
-                                    q.get("utm_source", ""), own)
-            except Exception:
-                pass
-            return self._send(code, page.encode(), "text/html; charset=utf-8")
         if u.path.startswith("/out/"):                # Buy button: count the click, then send the shopper to the store
             from . import site, traffic
             parts = u.path.strip("/").split("/")

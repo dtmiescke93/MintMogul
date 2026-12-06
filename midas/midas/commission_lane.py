@@ -49,19 +49,18 @@ def evaluate(db, item):
     why = []
     title = str(item.get("title") or "")
     text = f"{title} {item.get('seller') or ''}".lower()
-    pick = bool(item.get("owner_pick"))          # the owner chose it on Amazon: their judgment replaces the numbers
-    if not pick and not _ships_from_us(item.get("ships_from")):
+    if not _ships_from_us(item.get("ships_from")):
         why.append("doesn't ship from a US warehouse")
     days = float(item.get("delivery_days") or 0)
-    if not pick and (not days or days > _s(db, "commission_max_delivery_days")):
+    if not days or days > _s(db, "commission_max_delivery_days"):
         why.append(f"delivery {days or 'unknown'} days (limit {int(_s(db, 'commission_max_delivery_days'))})")
     rating, reviews = float(item.get("rating") or 0), int(item.get("reviews") or 0)
-    if not pick and not item.get("badge") and (rating < _s(db, "commission_min_rating") or reviews < _s(db, "commission_min_reviews")):
+    if not item.get("badge") and (rating < _s(db, "commission_min_rating") or reviews < _s(db, "commission_min_reviews")):
         why.append(f"rating {rating or '?'} from {reviews} reviews is below the bar")
     pct, price = float(item.get("commission_pct") or 0), float(item.get("price") or 0)
     if pct > 1:
         pct /= 100
-    if not pick and (pct < _s(db, "commission_min_pct") or pct * price < _s(db, "commission_min_usd")):
+    if pct < _s(db, "commission_min_pct") or pct * price < _s(db, "commission_min_usd"):
         why.append(f"commission {pct:.0%} of ${price:.2f} is too small")
     hit = next((f for f in ds.FAKE_SIGNALS if f in text), None)
     if hit:
