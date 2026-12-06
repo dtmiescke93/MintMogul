@@ -63,10 +63,12 @@ def test_someone_elses_product_goes_to_commission_lane_with_the_bar(db, monkeypa
     monkeypatch.setenv("AMAZON_ASSOC_TAG", "northvale-20")
     r = linkdrop.add(db, "https://www.amazon.com/Crayola-Crayons-64/dp/B000HAB4KS", ask=lambda p: {"index": None})
     assert r["ok"] and r["where"] == "commission lane" and r["program"] == "Amazon Associates"
-    assert not r["approved"] and r["need"] and r["tagged"]
+    assert r["approved"] and r["tagged"] and "gift guide" in r["message"]      # the owner's own pick
     row = db.one("SELECT url, status FROM commission_products")
-    assert "tag=northvale-20" in row["url"] and row["status"] == "rejected"
-    assert db.one("SELECT COUNT(*) c FROM products")["c"] == 1                  # nothing promoted before it passes
+    assert "tag=northvale-20" in row["url"] and row["status"] == "approved"
+    fake = linkdrop.add(db, "https://www.amazon.com/Replica-Designer-Bag/dp/B0FAKE0001", ask=lambda p: {"index": None})
+    assert not fake["approved"]                                                # hard rules still apply to picks
+    assert db.one("SELECT COUNT(*) c FROM products")["c"] == 1
 
 
 def test_ai_matches_a_differently_named_listing(db):
@@ -98,3 +100,19 @@ def test_a_competitors_similar_book_is_not_taken_for_yours(db):
 
 def _links_or_empty(db):
     return json.loads(db.one("SELECT listing FROM builds WHERE build_id='b1'")["listing"]).get("store_links") or {}
+
+
+def test_gift_guide_page_links_only_to_tagged_amazon(db, monkeypatch):
+    from midas import giftguide
+    monkeypatch.setenv("AMAZON_ASSOC_TAG", "northvale-20")
+    giftguide._ideas(db, ask=lambda p: {"kids": ["kids art easel", "washable markers", "magnetic tiles", "sticker book"]})
+    linkdrop.add(db, "https://www.amazon.com/Crayola-Crayons-64/dp/B000HAB4KS", title="Crayola 64 Crayons",
+                 ask=lambda p: {"index": None})
+    code, page = giftguide.render(db)
+    assert code == 200 and "As an Amazon Associate I earn from qualifying purchases." in page
+    assert "Our picks" in page and 'rel="sponsored nofollow"' in page and "$" not in page.split("<h1")[1].split("Stocking")[0]
+    url = giftguide.target(db, "kids-0")
+    assert url.startswith("https://www.amazon.com/s?k=kids+art+easel") and "tag=northvale-20" in url
+    pick = db.one("SELECT id FROM commission_products")["id"]
+    assert "tag=northvale-20" in giftguide.target(db, f"p{pick}")
+    assert giftguide.target(db, "kids-99") is None and giftguide.target(db, "../evil") is None

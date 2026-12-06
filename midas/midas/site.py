@@ -209,12 +209,12 @@ def urls(db):
 
 def sitemap(db):
     base = _base()
-    items = "".join(f"<url><loc>{_esc(base + u)}</loc></url>" for u in urls(db))
+    items = "".join(f"<url><loc>{_esc(base + u)}</loc></url>" for u in urls(db) + ["/gifts/"])
     return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
 
 
 def robots():
-    return f"User-agent: *\nAllow: /books/\nAllow: /pub/\nDisallow: /api/\nDisallow: /out/\nDisallow: /files/\nDisallow: /hook/\nSitemap: {_base()}/sitemap.xml\n"
+    return f"User-agent: *\nAllow: /books/\nAllow: /gifts/\nAllow: /pub/\nDisallow: /gifts/go/\nDisallow: /api/\nDisallow: /out/\nDisallow: /files/\nDisallow: /hook/\nSitemap: {_base()}/sitemap.xml\n"
 
 
 def indexnow_key(db):
