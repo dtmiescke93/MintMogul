@@ -29,4 +29,4 @@ jobs:
           flyctl ssh console -a "$APP" -C "python3 -c \"import base64;exec(base64.b64decode('$b64'))\"" 2>&1 | tail -150
       - name: Recent logs
         if: always()
-        run: flyctl logs -a "$APP" --no-tail 2>&1 | grep -iE "error|warn|traceback|exception|fail" | tail -60 || true
+        run: flyctl logs -a "$APP" --no-tail 2>&1 | grep -iE -B2 -A12 "traceback|database is locked|timed out" | tail -120 || true

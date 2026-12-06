@@ -61,7 +61,7 @@ P = {
     "cohere":      ("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30,
                     {"smart": ["command-a-03-2025"], "fast": ["command-r7b-12-2024"]}),
     "cloudflare":  ("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", "CLOUDFLARE_API_TOKEN", 300,
-                    {"smart": ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"], "fast": ["@cf/meta/llama-3.1-8b-instruct"]}),
+                    {"smart": ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"], "fast": ["@cf/openai/gpt-oss-20b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]}),
     "huggingface": ("https://router.huggingface.co/v1", "HF_TOKEN HUGGINGFACE_API_KEY", 100,
                     {"smart": ["openai/gpt-oss-120b", "deepseek-ai/DeepSeek-V3.1"], "fast": ["meta-llama/Llama-3.1-8B-Instruct"]}),
     "ollamacloud": ("https://ollama.com/v1", "OLLAMA_API_KEY", 200, {"smart": ["gpt-oss:120b", "deepseek-v3.1:671b"], "fast": ["gpt-oss:20b"]}),
@@ -107,9 +107,9 @@ def _base(p):
 
 
 def _skipped():
-    """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: nvidia (account waits on NVIDIA's
-    'Public API Endpoints' fix, HTTP 410) and ollamacloud (free tier gone, HTTP 402). BRAIN_SKIP=none to use all."""
-    v = _env("BRAIN_SKIP", "nvidia,ollamacloud").lower()
+    """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: ollamacloud (free tier gone, HTTP 402).
+    BRAIN_SKIP=none to use all."""
+    v = _env("BRAIN_SKIP", "ollamacloud").lower()
     return set() if v in ("none", "off", "") else {x.strip() for x in v.split(",") if x.strip()}
 
 
@@ -186,7 +186,7 @@ def _rank(p, ids, task):
 NOT_CHAT = re.compile(r"embed|rerank|retriev|guard|safety|reward|vision|vila|clip|parse|ocr|asr|tts|whisper|riva|"
                       r"fastpitch|cosmos|flux|sdxl|stable-diffusion|diffusion|bio|esm|molmim|diffdock|fold|genmol|evo2|"
                       r"proteinmpnn|deplot|kosmos|paligemma|neva|fuyu|grounding|segment|detect|cuopt|usdcode|nv-embed|"
-                      r"bge|e5-|audio|speech|image|video|vlm|-vl\b|cosmos|trellis|bevformer|sparsedrive|maisi|vista",
+                      r"bge|e5-|audio|speech|image|video|vlm|-vl\b|cosmos|trellis|bevformer|sparsedrive|maisi|vista|calibration|ising",
                       re.I)
 
 
@@ -203,10 +203,26 @@ def _learned_order(p, ids):
     return sorted(ids, key=score, reverse=True)
 
 
-def _model_stat(p, m, ok, ms=0.0):
+PER_MODEL_QUOTA = {"gemini", "groq", "openrouter", "cloudflare", "nvidia", "huggingface"}
+
+
+def _rest_model(p, m, seconds):
+    try:
+        s = _load()
+        r = s.setdefault("model_rest", {})
+        r[f"{p}/{m}"] = time.time() + seconds
+        s["model_rest"] = {k: v for k, v in r.items() if v > time.time()}
+        _save(s)
+    except Exception:
+        pass
+
+
+def _model_stat(p, m, ok, ms=0.0, gone=False):
     try:
         s = _load()
         d = s.setdefault("model_stats", {}).setdefault(p, {}).setdefault(m, {"ok": 0, "fail": 0, "ms": 0.0})
+        if gone:                                                  # retired by the provider: out for good
+            d["fail"], d["ok"] = max(d["fail"], 5), 0
         d["ok" if ok else "fail"] += 1
         if ok and ms:
             d["ms"] = round(0.8 * d.get("ms", 0) + 0.2 * ms, 1) if d.get("ms") else round(ms, 1)
@@ -307,8 +323,10 @@ def _candidates(task, providers, private):
     for p in _order(providers or ROUTES.get(task, ROUTES["smart"])):
         if (private and p in NO_KEY) or not _key(p) or not _gate(p):
             continue
+        rest = _load().get("model_rest", {})
         for m in models(p, task):
-            yield p, m
+            if rest.get(f"{p}/{m}", 0) <= time.time():
+                yield p, m
 
 
 def _attempt(cands, messages, temperature, max_tokens, json_mode, skip=()):
@@ -326,10 +344,16 @@ def _attempt(cands, messages, temperature, max_tokens, json_mode, skip=()):
                 return txt, fin, p, m
             _model_stat(p, m, False)
         except urllib.error.HTTPError as e:
-            if e.code == 429:                                     # free quota hit: rest this provider, next one
+            if e.code == 429:                                     # free quota hit
                 ra = e.headers.get("retry-after")
-                _mark(p, False, float(ra) if ra and ra.replace(".", "").isdigit() else 900)
-                dead.add(p)
+                wait = float(ra) if ra and ra.replace(".", "").isdigit() else 900
+                if p in PER_MODEL_QUOTA:                          # quota is per model here: rest only this model
+                    _rest_model(p, m, wait)
+                else:                                             # quota is per account: rest the provider
+                    _mark(p, False, wait)
+                    dead.add(p)
+            elif e.code in (404, 410):                            # model retired: never pick it again
+                _model_stat(p, m, False, gone=True)
             elif e.code in (401, 403, 402):                       # bad key, or the model is not free: skip provider
                 _mark(p, False, 3600)
                 dead.add(p)

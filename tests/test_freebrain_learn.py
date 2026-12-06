@@ -26,7 +26,7 @@ def test_failover_and_handoff_continue_a_cut_off_answer(monkeypatch, tmp_path):
         calls.append((url, body["model"], body["messages"][-1]["content"]))
         if "generativelanguage" in url:                        # gemini: free quota used up
             raise urllib.error.HTTPError(url, 429, "quota", {"retry-after": "60"}, None)
-        if len(calls) == 2:
+        if sum("generativelanguage" not in c[0] for c in calls) == 1:
             return {"choices": [{"message": {"content": "Inky the octopus swims down to the"}, "finish_reason": "length"}]}
         return {"choices": [{"message": {"content": "swims down to the coral reef."}, "finish_reason": "stop"}]}
 
@@ -34,8 +34,9 @@ def test_failover_and_handoff_continue_a_cut_off_answer(monkeypatch, tmp_path):
     text, who = fb.chat("write a line", task="smart")
     assert text == "Inky the octopus swims down to the coral reef."
     assert who.startswith("groq/")
-    assert calls[2][2] == fb.CONTINUE                          # the continuation carried the partial answer
-    assert fb.status()["resting"].get("gemini", 0) > 0         # rate-limited tier rests, the next one answered
+    other = [c for c in calls if "generativelanguage" not in c[0]]
+    assert other[1][2] == fb.CONTINUE                          # the continuation carried the partial answer
+    assert any(k.startswith("gemini/") for k in fb._load()["model_rest"])   # Gemini's quota is per model: that model rests
     again = []
     monkeypatch.setattr(fb, "_http", lambda *a, **k: again.append(a[1]) or
                         {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]})

@@ -443,12 +443,37 @@ def test_free_gpu_ads_queue_send_collect_and_feed_ad_videos(tmp_path, monkeypatc
 
 
 def test_brain_skips_providers_that_need_an_account_fix(monkeypatch):
-    """NVIDIA (410 until NVIDIA enables the account) and Ollama Cloud (402, paid) are skipped unless BRAIN_SKIP=none."""
+    """Ollama Cloud (402, paid) is skipped unless BRAIN_SKIP=none; NVIDIA stays on (newer models answer)."""
     from hq import freebrain as f
     monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
     monkeypatch.setenv("OLLAMA_API_KEY", "o")
     monkeypatch.setenv("MISTRAL_API_KEY", "m")
     monkeypatch.delenv("BRAIN_SKIP", raising=False)
-    assert f._key("nvidia") == "" and f._key("ollamacloud") == "" and f._key("mistral") == "m"
+    assert f._key("nvidia") == "nvapi-x" and f._key("ollamacloud") == "" and f._key("mistral") == "m"
     monkeypatch.setenv("BRAIN_SKIP", "none")
-    assert f._key("nvidia") == "nvapi-x"
+    assert f._key("ollamacloud") == "o"
+    monkeypatch.setenv("BRAIN_SKIP", "nvidia")
+    assert f._key("nvidia") == ""
+
+
+def test_brain_rests_one_model_on_quota_and_drops_retired_models(tmp_path, monkeypatch):
+    """Gemini's quota is per model: a 429 on one model must not bench the whole provider; a 410 model is never retried."""
+    import io
+    import urllib.error
+    from hq import freebrain as f
+    monkeypatch.setattr(f, "STATE", tmp_path / "s.json")
+    calls = []
+
+    def one(p, m, *a, **k):
+        calls.append(m)
+        if m == "busy":
+            raise urllib.error.HTTPError("u", 429, "quota", {}, io.BytesIO(b""))
+        if m == "retired":
+            raise urllib.error.HTTPError("u", 410, "gone", {}, io.BytesIO(b""))
+        return "ok", "stop"
+    monkeypatch.setattr(f, "_one", one)
+    got = f._attempt(iter([("gemini", "busy"), ("gemini", "retired"), ("gemini", "lite")]), [], 0.2, 50, False)
+    assert got[3] == "lite" and f._gate("gemini")                       # provider still open
+    assert f._load()["model_rest"].get("gemini/busy", 0) > __import__("time").time()
+    assert f._load()["model_stats"]["gemini"]["retired"]["fail"] >= 5
+    assert "calibration" not in "".join(m for m in ["nvidia/ising-calibration-1.5-31b"] if not f.NOT_CHAT.search(m))

@@ -97,10 +97,15 @@ safe("last errors (24h)", lambda: [dict(r) for r in db.q(
 from midas.studio import freemedia, gpu_kaggle  # noqa: E402
 safe("free media chains", lambda: json.dumps(freemedia.status())[:600])
 safe("free GPU (Kaggle)", lambda: gpu_kaggle.status(db))
-safe("kaggle login", lambda: gpu_kaggle._kaggle("kernels", "list", "--mine", "--page-size", "1")[0] == 0)
+safe("kaggle login", lambda: gpu_kaggle._kaggle("kernels", "list", "--mine", "--page-size", "1"))
+safe("kaggle version", lambda: __import__("subprocess").run(["kaggle", "--version"], capture_output=True, text=True).stdout.strip())
 from midas import site, webkit  # noqa: E402
 safe("store pages", lambda: site.urls(db))
 safe("store home lint", lambda: webkit.lint(site.render(db, "/books/")[1]))
 from midas import janitor  # noqa: E402
 safe("disk forecast", lambda: json.dumps(janitor.forecast(db))[:500])
 safe("data dir", lambda: os.environ.get("MIDAS_DATA") or os.environ.get("MINTMOGUL_DATA"))
+
+section("Recent MIDAS warnings/errors (all time, newest first)")
+safe("events", lambda: [f"{time.strftime('%H:%M', time.gmtime(r['ts']))} {r['module']}: {r['message'][:160]}" for r in db.q(
+    "SELECT ts, module, message FROM events WHERE level IN ('error','warn','heal') ORDER BY id DESC LIMIT 20")])
