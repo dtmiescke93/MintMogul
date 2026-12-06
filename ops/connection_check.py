@@ -80,6 +80,11 @@ TESTS = {
     "MISTRAL_API_KEY": lambda: call("https://api.mistral.ai/v1/models", bearer("MISTRAL_API_KEY")),
     "SAMBANOVA_API_KEY": lambda: call("https://api.sambanova.ai/v1/models", bearer("SAMBANOVA_API_KEY")),
     "GROQ_API_KEY": lambda: call("https://api.groq.com/openai/v1/models", bearer("GROQ_API_KEY")),
+    "OLLAMA_API_KEY": lambda: chat_probe("https://ollama.com/v1/chat/completions", "OLLAMA_API_KEY", "gpt-oss:20b"),
+    "CLOUDFLARE_API_TOKEN": lambda: call(
+        f"https://api.cloudflare.com/client/v4/accounts/{env('CLOUDFLARE_ACCOUNT_ID')}/ai/run/@cf/meta/llama-3.1-8b-instruct",
+        {**bearer("CLOUDFLARE_API_TOKEN"), "Content-Type": "application/json"},
+        json.dumps({"messages": [{"role": "user", "content": "Say ok"}], "max_tokens": 2}).encode()),
     # selling + printing
     "GUMROAD_TOKEN": lambda: call("https://api.gumroad.com/v2/user?access_token=" + env("GUMROAD_TOKEN")),
     "PRINTIFY_TOKEN": lambda: call("https://api.printify.com/v1/shops.json", bearer("PRINTIFY_TOKEN")),
@@ -100,7 +105,8 @@ FORMAT = {
 
 GROUPS = [
     ("AI brains", ["GEMINI_API_KEY", "OPENROUTER_API_KEY", "CEREBRAS_API_KEY", "NVIDIA_API_KEY", "MISTRAL_API_KEY",
-                   "SAMBANOVA_API_KEY", "GROQ_API_KEY"]),
+                   "SAMBANOVA_API_KEY", "GROQ_API_KEY", "OLLAMA_API_KEY",
+                   "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]),
     ("Selling + printing", ["GUMROAD_TOKEN", "PRINTIFY_TOKEN", "COMPOSIO_CONNECT_KEY"]),
     ("Amazon + eBay", ["AMAZON_ASSOC_TAG", "EBAY_CAMPAIGN_ID", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME"]),
     ("Affiliate networks", ["CLICKBANK_KEY", "IMPACT_ACCOUNT_SID", "IMPACT_AUTH_TOKEN", "CJ_TOKEN", "AWIN_TOKEN",
@@ -109,6 +115,7 @@ GROUPS = [
     ("Hosting + owner", ["FLY_API_TOKEN", "MINTMOGUL_OWNER_TOKEN", "MINTMOGUL_PAY_TO_EVM", "BUSINESS_ADDRESS",
                          "RE_PHONE"]),
 ]
+FORMAT["CLOUDFLARE_ACCOUNT_ID"] = (r"^[0-9a-f]{32}$", "32 letters/numbers")
 FORMAT["KAGGLE_USERNAME"] = (r"^[a-z0-9-]{3,}$", "your Kaggle handle, lowercase")
 NOTES = {"AMAZON_ASSOC_TAG": "built into MIDAS settings (northvalesupp-20), no secret needed"}
 
