@@ -528,6 +528,8 @@ class Handler(BaseHTTPRequestHandler):
                     get_db(), _days(q), q.get("view", "real") != "practice"),
                 "/api/hub/products": lambda: __import__("midas.hub", fromlist=["x"]).products(
                     get_db(), _days(q), q.get("view", "real") != "practice"),
+                "/api/hub/programs": lambda: __import__("midas.hub", fromlist=["x"]).programs(get_db()),
+                "/api/hub/distributors": lambda: __import__("midas.hub", fromlist=["x"]).distributors(get_db()),
                 "/api/hub/product": lambda: __import__("midas.hub", fromlist=["x"]).product(
                     get_db(), q.get("key", ""), _days(q), q.get("view", "real") != "practice"),
                 "/api/overview": lambda: overview(),
@@ -893,6 +895,19 @@ class Handler(BaseHTTPRequestHandler):
             if a == "links":                         # owner pastes where the book is for sale -> store page gets Buy buttons
                 return save_store_links(db, b.get("build_id"), b.get("shop_url", ""), b.get("amazon_url", ""))
             return {"error": "unknown action"}
+        if path == "/api/hub/distributor":          # owner approves / rejects a distributor, or runs the scouts now
+            from . import distributor_scouts as ds
+            if b.get("action") == "scout":
+                from . import scout_teams
+
+                def job():
+                    return scout_teams.run(db)
+                return {"ok": True, "job": _run_job("scouts", job)}
+            try:
+                ds.set_status(db, int(b.get("id") or 0), str(b.get("status") or ""))
+                return {"ok": True}
+            except ValueError as ex:
+                return {"ok": False, "error": str(ex)}
         if path == "/api/hub/link":                 # owner pastes a product link; MIDAS puts it where it belongs
             from . import linkdrop
             shot = None

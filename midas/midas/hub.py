@@ -304,3 +304,42 @@ def product(db, key, days=7, real=True):
                     li["clicks"] = clicks.get(li["store"]) if li["store"] != "Northvale store" else None
             return dict(it, sources=[{"source": k, "visits": v} for k, v in src.items()])
     return {"error": "not found"}
+
+
+# ------------------------------------------------------------------------------------------ programs & distributors
+SIGNUP = {"Amazon": "https://sellercentral.amazon.com", "Kindle Direct Publishing": "https://kdp.amazon.com",
+          "Merch on Demand": "https://merch.amazon.com", "Amazon Associates + Influencer storefront": "https://affiliate-program.amazon.com",
+          "eBay": "https://www.ebay.com/sl/sell", "Walmart": "https://marketplace.walmart.com", "Etsy": "https://www.etsy.com/sell",
+          "TikTok": "https://seller-us.tiktok.com", "Printify": "https://printify.com/app/stores", "Gumroad": "https://gumroad.com"}
+
+
+def programs(db):
+    """Every program MIDAS can use, grouped by site: what it gives, what it costs, and whether it's worth joining yet."""
+    from . import programs as P
+    rows = P.status(db)
+    out = {}
+    for r in rows:
+        if r.get("uses_owned_inventory") and r.get("ineligibility_reason"):
+            continue                                   # needs stock we don't hold: hidden while no-inventory is on
+        link = SIGNUP.get(r["program"]) or SIGNUP.get(r["site"])
+        out.setdefault(r["site"], []).append({"program": r["program"], "what": r["what"], "cost": r["cost"],
+                                              "ready": r["qualifies"], "how": r["how"], "link": link})
+    order = ["Amazon", "eBay", "Walmart", "Etsy", "TikTok", "Printify", "Gumroad"]
+    return {"sites": [{"site": k, "programs": v} for k, v in sorted(out.items(), key=lambda kv: (
+        order.index(kv[0]) if kv[0] in order else 99, kv[0]))]}
+
+
+def distributors(db, limit=60):
+    """US distributors the scout teams found and checked, best first, with what each needs from the owner."""
+    from . import distributor_scouts as ds
+    ds.ensure(db)
+    rows = db.q("SELECT * FROM distributors WHERE status NOT IN ('rejected') ORDER BY score DESC, confidence DESC LIMIT ?", (limit,))
+    items = []
+    for r in rows:
+        sig = json.loads(r["signals"] or "[]") if "signals" in r.keys() else []
+        flags = json.loads(r["red_flags"] or "[]") if "red_flags" in r.keys() else []
+        items.append({"id": r["id"], "name": r["name"], "url": r["url"], "areas": json.loads(r["areas"] or "[]"),
+                      "score": r["score"], "us": bool(r["us_confirmed"]), "status": r["status"],
+                      "signals": sig[:6], "flags": flags[:4], "notes": r["notes"] or ""})
+    runs = db.q("SELECT COUNT(*) n, MAX(last_run) last FROM scout_runs")[0]
+    return {"items": items, "scouts_run": runs["n"] or 0, "last_run": runs["last"], "total": len(items)}

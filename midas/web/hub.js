@@ -28,7 +28,9 @@ const qs = extra => `?view=${S.view}&days=${S.days}${extra || ""}`;
 const PAGES = {
   overview: ["Overview", "Everything across your stores"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
   stores: ["Stores", "Each store's listings, clicks and money, side by side"], traffic: ["Traffic", "Where visitors come from, and where they go to buy"],
-  sales: ["Sales", "Every order and which store it came from"], needs: ["Needs you", "Only what MIDAS can't or shouldn't do alone"],
+  sales: ["Sales", "Every order and which store it came from"],
+  programs: ["Programs", "Every seller, affiliate and fulfillment program you can join, and which are worth it now"],
+  distributors: ["Distributors", "US suppliers the scout teams found and checked for dropshipping to your buyers"], needs: ["Needs you", "Only what MIDAS can't or shouldn't do alone"],
   settings: ["Settings", "Engine, sign-in and the advanced screens"] };
 function go(p) {
   if (p === "more") { $("#side").classList.add("open"); return; }
@@ -268,7 +270,26 @@ async function settings() {
       <div style="display:grid;gap:10px"><a class="btn" href="classic.html">Open advanced engine screens</a><a class="btn" href="logout">Sign out</a></div></section></div>`;
 }
 
-const RENDER = { overview, products, stores, traffic: trafficPage, sales, needs, settings };
+async function programsPage() {
+  const d = await api("api/hub/programs");
+  return d.sites.map(g => `<section class="card panel"><div class="panel-h"><div><h2>${esc(g.site)}</h2><div class="sub">${g.programs.filter(p => p.ready).length} of ${g.programs.length} worth joining now</div></div>${g.programs[0].link ? `<a class="btn sm" href="${esc(g.programs[0].link)}" target="_blank" rel="noopener">Open ${esc(g.site)}</a>` : ""}</div>
+    <div class="list">${g.programs.map(p => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(p.program)}</b><br><span class="muted" style="font-size:13px">${esc(p.what)} · ${esc(p.cost)}</span></span><span class="chip ${p.ready ? "live" : "none"}">${p.ready ? "Ready to join" : "Later"}</span></div>`).join("")}</div></section>`).join("");
+}
+async function distributorsPage() {
+  const d = await api("api/hub/distributors");
+  const head = `<section class="card panel"><div class="panel-h"><div><h2>Dropship rules every supplier must meet</h2><div class="sub">US warehouse · ships blind (your name on the slip, never theirs) · written reseller agreement · product feed for live stock and prices · genuine products only</div></div><button class="btn sm" id="scoutnow">Run scouts now</button></div>
+    <div class="sub">${d.scouts_run ? `${d.scouts_run} scouts have run${d.last_run ? ", last " + ago(d.last_run) : ""}.` : "The scouts haven't run yet. They now run daily, or tap Run scouts now."}</div></section>`;
+  if (!d.items.length) return head + `<section class="card panel"><div class="empty">No distributors found yet. Results show here as the scouts check each one.</div></section>`;
+  return head + `<section class="card panel"><div class="list">${d.items.map(x => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(x.name || x.url)}</b> <span class="chip ${x.us ? "live" : "draft"}">${x.us ? "US confirmed" : "US not confirmed"}</span><br>
+      <span class="muted" style="font-size:13px">${esc((x.areas || []).slice(0, 4).join(", "))} · score ${num(x.score)}${x.flags.length ? " · ⚠ " + esc(x.flags.join(", ")) : ""}</span><br>
+      <a href="${esc(x.url)}" target="_blank" rel="noopener" style="font-size:13px">${esc(x.url)}</a></span>
+      <span style="display:flex;gap:6px;align-items:center">${x.status === "approved" ? `<span class="chip live">Approved</span>` : `<button class="btn sm" data-dist="${x.id}" data-st="approved">Approve</button><button class="btn sm ghost" data-dist="${x.id}" data-st="rejected">Reject</button>`}</span></div>`).join("")}</div></section>`;
+}
+function wireDistributors() {
+  const s = $("#scoutnow"); if (s) s.onclick = async () => { s.disabled = true; s.textContent = "Scouting…"; await api("api/hub/distributor", { action: "scout" }); toast("Scouts are searching. Check back in a few minutes."); };
+  $$("[data-dist]").forEach(b => b.onclick = async () => { const r = await api("api/hub/distributor", { id: +b.dataset.dist, status: b.dataset.st }); toast(r.ok ? (b.dataset.st === "approved" ? "Approved" : "Rejected") : r.error); render(); });
+}
+const RENDER = { overview, products, stores, traffic: trafficPage, sales, programs: programsPage, distributors: distributorsPage, needs, settings };
 async function render() {
   const el = $("#page");
   try { el.innerHTML = await RENDER[S.page](); }
@@ -279,6 +300,7 @@ async function render() {
   if (S.page === "products" && S.sel) detail(S.sel);
   wireRecord();
   wireLink();
+  wireDistributors();
   $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
   const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };
   const t = $("#tick"); if (t) t.onclick = async () => { t.disabled = true; t.textContent = "Running…"; await api("api/engine", { action: "tick" }); toast("Cycle finished"); render(); };

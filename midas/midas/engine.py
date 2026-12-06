@@ -229,6 +229,9 @@ class Engine:
                 from .studio import gpu_kaggle
                 g("gpu_kaggle", gpu_kaggle.tick, db)          # free Kaggle GPU: send/collect ad pictures + clips
                 g("prune_queue", self.prune_queue)            # drop stale, weak ideas so the best get the test slots
+            if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
+                from . import scout_teams
+                g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
         if not self.lab and s["mode"] == "live":
             from . import flywheel
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
@@ -257,9 +260,6 @@ class Engine:
                 g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
                 from . import design_check
                 g("design_check", design_check.run, db)       # weekly Hallmark audit of every public page
-            if self._due("distributor_scouts", 86400):     # the distributor bot team: a couple of scouts per day
-                from . import scout_teams
-                g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
             if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)
