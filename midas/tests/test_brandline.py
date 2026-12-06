@@ -17,7 +17,7 @@ def test_tick_lists_each_product_in_every_fitting_store(tmp_path):
              {"id": 3, "title": "Northvale Candle Company", "sales_channel": "custom_integration"}]
     made = []
     r = brandline.tick(db, shops=shops, make=lambda prod, lst, shop: made.append((lst["title"], shop)) or {"external_id": "x"})
-    coffee = [m for m in made if "Coffee" in m[0]]
+    coffee = [m for m in made if "Coffee Co." in m[0]]
     assert len({m[0] for m in made}) == len(brandline.LINE) and coffee and all(s != "3" for _, s in coffee)   # coffee skips the candle store
     made.clear()
     brandline.tick(db, shops=shops, make=lambda prod, lst, shop: (_ for _ in ()).throw(RuntimeError("limit")))
