@@ -569,5 +569,5 @@ def test_store_links_turn_a_finished_book_into_a_buyable_page(tmp_path):
     urls = site.urls(db)
     assert len(urls) == 2
     code, html = site.render(db, urls[1])
-    assert code == 200 and "northvale.gumroad.com/l/farm" in html
+    assert code == 200 and "/out/t1/shop" in html and "Get the printable PDF" in html     # counted Buy link
     assert server.save_store_links(db, "b1")["ok"] and site.urls(db) == ["/books/"]   # clearing hides it again

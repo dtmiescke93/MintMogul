@@ -1,0 +1,238 @@
+"""The owner dashboard's data, in one place: totals, every store, every product and where it's listed, traffic in and
+out, latest sales and what needs the owner. Real money and practice (simulated) money are never mixed.
+
+    overview(db, days=7, real=True)   -> totals (+ change vs the period before), stores, series, traffic, sales, needs
+    products(db, days=7, real=True)   -> every product with the stores it's listed on and its numbers
+    product(db, key, days=7, real=True) -> one product in detail (each store's listing, traffic sources)
+"""
+import json
+import re
+import time
+
+from . import config, earnings, site, traffic
+
+DAY = 86400
+NAMES = {"gumroad": "Gumroad", "etsy": "Etsy", "walmart": "Walmart", "ebay": "eBay", "amazon_kdp": "Amazon KDP",
+         "kdp": "Amazon KDP", "shopify": "Shopify", "payhip": "Payhip", "lulu": "Lulu", "manual": "Entered by hand",
+         "report": "Uploaded sales reports", "real_estate": "Real estate", "printify": "Printify",
+         "commission:amazon_associates": "Amazon Associates", "commission:ebay_partner": "eBay Partner Network"}
+# store -> the label traffic.store_of() gives clicks that go there
+CLICK_LABEL = {"Amazon KDP": "Amazon", "Gumroad": "Gumroad", "Etsy": "Etsy", "eBay": "eBay", "Lulu": "Lulu", "Payhip": "Payhip"}
+
+
+def _name(source):
+    if source in NAMES:
+        return NAMES[source]
+    if source.startswith("commission:"):
+        return source.split(":", 1)[1].replace("_", " ").title() + " (commission)"
+    return source.replace("_", " ").title()
+
+
+def _qty(note):
+    m = re.search(r"sale x(\d+)", note or "")
+    return int(m.group(1)) if m else 1
+
+
+def _since(days, offset=0):
+    return time.time() - (days * (offset + 1)) * DAY if days else 0
+
+
+def _money(db, days, real, offset=0):
+    """Ledger rows for a period -> {store: {revenue, orders, costs}}, plus totals."""
+    lo = _since(days, offset)
+    hi = _since(days, offset - 1) if (days and offset) else time.time() + 1
+    rows = db.q("""SELECT l.ts, l.kind, l.amount, l.note, l.product_id, p.name, p.avenue, p.channel
+                   FROM ledger l LEFT JOIN products p ON p.id=l.product_id
+                   WHERE l.simulated=? AND l.ts>=? AND l.ts<?""", (0 if real else 1, lo, hi))
+    stores, costs = {}, 0.0
+    for r in rows:
+        amt = float(r["amount"] or 0)
+        if r["kind"] != "revenue":
+            costs += abs(amt)
+            continue
+        store = _name(earnings._source(r["note"])) if real else _practice_store(r)
+        d = stores.setdefault(store, {"revenue": 0.0, "orders": 0})
+        d["revenue"] += amt
+        d["orders"] += _qty(r["note"]) if amt > 0 else 0
+    rev = sum(d["revenue"] for d in stores.values())
+    return {"stores": stores, "revenue": round(rev, 2), "orders": sum(d["orders"] for d in stores.values()),
+            "costs": round(costs, 2), "net": round(rev - costs, 2), "rows": rows}
+
+
+def _practice_store(r):
+    av = (r["avenue"] or "").lower()
+    return {"kdp_books": "Amazon KDP", "digital_products": "Gumroad", "print_on_demand": "Etsy",
+            "affiliate": "Amazon Associates"}.get(av, (r["channel"] or "Practice").replace("_", " ").title())
+
+
+def _change(now, before):
+    if not before:
+        return None
+    return round((now - before) / abs(before) * 100)
+
+
+def _secret(k):
+    try:
+        return config.secret(k) or (config.owner_settings() or {}).get(k)
+    except Exception:
+        return config.secret(k)
+
+
+def _book_links(db):
+    """Every finished book with its saved store links (bought or not)."""
+    out = []
+    for b in db.q("SELECT build_id, token, title, listing, product_id, ts FROM builds WHERE status='ready' OR status IS NULL "
+                  "ORDER BY id DESC LIMIT 500"):
+        lst = json.loads(b["listing"] or "{}")
+        links = {k: v for k, v in (lst.get("store_links") or {}).items() if v}
+        out.append({"build_id": b["build_id"], "token": b["token"], "title": b["title"], "product_id": b["product_id"],
+                    "links": links, "slug": site.slug(b["title"]),
+                    "price": (lst.get("amazon_kdp") or {}).get("list_price_usd"), "ts": b["ts"]})
+    return out
+
+
+def stores(db, days=7, real=True, money=None, tr=None):
+    money = money or _money(db, days, real)
+    tr = tr or traffic.summary(db, days)
+    books = _book_links(db)
+    clicks = {o["store"]: o["clicks"] for o in tr["out"]}
+    on = lambda name: sum(1 for b in books if any(traffic.store_of(u) == name for u in b["links"].values()))  # noqa: E731
+    live_pages = len(site.books(db))
+    aff = db.one("SELECT COUNT(*) c FROM products WHERE avenue='affiliate' AND status NOT IN ('killed','rejected')")["c"]
+    reg = [
+        ("Amazon KDP", on("Amazon"), "Live" if on("Amazon") else "No books listed yet",
+         "Sales come in from your KDP sales report (Amazon shares no visit numbers)."),
+        ("Gumroad", on("Gumroad"), "Live" if on("Gumroad") else ("Connected" if _secret("GUMROAD_TOKEN") else "Not set up"),
+         "Sales sync automatically." if _secret("GUMROAD_TOKEN") else "Add GUMROAD_TOKEN so sales sync automatically."),
+        ("Northvale store", live_pages, "Live" if live_pages else "No books for sale yet",
+         "Your own pages. They send shoppers to the stores above."),
+        ("Amazon Associates", aff, "Live" if _secret("AMAZON_ASSOC_TAG") else "Not set up",
+         "Commission links on products from other brands."),
+        ("eBay", 0, "Connected" if _secret("EBAY_REFRESH_TOKEN") else ("Ready to connect" if _secret("EBAY_CLIENT_ID")
+                                                                         else "Waiting on eBay approval"), ""),
+        ("Etsy", on("Etsy"), "Live" if on("Etsy") else "Not set up", ""),
+        ("Walmart", 0, "Connected" if _secret("WALMART_CLIENT_ID") else "Not set up", "Needs your EIN first."),
+    ]
+    rows, seen = [], set()
+    for name, listings, status, note in reg:
+        m = money["stores"].get(name, {})
+        c = None if name == "Northvale store" else clicks.get(CLICK_LABEL.get(name, name))
+        rows.append({"store": name, "status": status, "live": status in ("Live", "Connected"), "listings": listings,
+                     "clicks_in": c, "visits": tr["visits"] if name == "Northvale store" else None,
+                     "orders": m.get("orders", 0), "revenue": round(m.get("revenue", 0), 2), "note": note})
+        seen.add(name)
+    for name, m in money["stores"].items():          # any other place money came from: shown, never hidden
+        if name not in seen:
+            rows.append({"store": name, "status": "Live", "live": True, "listings": None, "clicks_in": clicks.get(name),
+                         "visits": None, "orders": m["orders"], "revenue": round(m["revenue"], 2), "note": ""})
+    rows.sort(key=lambda r: (not r["live"], -r["revenue"]))
+    return rows
+
+
+def _series(money, days):
+    n = min(days or 30, 90)
+    start = time.time() - (n - 1) * DAY
+    labels = [time.strftime("%Y-%m-%d", time.localtime(start + i * DAY)) for i in range(n)]
+    by = {}
+    for r in money["rows"]:
+        if r["kind"] != "revenue" or r["ts"] < start - DAY:
+            continue
+        d = time.strftime("%Y-%m-%d", time.localtime(r["ts"]))
+        if d not in labels:
+            continue
+        s = by.setdefault(_name(earnings._source(r["note"])) if r["note"] and " sale" in r["note"] else _practice_store(r), {})
+        s[d] = s.get(d, 0) + float(r["amount"] or 0)
+    top = sorted(by, key=lambda k: -sum(by[k].values()))[:5]
+    return {"days": labels, "lines": [{"store": k, "values": [round(by[k].get(d, 0), 2) for d in labels]} for k in top]}
+
+
+def _needs(db):
+    tasks = [t for t in (db.get_setting("_human_tasks") or []) if not t.get("done")]
+    out = [{"title": t["title"], "minutes": t.get("minutes", 5), "kind": t.get("kind", "")} for t in tasks[-8:]][::-1]
+    unlisted = [b for b in _book_links(db) if not b["links"]]
+    if unlisted:
+        out.insert(0, {"title": f"List {len(unlisted)} finished book{'s' if len(unlisted) != 1 else ''} on a store "
+                                f"(Products → Not listed yet)", "minutes": 5 * len(unlisted), "kind": "list_books"})
+    return out
+
+
+def overview(db, days=7, real=True):
+    now, before = _money(db, days, real), _money(db, days, real, offset=1)
+    tr = traffic.summary(db, days)
+    sales = []
+    for r in sorted([r for r in now["rows"] if r["kind"] == "revenue"], key=lambda r: -r["ts"])[:50]:
+        sales.append({"ts": r["ts"], "amount": round(float(r["amount"] or 0), 2),
+                      "store": _name(earnings._source(r["note"])) if real else _practice_store(r),
+                      "item": earnings._item(r["note"], r["name"])})
+    return {"real": real, "days": days, "mode": config.get(db, "mode"),
+            "totals": {"revenue": now["revenue"], "orders": now["orders"], "visits": tr["visits"], "clicks": tr["clicks"],
+                       "net": now["net"], "costs": now["costs"],
+                       "change": {"revenue": _change(now["revenue"], before["revenue"]),
+                                  "orders": _change(now["orders"], before["orders"])}},
+            "stores": stores(db, days, real, now, tr), "series": _series(now, days),
+            "traffic": {"in": tr["in"], "out": tr["out"], "daily": tr["daily"]},
+            "sales": sales, "needs": _needs(db), "ts": time.time()}
+
+
+def products(db, days=7, real=True):
+    """Every finished book and every launched product, with where it's listed and how it's doing."""
+    tr = traffic.summary(db, days)
+    since = _since(days)
+    sim = 0 if real else 1
+    money = {}
+    for r in db.q("SELECT product_id, amount, note FROM ledger WHERE kind='revenue' AND simulated=? AND ts>=?", (sim, since)):
+        m = money.setdefault(r["product_id"], [0.0, 0])
+        m[0] += float(r["amount"] or 0)
+        m[1] += _qty(r["note"]) if (r["amount"] or 0) > 0 else 0
+    items, used = [], set()
+    for b in _book_links(db):
+        page = f"/books/{b['slug']}"
+        p = db.one("SELECT * FROM products WHERE id=?", (b["product_id"],)) if b["product_id"] else None
+        if p:
+            used.add(p["id"])
+        m = money.get(b["product_id"], [0.0, 0])
+        listed = [{"store": traffic.store_of(u), "state": "live", "url": u} for u in b["links"].values()]
+        if b["links"]:
+            listed.append({"store": "Northvale store", "state": "live", "url": page})
+        items.append({"key": f"b:{b['build_id']}", "name": b["title"], "type": "Book", "price": b["price"],
+                      "listed": listed, "views": tr["page_views"].get(page, 0),
+                      "clicks": sum(tr["page_out"].get(page, {}).values()), "orders": m[1], "revenue": round(m[0], 2),
+                      "status": "Selling" if m[1] else ("Listed" if b["links"] else "Not listed yet"), "page": page})
+    for p in db.q("SELECT * FROM products WHERE status NOT IN ('killed','rejected') ORDER BY id DESC LIMIT 300"):
+        if p["id"] in used:
+            continue
+        d = json.loads(p["data"] or "{}")
+        m = money.get(p["id"], [0.0, 0])
+        url = d.get("shop_url") or d.get("amazon_url") or p["listing_url"] or ""
+        aff = p["avenue"] == "affiliate"
+        live = bool(url) and p["channel"] not in ("simulated", "awaiting-channel", "awaiting-supplier", "awaiting-compliance")
+        listed = ([{"store": "Amazon Associates" if aff else traffic.store_of(url), "state": "live" if live else "draft", "url": url}]
+                  if url or aff else [])
+        items.append({"key": f"p:{p['id']}", "name": p["name"], "type": "Commission link" if aff else
+                      p["avenue"].replace("_", " ").capitalize(), "price": p["price"], "listed": listed,
+                      "views": None, "clicks": None, "orders": m[1], "revenue": round(m[0], 2),
+                      "status": "Selling" if m[1] else ("Listed" if listed else "Not listed yet"),
+                      "waiting": (p["channel"] or "").replace("awaiting-", "waiting for ") if (p["channel"] or "").startswith("awaiting") else ""})
+    counts = {"all": len(items), "selling": sum(1 for i in items if i["status"] == "Selling"),
+              "unlisted": sum(1 for i in items if i["status"] == "Not listed yet"),
+              "commission": sum(1 for i in items if i["type"] == "Commission link")}
+    return {"items": items, "counts": counts, "real": real, "days": days}
+
+
+def product(db, key, days=7, real=True):
+    for it in products(db, days, real)["items"]:
+        if it["key"] == key:
+            src = {}
+            if it.get("page"):
+                since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - (days - 1) * DAY)) if days else "0000"
+                traffic._ensure(db)
+                for r in db.q("SELECT label, SUM(n) n FROM traffic_daily WHERE kind='view' AND page=? AND day>=? GROUP BY label "
+                              "ORDER BY n DESC", (it["page"], since)):
+                    src[r["label"]] = r["n"]
+                outs = db.q("SELECT label, SUM(n) n FROM traffic_daily WHERE kind='out' AND page=? AND day>=? GROUP BY label",
+                            (it["page"], since))
+                clicks = {r["label"]: r["n"] for r in outs}
+                for li in it["listed"]:
+                    li["clicks"] = clicks.get(li["store"]) if li["store"] != "Northvale store" else None
+            return dict(it, sources=[{"source": k, "visits": v} for k, v in src.items()])
+    return {"error": "not found"}

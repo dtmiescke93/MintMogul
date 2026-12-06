@@ -292,6 +292,50 @@ def _dashboard_password():
     return pw if len(str(pw)) >= 12 else ""
 
 
+def _days(q):
+    """?days=1|7|30|90|0 (0 = all time) -> int, default 7."""
+    try:
+        d = int(q.get("days", 7))
+    except (TypeError, ValueError):
+        d = 7
+    return d if d in (0, 1, 7, 30, 90, 365) else 7
+
+
+SESSION_COOKIE = "midas_session"
+SESSION_DAYS = 30
+
+
+def _session_token(pw, exp=None):
+    """Signed sign-in token: '<expiry>.<hmac(password, expiry)>'. Changing the password signs everyone out."""
+    import hashlib
+    exp = int(exp or time.time() + SESSION_DAYS * 86400)
+    sig = hmac.new(str(pw).encode(), f"midas-session:{exp}".encode(), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _session_ok(pw, token):
+    try:
+        exp, _ = str(token).split(".", 1)
+        return int(exp) > time.time() and hmac.compare_digest(_session_token(pw, int(exp)), str(token))
+    except Exception:
+        return False
+
+
+def _login_page(error=""):
+    from . import webkit
+    err = f'<p class="small" role="alert" style="color:#b42318">{webkit.esc(error)}</p>' if error else ""
+    body = ('<div class="box" style="max-width:420px;margin:48px auto">'
+            '<h1 style="font-size:28px">Sign in</h1><p class="sub">Your MIDAS dashboard for Northvale Supply Co.</p>'
+            f'{err}<form method="post" action="login" style="flex-direction:column;align-items:stretch">'
+            '<label for="pw" class="small">Password (your owner token)</label>'
+            '<input id="pw" type="password" name="password" required autocomplete="current-password" autofocus '
+            'style="min-width:0;width:100%">'
+            '<button class="btn" type="submit" style="width:100%;margin:6px 0 0">Sign in</button></form>'
+            '<p class="small" style="margin-top:14px">You stay signed in on this device for 30 days.</p></div>')
+    return webkit.page("Sign in · MIDAS", "Owner sign-in", body, theme="northvale", footer="Northvale Supply Co",
+                       extra_head='<meta name="robots" content="noindex">', home="login")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MIDAS/1.0"
 
@@ -309,6 +353,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(data)
+
+    def _cookie(self, name):
+        from http.cookies import SimpleCookie
+        try:
+            c = SimpleCookie(self.headers.get("Cookie") or "")
+            return c[name].value if name in c else ""
+        except Exception:
+            return ""
+
+    def _redirect(self, where, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Cache-Control", "no-store")
+        if cookie is not None:
+            import os
+            secure = "; Secure" if os.environ.get("FLY_APP_NAME") else ""
+            age = SESSION_DAYS * 86400 if cookie else 0
+            self.send_header("Set-Cookie", f"{SESSION_COOKIE}={cookie}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _ip(self):
         """The visitor's real address. Behind Fly's proxy every request comes from the proxy, so lockouts and
@@ -336,7 +400,11 @@ class Handler(BaseHTTPRequestHandler):
         fails = _FAILS.get(ip, [0, 0.0])
         if fails[0] >= 10 and time.time() - fails[1] < 900:
             return False                                   # 10 wrong passwords -> locked for 15 minutes
+        if _session_ok(pw, self._cookie(SESSION_COOKIE)):
+            return True
         given = self.headers.get("X-Midas-Key") or parse_qs(urlparse(self.path).query).get("key", [""])[0]
+        if not given:
+            return False                                   # no attempt: don't count it as a wrong password
         ok = hmac.compare_digest(str(given).encode(), str(pw).encode())
         if ok:
             _FAILS.pop(ip, None)
@@ -394,7 +462,38 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return None
             if r:
+                if r[0] == 200:                          # count the visit (no cookies, no IPs; bots skipped)
+                    try:
+                        from . import traffic
+                        own = (urlparse(site._base()).hostname or "").lower()
+                        traffic.record_view(db, u.path, self.headers.get("Referer", ""), self.headers.get("User-Agent", ""),
+                                            q.get("utm_source", ""), own)
+                    except Exception:
+                        pass
                 return self._send(r[0], r[1].encode(), "text/html; charset=utf-8")
+        if u.path.startswith("/out/"):                # Buy button: count the click, then send the shopper to the store
+            from . import site, traffic
+            parts = u.path.strip("/").split("/")
+            if len(parts) == 3 and parts[2] in ("amazon", "shop"):
+                db = get_db()
+                b = next((x for x in site.books(db) if x["token"] == parts[1]), None)
+                url = (b or {}).get("buy", {}).get(parts[2])
+                if url:                                    # only a link the owner saved: never an open redirect
+                    if parts[2] == "amazon":
+                        from . import affiliate
+                        url = affiliate.tag_url(url)[0]
+                    try:
+                        traffic.record_out(db, f"/books/{b['slug']}", traffic.store_of(url), self.headers.get("User-Agent", ""))
+                    except Exception:
+                        pass
+                    self.send_response(302)
+                    self.send_header("Location", url)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Referrer-Policy", "no-referrer-when-downgrade")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
+            return self._send(404, {"error": "not found"})
         if u.path in ("/ebay/connect", "/ebay/callback"):   # connect eBay from a phone (owner signs in on eBay)
             from . import ebay_oauth
             qs = parse_qs(u.query)
@@ -425,6 +524,12 @@ class Handler(BaseHTTPRequestHandler):
             if not self._auth():
                 return self._send(401, {"error": "auth"})
             route = {
+                "/api/hub/overview": lambda: __import__("midas.hub", fromlist=["x"]).overview(
+                    get_db(), _days(q), q.get("view", "real") != "practice"),
+                "/api/hub/products": lambda: __import__("midas.hub", fromlist=["x"]).products(
+                    get_db(), _days(q), q.get("view", "real") != "practice"),
+                "/api/hub/product": lambda: __import__("midas.hub", fromlist=["x"]).product(
+                    get_db(), q.get("key", ""), _days(q), q.get("view", "real") != "practice"),
                 "/api/overview": lambda: overview(),
                 "/api/earnings": lambda: __import__("midas.earnings", fromlist=["report"]).report(
                     get_db(), int(q.get("days") or 0) or None),
@@ -464,9 +569,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_build_file(u.path)
         if u.path.startswith("/ch/"):
             return self._serve_channel_file(u.path)
+        if u.path == "/login":
+            if _dashboard_password() and self._auth():
+                return self._redirect("./")
+            return self._send(200, _login_page().encode(), "text/html; charset=utf-8")
+        if u.path == "/logout":
+            return self._redirect("login", cookie="")
         path = WEB / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))
         if not path.resolve().is_relative_to(WEB.resolve()) or not path.exists():
             path = WEB / "index.html"
+        if path.suffix == ".html" and _dashboard_password():     # every dashboard page needs sign-in
+            if not self._auth():
+                return self._redirect("login")             # the dashboard itself opens only after sign-in
+            if parse_qs(u.query).get("key"):                # old ?key= link: sign in with a cookie, clean the address
+                return self._redirect("./", cookie=_session_token(_dashboard_password()))
         self._send(200, path.read_bytes(), mimetypes.guess_type(str(path))[0] or "text/html")
 
     def _serve_build_file(self, path):
@@ -555,6 +671,23 @@ class Handler(BaseHTTPRequestHandler):
             from . import ebay_compliance
             ebay_compliance.handle(get_db(), b)
             return self._send(200, {"ok": True})
+        if u.path == "/login":                          # sign-in form -> 30-day signed cookie
+            pw = _dashboard_password()
+            ip = self._ip()
+            fails = _FAILS.get(ip, [0, 0.0])
+            if not pw or (fails[0] >= 10 and time.time() - fails[1] < 900):
+                return self._send(429, _login_page("Too many tries. Wait 15 minutes and try again.").encode(),
+                                  "text/html; charset=utf-8")
+            try:
+                n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                given = parse_qs(self.rfile.read(n).decode("utf-8", "replace")).get("password", [""])[0]
+            except Exception:
+                given = ""
+            if given and hmac.compare_digest(given.encode(), str(pw).encode()):
+                _FAILS.pop(ip, None)
+                return self._redirect("./", cookie=_session_token(pw))
+            _FAILS[ip] = [fails[0] + 1, time.time()]
+            return self._send(401, _login_page("That password didn't match. Try again.").encode(), "text/html; charset=utf-8")
         if u.path.startswith("/hook/"):
             return self._hook(u.path.split("/", 2)[2][:40])
         if u.path in ("/books/join", "/free/join"):  # parent sign-up form on the public store
@@ -760,6 +893,14 @@ class Handler(BaseHTTPRequestHandler):
             if a == "links":                         # owner pastes where the book is for sale -> store page gets Buy buttons
                 return save_store_links(db, b.get("build_id"), b.get("shop_url", ""), b.get("amazon_url", ""))
             return {"error": "unknown action"}
+        if path == "/api/hub/task":                 # owner ticks off a "Needs you" item
+            tasks = db.get_setting("_human_tasks") or []
+            for t in tasks:
+                if not t.get("done") and t.get("title") == b.get("title"):
+                    t["done"] = True
+                    break
+            db.set_setting("_human_tasks", tasks)
+            return {"ok": True}
         if path == "/api/adteam":
             from . import adteam
             if b.get("action") == "run":

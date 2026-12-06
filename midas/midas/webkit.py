@@ -66,7 +66,7 @@ ul.facts{padding-left:20px}ul.facts li{margin:4px 0}
 form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
 label.check{display:flex;gap:8px;align-items:center;min-height:44px}
 input[type=email],input[type=text],input:not([type]),select{min-height:44px;padding:0 14px;border-radius:calc(var(--radius) + 2px);
-border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:16px;min-width:240px}
+border:1px solid var(--border);background:var(--card);color:var(--fg);font-size:16px;min-width:240px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 footer.site{border-top:1px solid var(--border);padding:26px 0 40px}
 @media(max-width:720px){.hero{grid-template-columns:1fr;gap:18px}.shots{grid-template-columns:repeat(2,1fr)}}

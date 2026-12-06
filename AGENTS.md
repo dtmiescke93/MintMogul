@@ -42,3 +42,10 @@ GPU_HOURS_WEEK=25) running tools/gpu-kaggle/runner.py: FLUX.1-schnell pictures, 
 composites (the product photo is cut out with rembg and never redrawn, so labels stay true). Ad videos use a finished
 free clip before any paid one. Never rotate or create extra free accounts (against Kaggle/Colab rules). Agent tool:
 gpu_media. Secrets: KAGGLE_USERNAME + KAGGLE_API_TOKEN (or the older KAGGLE_KEY).
+
+## Owner dashboard
+https://<app>/midas/ (forwarded by the public server; MIDAS serves it at its own root). Sign-in page + 30-day signed
+cookie (no key in links). Pages: Overview, Products, Stores, Traffic, Sales, Needs you, Settings. Data: midas/midas/hub.py
+(real and practice money never mixed; every store listed, set up or not). Traffic: midas/midas/traffic.py (daily counts of
+visits by source and Buy-button clicks via /out/<token>/<store>; no cookies, no IPs, bots skipped; only saved store links
+are redirect targets). The old screens live at classic.html ("Advanced engine screens" in Settings).

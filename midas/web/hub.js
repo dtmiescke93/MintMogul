@@ -1,0 +1,226 @@
+/* MIDAS owner dashboard. Every number comes from /api/hub/*: real money and practice money are never mixed. */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const BASE = location.pathname.replace(/[^/]*$/, "");
+const S = { page: "overview", view: "real", days: 7, sel: null, filter: "all", q: "" };
+try { S.view = localStorage.getItem("hub_view") || "real"; S.days = +(localStorage.getItem("hub_days") ?? 7); } catch (e) {}
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n, d) => { n = +n || 0; const dd = d ?? (Math.abs(n) < 100 && n % 1 ? 2 : 0);
+  return (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: dd, maximumFractionDigits: dd }); };
+const num = n => n == null ? "—" : (+n || 0).toLocaleString();
+const pct = (a, b) => b ? (a / b * 100).toFixed(1) + "%" : "—";
+const ago = ts => { const s = Date.now() / 1000 - ts; return s < 3600 ? Math.max(1, s / 60 | 0) + "m ago" : s < 86400 ? (s / 3600 | 0) + "h ago" : (s / 86400 | 0) + "d ago"; };
+const period = () => ({ 1: "today", 7: "last 7 days", 30: "last 30 days", 90: "last 90 days", 0: "all time" }[S.days]);
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2800); }
+
+async function api(path, body) {
+  const r = await fetch(BASE + path.replace(/^\//, ""), body
+    ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : { credentials: "same-origin" });
+  if (r.status === 401) { location.href = BASE + "login"; return new Promise(() => {}); }
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+const qs = extra => `?view=${S.view}&days=${S.days}${extra || ""}`;
+
+/* ---------- navigation ---------- */
+const PAGES = {
+  overview: ["Overview", "Everything across your stores"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
+  stores: ["Stores", "Each store's listings, clicks and money, side by side"], traffic: ["Traffic", "Where visitors come from, and where they go to buy"],
+  sales: ["Sales", "Every order and which store it came from"], needs: ["Needs you", "Only what MIDAS can't or shouldn't do alone"],
+  settings: ["Settings", "Engine, sign-in and the advanced screens"] };
+function go(p) {
+  if (p === "more") { $("#side").classList.add("open"); return; }
+  S.page = p; S.sel = null;
+  $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores", "traffic"].includes(p))));
+  $("#title").textContent = PAGES[p][0]; $("#lead").textContent = PAGES[p][1];
+  $("#side").classList.remove("open");
+  try { history.replaceState(null, "", "#" + p); } catch (e) {}
+  render();
+}
+$$("#nav button, #tabbar button").forEach(b => b.onclick = () => go(b.dataset.p));
+document.addEventListener("click", e => { const sd = $("#side"); if (sd.classList.contains("open") && !sd.contains(e.target) && !e.target.closest("#tabbar")) sd.classList.remove("open"); });
+$$("#view button").forEach(b => b.onclick = () => { S.view = b.dataset.v; try { localStorage.setItem("hub_view", S.view); } catch (e) {} syncControls(); render(); });
+$("#days").onchange = e => { S.days = +e.target.value; try { localStorage.setItem("hub_days", S.days); } catch (e) {} render(); };
+function syncControls() { $$("#view button").forEach(b => { const on = b.dataset.v === S.view; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); $("#days").value = S.days; }
+
+/* ---------- pieces ---------- */
+const STATUS_CLASS = s => /live|connected/i.test(s) ? "good" : /waiting|ready|draft|no books/i.test(s) ? "warn" : "off";
+const practiceBanner = () => S.view === "practice" ? `<div class="banner"><b>Practice numbers.</b>&nbsp;These are simulated so MIDAS can learn what sells. They are not real money and never mix with your real numbers.</div>` : "";
+function kpi(label, value, foot, cls) { return `<div class="card kpi"><div class="l">${label}</div><div class="v ${cls || ""}">${value}</div><div class="f">${foot}</div></div>`; }
+function change(c) { return c == null ? `<span class="muted">no earlier data</span>` : `<span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "+" : ""}${c}%</span> vs the period before`; }
+function bars(rows, key, val, cls, foot) {
+  if (!rows.length) return `<div class="empty">${foot}</div>`;
+  const max = Math.max(...rows.map(r => r[val])) || 1;
+  return `<div class="bars">${rows.slice(0, 8).map(r => `<div class="bar ${cls}"><span>${esc(r[key])}</span><div class="t"><i style="width:${Math.max(3, r[val] / max * 100)}%"></i></div><span class="num">${num(r[val])}</span></div>`).join("")}</div>`;
+}
+const COLORS = ["#0e6b5a", "#4f46e5", "#f79009", "#0086c9", "#c11574"];
+function chart(series) {
+  const lines = series.lines || [];
+  if (!lines.length || !lines.some(l => l.values.some(v => v))) return `<div class="empty">No ${S.view === "real" ? "real " : ""}sales in this period yet. The chart fills in as sales come in.</div>`;
+  const W = window.innerWidth < 860 ? 420 : 1000, H = window.innerWidth < 860 ? 240 : 220, L = 46, B = 26, n = series.days.length;
+  const max = Math.max(...lines.flatMap(l => l.values)) * 1.15 || 1;
+  const x = i => L + (n === 1 ? 0 : i * (W - L - 10) / (n - 1)), y = v => (H - B) - v / max * (H - B - 12);
+  const grid = [0, .25, .5, .75, 1].map(t => `<line x1="${L}" x2="${W - 10}" y1="${y(max * t)}" y2="${y(max * t)}" stroke="#eaecf0"/><text x="0" y="${y(max * t) + 4}">${money(max * t, 0)}</text>`).join("");
+  const step = Math.ceil(n / (W < 600 ? 4 : 7));
+  const xl = series.days.map((d, i) => i % step === 0 || i === n - 1 ? `<text x="${x(i) - 14}" y="${H - 6}">${new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</text>` : "").join("");
+  const pl = lines.map((l, k) => `<polyline fill="none" stroke="${COLORS[k]}" stroke-width="2.5" stroke-linejoin="round" points="${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`).join("");
+  return `<div class="legend" style="margin-bottom:8px">${lines.map((l, k) => `<span><i style="background:${COLORS[k]}"></i>${esc(l.store)}</span>`).join("")}</div>
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenue by store, ${period()}"><g fill="#667085" font-size="12" font-family="Inter,system-ui,sans-serif">${grid}${xl}</g>${pl}</svg>`;
+}
+function storesTable(rows, full) {
+  const phone = `<div class="m-only list">${rows.map(r => `<div class="mrow"><div><b>${esc(r.store)}</b><div class="muted" style="font-size:12.5px">${r.store === "Northvale store" ? num(r.visits) + " visits" : num(r.listings) + (r.listings === 1 ? " listing · " : " listings · ") + (r.clicks_in == null ? "—" : num(r.clicks_in)) + " clicks"}${r.orders ? " · " + num(r.orders) + " orders" : ""}</div></div>
+    <div style="text-align:right"><b>${r.revenue ? money(r.revenue) : "—"}</b><div><span class="st ${STATUS_CLASS(r.status)}">${esc(r.status)}</span></div></div>${full && r.note ? `<div class="muted" style="grid-column:1/-1;font-size:12.5px">${esc(r.note)}</div>` : ""}</div>`).join("")}</div>`;
+  return phone + `<div class="tw d-only"><table><thead><tr><th>Store</th><th>Status</th><th class="num">Listings</th><th class="num">Clicks from your pages</th><th class="num">Orders</th><th class="num">Revenue</th>${full ? "<th>About</th>" : ""}</tr></thead><tbody>
+    ${rows.map(r => `<tr><td><b>${esc(r.store)}</b></td><td><span class="st ${STATUS_CLASS(r.status)}">${esc(r.status)}</span></td>
+      <td class="num">${num(r.listings)}</td><td class="num">${r.store === "Northvale store" ? num(r.visits) + ' <span class="muted">visits</span>' : num(r.clicks_in)}</td>
+      <td class="num">${r.orders ? num(r.orders) : "—"}</td><td class="num">${r.revenue ? money(r.revenue) : "—"}</td>${full ? `<td class="muted" style="white-space:normal;min-width:220px">${esc(r.note)}</td>` : ""}</tr>`).join("")}
+  </tbody></table></div>`;
+}
+function salesList(sales, limit) {
+  if (!sales.length) return `<div class="empty">${S.view === "real" ? "No real sales in this period yet. Each sale shows here with the store it came from." : "No practice sales in this period."}</div>`;
+  return `<div class="list">${sales.slice(0, limit).map(s => `<div class="li"><span>${esc(s.item)}</span><span class="muted">${esc(s.store)} · ${ago(s.ts)}</span><b class="num ${s.amount < 0 ? "down" : ""}">${s.amount < 0 ? "" : "+"}${money(s.amount, 2)}</b></div>`).join("")}</div>`;
+}
+function needsList(needs, limit, buttons) {
+  if (!needs.length) return `<div class="empty">Nothing needs you right now.</div>`;
+  return `<div class="stack" style="gap:10px">${needs.slice(0, limit).map(t => `<div class="task"><span>${esc(t.title)}<br><span class="muted" style="font-size:12.5px">about ${t.minutes} min</span></span>
+    ${t.kind === "list_books" ? `<button class="btn sm primary" onclick="S.filter='unlisted';go('products')">Open</button>` : buttons ? `<button class="btn sm" data-done="${esc(t.title)}">Done</button>` : ""}</div>`).join("")}</div>`;
+}
+
+/* ---------- pages ---------- */
+async function overview() {
+  const d = await api("api/hub/overview" + qs()), t = d.totals;
+  setNeeds(d.needs.length);
+  return practiceBanner() + `
+  <section class="kpis" aria-label="Totals, ${period()}">
+    ${kpi("Revenue", money(t.revenue), change(t.change.revenue))}
+    ${kpi("Orders", num(t.orders), change(t.change.orders))}
+    ${kpi("Visitors to your pages", num(t.visits), "bots not counted")}
+    ${kpi("Clicks out to stores", num(t.clicks), t.visits ? pct(t.clicks, t.visits) + " of visitors" : "from your Buy buttons")}
+    ${kpi("Net profit", money(t.net), t.costs ? `after ${money(t.costs)} in costs` : "after fees, printing and ads", t.net > 0 ? "up" : t.net < 0 ? "down" : "")}
+  </section>
+  <section class="card panel"><div class="panel-h"><div><h2>Revenue by store</h2><div class="sub">Daily, ${period()}</div></div></div>${chart(d.series)}</section>
+  <section class="card panel"><div class="panel-h"><div><h2>Sales by store</h2><div class="sub">Every store, live or not yet set up</div></div><button class="btn sm" onclick="go('stores')">All stores</button></div>${storesTable(d.stores.slice(0, 7))}</section>
+  <div class="two" style="margin-bottom:18px">
+    <section class="card panel"><h2>Traffic in</h2><div class="sub" style="margin-bottom:14px">Where visitors to your pages came from</div>${bars(d.traffic.in, "source", "visits", "", "No visits counted yet. Counting starts with this update.")}</section>
+    <section class="card panel"><h2>Traffic out</h2><div class="sub" style="margin-bottom:14px">Clicks from your Buy buttons to each store</div>${bars(d.traffic.out, "store", "clicks", "out", "No Buy-button clicks yet.")}</section>
+  </div>
+  <div class="two">
+    <section class="card panel"><div class="panel-h"><div><h2>Latest sales</h2><div class="sub">Which store, and what you made</div></div><button class="btn sm" onclick="go('sales')">All sales</button></div>${salesList(d.sales, 6)}</section>
+    <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Things waiting on your yes or your hands</div></div><button class="btn sm" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
+  </div>`;
+}
+
+async function products() {
+  const d = await api("api/hub/products" + qs()), c = d.counts;
+  S._products = d.items;
+  const f = { all: () => true, selling: i => i.status === "Selling", unlisted: i => i.status === "Not listed yet", commission: i => i.type === "Commission link" }[S.filter];
+  const q = S.q.toLowerCase(), rows = d.items.filter(f).filter(i => !q || i.name.toLowerCase().includes(q));
+  const chip = (k, l, n) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}" aria-pressed="${S.filter === k}">${l} ${n}</button>`;
+  const listed = i => i.listed.length ? i.listed.map(l => `<span class="chip ${l.store === "Amazon Associates" ? "comm" : l.state === "live" ? "live" : "draft"}">${esc(l.store)}${l.state === "draft" ? " · draft" : ""}</span>`).join("")
+    : `<span class="chip none">${i.waiting ? esc(i.waiting) : "Not listed yet"}</span>`;
+  return practiceBanner() + `
+  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px">
+    <div class="chips" role="group" aria-label="Filter" style="margin:0;flex:1">${chip("all", "All", c.all)}${chip("selling", "Selling", c.selling)}${chip("unlisted", "Not listed yet", c.unlisted)}${chip("commission", "Commission links", c.commission)}</div>
+    <label class="sr" for="psearch">Search products</label><input class="in" id="psearch" placeholder="Search products" value="${esc(S.q)}">
+  </div>
+  <div class="split" style="margin-top:10px">
+    <section class="card"><div class="m-only list" style="padding:4px 16px">${rows.map(i => `<div class="mrow row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0" role="button" style="grid-template-columns:1fr auto">
+        <div><b>${esc(i.name)}</b><div class="muted" style="font-size:12.5px">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""}</div><div style="margin-top:6px">${listed(i)}</div></div>
+        <div style="text-align:right"><b>${i.revenue ? money(i.revenue) : "—"}</b><div class="muted" style="font-size:12.5px">${i.orders ? num(i.orders) + (i.orders === 1 ? " order" : " orders") : "no orders"}</div></div></div>`).join("") || `<div class="empty">Nothing here yet.</div>`}</div>
+      <div class="tw d-only" style="margin:0"><table><thead><tr><th>Product</th><th>Listed on</th><th class="num">Price</th><th class="num">Views</th><th class="num">Clicks out</th><th class="num">Orders</th><th class="num">Revenue</th></tr></thead><tbody>
+      ${rows.map(i => `<tr class="row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0"><td><b>${esc(i.name.length > 46 ? i.name.slice(0, 45) + "…" : i.name)}</b><br><span class="muted" style="font-size:12px">${esc(i.type)}</span></td>
+        <td>${listed(i)}</td><td class="num">${i.price ? money(i.price, 2) : "—"}</td><td class="num">${num(i.views)}</td><td class="num">${num(i.clicks)}</td>
+        <td class="num">${i.orders ? num(i.orders) : "—"}</td><td class="num">${i.revenue ? money(i.revenue) : "—"}</td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">Nothing here yet.</div></td></tr>`}
+    </tbody></table></div></section>
+    <aside class="card detail" id="detail" aria-label="Selected product">${S.sel ? "" : `<div class="empty">Choose a product to see each store's listing, its clicks and sales, and where its visitors come from.</div>`}</aside>
+  </div>`;
+}
+
+async function detail(key) {
+  S.sel = key;
+  $$(".row-btn").forEach(r => r.classList.toggle("sel", r.dataset.k === key));
+  const box = $("#detail"); box.innerHTML = `<div class="empty">Loading…</div>`;
+  const i = await api("api/hub/product" + qs("&key=" + encodeURIComponent(key)));
+  if (i.error) { box.innerHTML = `<div class="empty">Not found.</div>`; return; }
+  const isBook = key.startsWith("b:"), bid = key.slice(2);
+  const linkOf = s => (i.listed.find(l => l.store === s) || {}).url || "";
+  const shop = i.listed.find(l => !["Amazon", "Northvale store"].includes(l.store));
+  box.innerHTML = `<h2 style="font-size:17px">${esc(i.name)}</h2><div class="sub">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""} · ${esc(i.status)}</div>
+    <div class="minis" style="margin-top:14px"><div><b>${num(i.orders)}</b><span>orders</span></div><div><b>${money(i.revenue)}</b><span>revenue</span></div><div><b>${i.views ? pct(i.orders, i.views) : "—"}</b><span>buy rate</span></div></div>
+    <h3>Where it's listed</h3>
+    ${i.listed.map(l => `<div class="listing"><div class="h"><b>${esc(l.store)}</b><span class="st ${l.state === "live" ? "good" : "warn"}">${l.state === "live" ? "Live" : "Draft"}</span></div>
+      <div class="muted" style="font-size:12.5px">${l.store === "Northvale store" ? num(i.views) + " visits · " + num(i.clicks) + " clicks out" : l.clicks != null ? num(l.clicks) + " clicks from your pages" : "This store doesn't share visit numbers"}</div>
+      ${l.url ? `<a href="${esc(l.url.startsWith("/") ? l.url : l.url)}" target="_blank" rel="noopener">Open ↗</a>` : ""}</div>`).join("") || `<div class="muted" style="font-size:13.5px;margin-bottom:8px">Not listed on any store yet.</div>`}
+    ${isBook ? `<h3>Files to upload</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="files/${encodeURIComponent(bid)}/interior.pdf" target="_blank" rel="noopener">Interior PDF</a><a class="btn sm" href="files/${encodeURIComponent(bid)}/cover_front.png" target="_blank" rel="noopener">Cover image</a><a class="btn sm" href="files/${encodeURIComponent(bid)}/cover_kdp.pdf" target="_blank" rel="noopener">KDP cover</a></div>
+      <h3>Store links</h3><form class="form" id="links"><label class="sub" for="l-shop">Gumroad, Etsy or other shop link</label><input class="in" id="l-shop" type="url" placeholder="https://…gumroad.com/l/…" value="${esc(shop ? shop.url : "")}">
+      <label class="sub" for="l-amz">Amazon link</label><input class="in" id="l-amz" type="url" placeholder="https://www.amazon.com/dp/…" value="${esc(linkOf("Amazon"))}">
+      <button class="btn primary" type="submit">Save links</button></form>` : ""}
+    <h3>Where its visitors come from</h3>${(i.sources || []).length ? bars(i.sources, "source", "visits", "", "") : `<div class="muted" style="font-size:13.5px">${i.page ? "No visits counted yet." : "Only counted for products with a page on your store."}</div>`}`;
+  const f = $("#links");
+  if (f) f.onsubmit = async e => { e.preventDefault();
+    const r = await api("api/studio", { action: "links", build_id: bid, shop_url: $("#l-shop").value.trim(), amazon_url: $("#l-amz").value.trim() });
+    toast(r.ok ? "Saved. The book's store page now has Buy buttons." : (r.error || "Couldn't save")); if (r.ok) { render(); } };
+  if (window.innerWidth < 860) box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function stores() {
+  const d = await api("api/hub/overview" + qs());
+  return practiceBanner() + `<section class="card panel"><div class="panel-h"><div><h2>All stores</h2><div class="sub">${period()} · a store shows here even before it's set up, so nothing is hidden</div></div></div>${storesTable(d.stores, true)}</section>
+    <p class="muted" style="font-size:12.5px">"Clicks from your pages" counts Buy-button clicks on your Northvale pages that go to that store. Amazon and most stores don't share their own visitor numbers, so those can't be shown.</p>`;
+}
+
+async function trafficPage() {
+  const d = await api("api/hub/overview" + qs()), tr = d.traffic;
+  const daily = tr.daily.length ? `<div class="tw"><table><thead><tr><th>Day</th><th class="num">Visitors</th><th class="num">Clicks out</th><th class="num">Click rate</th></tr></thead><tbody>${tr.daily.slice().reverse().map(r => `<tr><td>${new Date(r.day + "T12:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</td><td class="num">${num(r.visits)}</td><td class="num">${num(r.clicks)}</td><td class="num">${pct(r.clicks, r.visits)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Counting started with this update. Days appear here as visitors arrive.</div>`;
+  return `<div class="kpis">${kpi("Visitors", num(d.totals.visits), period())}${kpi("Clicks out to stores", num(d.totals.clicks), d.totals.visits ? pct(d.totals.clicks, d.totals.visits) + " of visitors" : "—")}${kpi("Orders", num(d.totals.orders), S.view === "real" ? "real orders" : "practice orders")}</div>
+    <div class="two" style="margin-bottom:18px"><section class="card panel"><h2>Traffic in</h2><div class="sub" style="margin-bottom:14px">Where visitors came from</div>${bars(tr.in, "source", "visits", "", "No visits counted yet.")}</section>
+    <section class="card panel"><h2>Traffic out</h2><div class="sub" style="margin-bottom:14px">Where they went to buy</div>${bars(tr.out, "store", "clicks", "out", "No Buy-button clicks yet.")}</section></div>
+    <section class="card panel"><h2>Day by day</h2><div class="sub" style="margin-bottom:10px">Counted on your own pages: no cookies, no personal data, bots left out</div>${daily}</section>`;
+}
+
+async function sales() {
+  const d = await api("api/hub/overview" + qs());
+  const by = d.stores.filter(s => s.orders || s.revenue);
+  return practiceBanner() + `<div class="kpis">${kpi("Revenue", money(d.totals.revenue), change(d.totals.change.revenue))}${kpi("Orders", num(d.totals.orders), period())}${kpi("Average order", d.totals.orders ? money(d.totals.revenue / d.totals.orders, 2) : "—", "revenue ÷ orders")}${kpi("Net profit", money(d.totals.net), "after recorded costs")}</div>
+    <section class="card panel"><h2>By store</h2><div class="sub" style="margin-bottom:10px">${period()}</div>${by.length ? `<div class="tw"><table><thead><tr><th>Store</th><th class="num">Orders</th><th class="num">Revenue</th><th class="num">Share</th></tr></thead><tbody>${by.map(s => `<tr><td><b>${esc(s.store)}</b></td><td class="num">${num(s.orders)}</td><td class="num">${money(s.revenue)}</td><td class="num">${pct(s.revenue, d.totals.revenue)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No sales in this period yet.</div>`}</section>
+    <section class="card panel"><h2>Every sale</h2><div class="sub" style="margin-bottom:6px">Newest first</div>${salesList(d.sales, 50)}</section>`;
+}
+
+async function needs() {
+  const d = await api("api/hub/overview" + qs());
+  setNeeds(d.needs.length);
+  return `<section class="card panel">${needsList(d.needs, 50, true)}</section>`;
+}
+
+async function settings() {
+  const o = await api("api/overview");
+  return `<div class="two"><section class="card panel"><h2>Engine</h2><div class="sub" style="margin-bottom:12px">MIDAS runs on its own. You can pause it any time.</div>
+      <div class="list"><div class="li"><span>Status</span><span></span><b>${o.paused ? "Paused" : "Running"}</b></div><div class="li"><span>Mode</span><span></span><b>${o.mode === "live" ? "Live" : "Practice (simulation)"}</b></div><div class="li"><span>Cycles run</span><span></span><b>${num(o.cycle)}</b></div></div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn ${o.paused ? "primary" : ""}" id="pause">${o.paused ? "Resume" : "Pause"}</button><button class="btn" id="tick">Run a cycle now</button></div></section>
+    <section class="card panel"><h2>More</h2><div class="sub" style="margin-bottom:12px">Detailed engine screens (research, ads, studio, agent, lab) and your account</div>
+      <div style="display:grid;gap:10px"><a class="btn" href="classic.html">Open advanced engine screens</a><a class="btn" href="logout">Sign out</a></div></section></div>`;
+}
+
+const RENDER = { overview, products, stores, traffic: trafficPage, sales, needs, settings };
+async function render() {
+  const el = $("#page");
+  try { el.innerHTML = await RENDER[S.page](); }
+  catch (e) { el.innerHTML = `<div class="card panel"><div class="empty">Couldn't load this page (${esc(e.message)}). <button class="btn sm" onclick="render()">Try again</button></div></div>`; return; }
+  $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
+  const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
+  $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
+  if (S.page === "products" && S.sel) detail(S.sel);
+  $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
+  const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };
+  const t = $("#tick"); if (t) t.onclick = async () => { t.disabled = true; t.textContent = "Running…"; await api("api/engine", { action: "tick" }); toast("Cycle finished"); render(); };
+}
+function setNeeds(n) { const b = $("#needs-n"); b.hidden = !n; b.textContent = n; }
+async function side() { try { const o = await api("api/overview"); $("#sf-engine").textContent = o.paused ? "Paused" : "Running"; $("#sf-engine").style.color = o.paused ? "var(--warn)" : "var(--good)"; $("#sf-mode").textContent = o.mode === "live" ? "Live" : "Practice"; } catch (e) {} }
+
+syncControls();
+const start = (location.hash || "").slice(1);
+go(PAGES[start] ? start : "overview");
+side();
+setInterval(() => { if (document.visibilityState === "visible" && !$("input:focus")) render(); }, 60000);

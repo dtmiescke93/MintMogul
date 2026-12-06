@@ -14,7 +14,7 @@ class _Midas(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        body = f"midas {self.path}".encode()
+        body = f"midas {self.path} {self.headers.get('Cookie', '')}".strip().encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -44,6 +44,10 @@ def test_forwards_store_paths_only(monkeypatch):
 
     out = S._to_midas({"QUERY_STRING": "a=1", "wsgi.input": io.BytesIO()}, start, "GET", "/books/x")
     assert seen["status"].startswith("200") and out == [b"midas /books/x?a=1"]
+    out = S._to_midas({"HTTP_COOKIE": "midas_session=abc", "wsgi.input": io.BytesIO()}, start, "GET", "/midas/api/overview")
+    assert out == [b"midas /api/overview midas_session=abc"]                          # prefix stripped, cookie passed
+    S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/midas")
+    assert seen["status"].startswith("308") and seen["headers"]["Location"] == "/midas/"
     S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/free/old")
     assert seen["status"].startswith("301") and seen["headers"]["Location"] == "/books/"     # redirects pass through
     out = S._to_midas({"CONTENT_LENGTH": "7", "CONTENT_TYPE": "x", "wsgi.input": io.BytesIO(b"email=a")}, start,
@@ -51,6 +55,8 @@ def test_forwards_store_paths_only(monkeypatch):
     assert out == [b"got email=a"]
     srv.shutdown()
     assert S._midas_path("GET", "/books/") and S._midas_path("POST", "/api/subscribe")
+    assert S._midas_path("GET", "/midas/") and S._midas_path("POST", "/midas/api/engine")
+    assert not S._midas_path("GET", "/midasx") and not S._midas_path("GET", "/dashboard")   # storefront's own page stays
     assert not S._midas_path("POST", "/api/orders") and not S._midas_path("GET", "/") and not S._midas_path("GET", "/health")
     monkeypatch.setenv("MIDAS_PORT", "1")                                             # MIDAS down -> 503, never a crash
     S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/books/")

@@ -139,17 +139,28 @@ def _signup(source):
                              consent="I'm 18+ and want emails about new books (unsubscribe anytime)", placeholder="Parent's email")
 
 
+def _shop_label(url, b):
+    from . import traffic
+    store = traffic.store_of(url)
+    if store == "Gumroad":
+        return "Get the printable PDF"
+    if store in ("Lulu", "Shopify"):
+        price = f" (${b['shop_price']:.2f})" if b.get("shop_price") else ""
+        return f"Order a printed copy{price}"
+    return f"Buy on {store}"
+
+
 def _buttons(b):
+    """Buy buttons go through /out/<token>/<store>: the click is counted (no cookies), then the shopper lands on the store."""
     out = []
     if b["buy"].get("amazon"):
         from . import affiliate
-        url, net = affiliate.tag_url(b["buy"]["amazon"])
-        out.append(f'<a class="btn" href="{_esc(url)}" rel="nofollow sponsored">Buy on Amazon</a>')
+        net = affiliate.tag_url(b["buy"]["amazon"])[1]
+        out.append(f'<a class="btn" href="/out/{_esc(b["token"])}/amazon" rel="nofollow sponsored">Buy on Amazon</a>')
         if net:
             out.append(f'<p><small>{affiliate.AMAZON_LINE}</small></p>')
     if b["buy"].get("shop"):
-        price = f" (${b['shop_price']:.2f})" if b.get("shop_price") else ""
-        out.append(f'<a class="btn alt" href="{_esc(b["buy"]["shop"])}" rel="nofollow">Order a printed copy{price}</a>')
+        out.append(f'<a class="btn alt" href="/out/{_esc(b["token"])}/shop" rel="nofollow">{_esc(_shop_label(b["buy"]["shop"], b))}</a>')
     return "".join(out)
 
 
@@ -203,7 +214,7 @@ def sitemap(db):
 
 
 def robots():
-    return f"User-agent: *\nAllow: /books/\nAllow: /pub/\nDisallow: /api/\nDisallow: /files/\nDisallow: /hook/\nSitemap: {_base()}/sitemap.xml\n"
+    return f"User-agent: *\nAllow: /books/\nAllow: /pub/\nDisallow: /api/\nDisallow: /out/\nDisallow: /files/\nDisallow: /hook/\nSitemap: {_base()}/sitemap.xml\n"
 
 
 def indexnow_key(db):
