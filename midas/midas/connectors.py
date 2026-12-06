@@ -169,6 +169,19 @@ class Printify(Connector):
         ids = [p["id"] for p in us]
         return fallback if fallback in ids else ids[0]
 
+    HELD = ("etsy", "disconnected", "")       # Etsy is on hold by the owner; a disconnected store sells nowhere
+
+    def sell_shop(self, get):
+        """The Printify store to list in: PRINTIFY_SHOP_ID if its marketplace is on, else the first store connected to
+        one that is (eBay, Walmart, TikTok Shop...). None when every store is on hold or unconnected."""
+        try:
+            shops = get("https://api.printify.com/v1/shops.json") or []
+        except Exception:  # noqa: BLE001
+            return config.secret("PRINTIFY_SHOP_ID") or None
+        ok = [str(x["id"]) for x in shops if str(x.get("sales_channel") or "").lower() not in self.HELD]
+        want = str(config.secret("PRINTIFY_SHOP_ID") or "")
+        return want if want in ok else (ok[0] if ok else None)
+
     def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=None, shop=None, get=None,
                        post=None, put=None, workdir=None):
         """Make the product in the owner's Printify shop: any product type Printify offers (podcatalog), printed in
@@ -180,9 +193,10 @@ class Printify(Connector):
         get = get or (lambda url: _req("GET", url, h))
         post = post or (lambda url, body: _req("POST", url, h, body))
         put = put or (lambda url, body: _req("PUT", url, h, body))
-        shop = shop or config.secret("PRINTIFY_SHOP_ID")
+        shop = shop or self.sell_shop(get)
         if not shop:
-            raise ValueError("PRINTIFY_SHOP_ID is not set (which Printify store to sell from)")
+            raise ValueError("no Printify store is connected to a marketplace that's on (Etsy is on hold): in "
+                             "Printify, connect a store to eBay")
         fmt = (listing.get("files") or {}).get("format")
         kind = (podcatalog.kind_of(product["name"]) or (fmt if fmt in podcatalog.KINDS else None)
                 or podcatalog.kind_of(listing.get("title")) or podcatalog.GENERIC_KIND)   # the idea says what it is

@@ -63,10 +63,10 @@ def test_someone_elses_product_goes_to_commission_lane_with_the_bar(db, monkeypa
     monkeypatch.setenv("AMAZON_ASSOC_TAG", "northvale-20")
     r = linkdrop.add(db, "https://www.amazon.com/Crayola-Crayons-64/dp/B000HAB4KS", ask=lambda p: {"index": None})
     assert r["ok"] and r["where"] == "commission lane" and r["program"] == "Amazon Associates"
-    assert not r["approved"] and r["need"] and r["tagged"]
+    assert r["approved"] and not r["need"] and r["tagged"]          # the owner's own Amazon pick: Amazon ships it
     row = db.one("SELECT url, status FROM commission_products")
-    assert "tag=northvale-20" in row["url"] and row["status"] == "rejected"
-    assert db.one("SELECT COUNT(*) c FROM products")["c"] == 1                  # nothing promoted before it passes
+    assert "tag=northvale-20" in row["url"] and row["status"] == "approved"
+    assert db.one("SELECT COUNT(*) c FROM products")["c"] == 1                  # not one of his own products
 
 
 def test_ai_matches_a_differently_named_listing(db):

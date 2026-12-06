@@ -206,8 +206,8 @@ def add(db, url, kind=None, title=None, price=None, screenshot=None, ask=None, g
                         "results": res, "message": f"Checked {len(res)} product(s) from the screenshot against the "
                         "quality bar; approved ones get promoted with your commission link."}
         tagged, net = affiliate.tag_url(url)
-        v = commission_lane.add(db, {"title": title or c["store"] + " product", "url": tagged, "price": price or 0},
-                                c.get("network"))
+        v = commission_lane.add(db, {"title": title or c["store"] + " product", "url": tagged, "price": price or 0,
+                                     "owner_pick": c.get("network") == "amazon_associates"}, c.get("network"))
         need = [] if v["ok"] else ["a screenshot of the product page (rating, reviews, ships from, commission %)"]
         prog = {"amazon_associates": "Amazon Associates", "ebay_partner_network": "eBay Partner Network",
                 "walmart_creator": "Walmart Creator", "tiktok_shop_affiliate": "TikTok Shop affiliate"}.get(c.get("network"), c["store"])

@@ -49,18 +49,22 @@ def evaluate(db, item):
     why = []
     title = str(item.get("title") or "")
     text = f"{title} {item.get('seller') or ''}".lower()
-    if not _ships_from_us(item.get("ships_from")):
+    pick = bool(item.get("owner_pick"))  # the owner chose it on Amazon by hand: Amazon ships it and sets the rate, and
+    #                                      no API gives its rating/delivery yet, so only the genuineness rules apply
+    if pick:
+        pass
+    elif not _ships_from_us(item.get("ships_from")):
         why.append("doesn't ship from a US warehouse")
     days = float(item.get("delivery_days") or 0)
-    if not days or days > _s(db, "commission_max_delivery_days"):
+    if not pick and (not days or days > _s(db, "commission_max_delivery_days")):
         why.append(f"delivery {days or 'unknown'} days (limit {int(_s(db, 'commission_max_delivery_days'))})")
     rating, reviews = float(item.get("rating") or 0), int(item.get("reviews") or 0)
-    if not item.get("badge") and (rating < _s(db, "commission_min_rating") or reviews < _s(db, "commission_min_reviews")):
+    if not pick and not item.get("badge") and (rating < _s(db, "commission_min_rating") or reviews < _s(db, "commission_min_reviews")):
         why.append(f"rating {rating or '?'} from {reviews} reviews is below the bar")
     pct, price = float(item.get("commission_pct") or 0), float(item.get("price") or 0)
     if pct > 1:
         pct /= 100
-    if pct < _s(db, "commission_min_pct") or pct * price < _s(db, "commission_min_usd"):
+    if not pick and (pct < _s(db, "commission_min_pct") or pct * price < _s(db, "commission_min_usd")):
         why.append(f"commission {pct:.0%} of ${price:.2f} is too small")
     hit = next((f for f in ds.FAKE_SIGNALS if f in text), None)
     if hit:
@@ -70,6 +74,8 @@ def evaluate(db, item):
     ok_rules, rule = guardrails.check_product(title, "", avenue="social_commerce_affiliate")
     if not ok_rules:
         why.append(rule)
+    if pick and not why:
+        return True, [], 0.01
     score = round(pct * price * min(1.0, rating / 5) * min(1.0, (reviews + 1) / 500) ** 0.3, 3) if not why else 0.0
     return not why, why, score
 

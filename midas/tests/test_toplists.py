@@ -114,3 +114,34 @@ def test_no_replies_while_platform_is_off(db):
     calls = []
     engagement.tick(db, execute=lambda s, a: calls.append(s) or (True, {}))
     assert calls == []
+
+
+def test_owner_amazon_picks_lead_the_list_with_amazons_rules(db):
+    from midas import commission_lane
+    commission_lane.add(db, {"title": "Soundcore Wireless Earbuds", "owner_pick": True,
+                             "url": "https://www.amazon.com/dp/B0TEST0001?tag=northvalesupp-20"}, "amazon_associates")
+    commission_lane.add(db, {"title": "Cast Iron Skillet", "owner_pick": True,
+                             "url": "https://www.amazon.com/dp/B0TEST0002?tag=northvalesupp-20"}, "amazon_associates")
+    picks = topsources.amazon_picks(db, "wireless earbuds")
+    assert [p["title"] for p in picks] == ["Soundcore Wireless Earbuds"] and picks[0]["price"] is None
+    topic = {"title": "Top 10 Wireless Earbuds Under $50", "query": "wireless earbuds", "max_price": 50, "board": "Gift Ideas"}
+    r = toplists.build(db, topic, find=lambda q, n, lo, hi: ([item(i) for i in range(10)], []), picks=picks,
+                       ask=lambda p: {"intro": "Ten worth it.", "names": [f"Brand{i} Earbuds" for i in range(10)]})
+    assert r["ok"] and r["list"]["items"][0]["source"] == "Amazon" and len(r["list"]["items"]) == 10
+    drafts = db.get_setting("social_drafts")
+    fb = next(d for d in drafts if d["platform"] == "facebook")["payload"]["args"]
+    assert "As an Amazon Associate I earn from qualifying purchases." in fb["message"]
+    assert "1. Brand0 Earbuds: https://www.amazon.com/dp/B0TEST0001?tag=northvalesupp-20" in fb["message"]  # no price
+    assert fb["url"].startswith("https://i.ebayimg.com")                     # photo comes from an API item
+    pins = [d for d in drafts if d["platform"] == "pinterest"]
+    assert len(pins) == 3 and all("amazon" not in p["payload"]["args"]["link"] for p in pins)
+    ig = next(d for d in drafts if d["platform"] == "instagram")["payload"]["args"]["caption"]
+    assert "Amazon Associate" in ig
+    assert topsources.amazon_picks(db, "wireless earbuds") == []             # not repeated for a few days
+
+
+def test_owner_amazon_link_passes_without_api_data_but_fakes_still_blocked(db):
+    from midas import commission_lane
+    assert commission_lane.evaluate(db, {"title": "Bamboo Cutting Board Set", "owner_pick": True})[0]
+    ok, why, _ = commission_lane.evaluate(db, {"title": "AAA replica designer bag", "owner_pick": True})
+    assert not ok and why

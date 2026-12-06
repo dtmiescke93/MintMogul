@@ -135,13 +135,24 @@ def _labels(title, items, ask=None):
     return f"Our picks for {title[7:].lower()}, from top-rated US sellers.", fallback
 
 
-def build(db, topic, find=None, ask=None):
+def _price(i, fmt):
+    """Price text, or Amazon's rule: no price unless it came from Amazon's API, so a nudge to check it instead."""
+    if i.get("price"):
+        return fmt.format(i["price"])
+    return "Tap to see today's price and reviews." if fmt.startswith("About") else ""
+
+
+def build(db, topic, find=None, ask=None, picks=None):
     """Make one list: find items, name them, save it, and create every platform's post (drafts until switched on)."""
     from . import social_composio as sc
     items, dropped = (find or topsources.find)(topic["query"], 10, None, topic.get("max_price"))
     if len(items) < 5:
         db.log("info", "toplists", f"'{topic['title']}': only {len(items)} items passed the quality bar; skipped")
         return {"ok": False, "why": "not enough items passed the quality bar", "dropped": dropped[:10]}
+    if picks is None:
+        picks = [] if find else topsources.amazon_picks(db, topic["query"])   # the owner's Amazon picks of this type lead
+    items = (picks + items)[:10]
+    amazon = any(i["source"] == "Amazon" for i in items)
     intro, names = _labels(topic["title"], items, ask)
     intro = _humane(intro, "social media intro")
     for i, n in zip(items, names):
@@ -153,30 +164,36 @@ def build(db, topic, find=None, ask=None):
     c = {"id": f"toplist-{lid}", "title": topic["title"]}
     board = (db.get_setting("pinterest_boards") or BOARDS).get(topic.get("board") or "Gift Ideas") or BOARDS["Gift Ideas"]
     pins = 0
-    for n, i in enumerate(items[:3], 1):                # 3 pins per list, 12 lists a day: ~36 pins, under spam flags
+    for n, i in [(n, i) for n, i in enumerate(items, 1) if i["image"]][:3]:  # 3 pins a list (~36 a day), photos only
         kind = topic["title"][7:].split(" Under")[0]
         desc = (f"{i['name']}: #{n} on our list of the {kind.lower()} worth buying right now, from a top-rated US seller "
-                f"on {i['source']}. About ${i['price']:.0f} when we checked; tap to see today's price and reviews. "
+                f"on {i['source']}. {_price(i, 'About ${:.0f} when we checked; tap')} to see today's price and reviews. "
                 f"More {kind.lower()} ideas on this board. #affiliate")
         sc.pin(db, board, i["image"], f"{i['name']} | {topic['title'][7:]}", desc, i["url"], c)
         pins += 1
-    lines = "\n".join(f"{n}. {i['name']} (${i['price']:.0f}): {i['url']}" for n, i in enumerate(items, 1))
+    lines = "\n".join(f"{n}. {i['name']}{_price(i, ' (${:.0f})')}: {i['url']}" for n, i in enumerate(items, 1))
+    photo = next(i["image"] for i in items if i["image"])
+    assoc = "\nAs an Amazon Associate I earn from qualifying purchases." if amazon else ""
     cta = CTA[lid % len(CTA)]
     fb_cta = CTA[lid % len(CTA)]
     fb = (f"{topic['title']}\n\n{intro}\n\n{fb_cta}\n\n{lines}\n\nPrices change; check the listing. We earn a "
-          "commission on purchases. #ad")
-    fbr = sc.facebook_photo(db, items[0]["image"], fb, c)
+          "commission on purchases." + assoc + " #ad")
+    fbr = sc.facebook_photo(db, photo, fb, c)
     ig_lines = "\n".join(f"{n}. {i['name']}" for n, i in enumerate(items, 1))
     tags = " ".join("#" + re.sub(r"[^a-z0-9]", "", w.lower()) for w in topic["title"][7:].split(" Under")[0].split()[:3])
     board_tag = "#" + re.sub(r"[^a-z0-9]", "", (topic.get("board") or "finds").lower().split("&")[0])
     ig = (f"{topic['title']}\n\n{intro}\n\n{ig_lines}\n\nShop all 10: link in bio 🛍️\n\n#ad {tags} {board_tag} #toplist "
-          f"#founditon{items[0]['source'].lower()}")
-    igr = sc.instagram_image(db, items[0]["image"], ig, c)
+          f"#founditon{items[0]['source'].lower()}" + assoc)
+    igr = sc.instagram_image(db, photo, ig, c)
     rec["posts"] = {"pinterest": pins, "facebook": 1, "instagram": 1}
     if isinstance(fbr, dict):                          # live post ids: the comment helper answers on them
         rec["fb_post_id"] = str(fbr.get("post_id") or fbr.get("id") or "")
     if isinstance(igr, dict) and igr.get("id"):
         rec["ig_media_id"] = str(igr["id"])
+    if picks:
+        posted = db.get_setting("_amazon_picks_posted") or {}
+        posted.update({i["url"]: time.time() for i in picks})
+        db.set_setting("_amazon_picks_posted", dict(sorted(posted.items(), key=lambda kv: kv[1])[-300:]))
     db.set_setting("_toplist_types", ((db.get_setting("_toplist_types") or []) + [topic["query"]])[-60:])
     db.set_setting("_toplists", (lists + [rec])[-30:])
     db.log("info", "toplists", f"built '{topic['title']}' ({len(items)} items, {len(dropped)} dropped by the quality bar)")

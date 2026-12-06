@@ -100,6 +100,34 @@ def walmart(query, limit=20):
     return []
 
 
+_PICK_SKIP = {"for", "the", "a", "an", "and", "of", "with", "set", "pack", "best", "top", "new", "under", "men", "women",
+              "kids", "gift", "gifts", "amazon", "com", "dp"}
+
+
+def amazon_picks(db, query, n=2, days=3):
+    """Amazon products the owner added by link (approved, tagged with his Associates ID) that fit this list's
+    product type and weren't posted in the last few days. No price or photo: Amazon only allows those from its API."""
+    from . import commission_lane
+    commission_lane.ensure(db)
+    want = {w for w in re.findall(r"[a-z0-9]+", (query or "").lower()) if w not in _PICK_SKIP and len(w) > 2}
+    if not want:
+        return []
+    posted = db.get_setting("_amazon_picks_posted") or {}
+    out = []
+    for r in db.q("SELECT title, url FROM commission_products WHERE platform='amazon_associates' AND status='approved' "
+                  "ORDER BY ts DESC LIMIT 300"):
+        r = dict(r)
+        words = {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", (r["title"] or "").lower())}
+        if not {w.rstrip("s") for w in want} & words or "tag=" not in (r["url"] or ""):
+            continue
+        if time.time() - float(posted.get(r["url"]) or 0) < days * 86400:
+            continue
+        out.append({"title": r["title"], "url": r["url"], "price": None, "image": "", "source": "Amazon"})
+        if len(out) >= n:
+            break
+    return out
+
+
 def status():
     return {"eBay": bool(config.secret("EBAY_CLIENT_ID") and config.secret("EBAY_CLIENT_SECRET")),
             "Amazon": bool(config.secret("AMAZON_CREATORS_CREDENTIAL_ID")), "Walmart": bool(config.secret("WALMART_AFFILIATE_KEY"))}
