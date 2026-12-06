@@ -18,6 +18,7 @@ import urllib.parse
 from . import config
 
 EBAY_TOKEN = {"tok": None, "exp": 0}
+LAST_ERRORS = {}                       # source -> its last error, shown in the log when a list comes up empty
 FAKE = ("replica", "1:1", "aaa quality", "inspired by", "dupe", "knockoff", "knock-off", "mirror quality", "unbranded designer",
         "first copy", "super copy", "compatible with", "not original", "oem style")
 ELECTRONICS = re.compile(r"\b(earbuds?|headphones?|airpods|speaker|charger|power bank|smartwatch|watch|tablet|laptop|phone|"
@@ -171,8 +172,10 @@ def find(query, n=10, lo=None, hi=None, sources=None):
                                  "Walmart": lambda: walmart(query)}).items():
         try:
             items += fn() or []
-        except Exception:  # noqa: BLE001  (one source down never stops the list)
+        except Exception as e:  # noqa: BLE001  (one source down never stops the list; the error is kept for the log)
+            LAST_ERRORS[name] = f"{type(e).__name__}: {str(e)[:200]}"
             continue
+        LAST_ERRORS.pop(name, None)
     kept, dropped = quality(items)
     seen, top = set(), []
     for i in kept:

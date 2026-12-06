@@ -147,7 +147,9 @@ def build(db, topic, find=None, ask=None, picks=None):
     from . import social_composio as sc
     items, dropped = (find or topsources.find)(topic["query"], 10, None, topic.get("max_price"))
     if len(items) < 5:
-        db.log("info", "toplists", f"'{topic['title']}': only {len(items)} items passed the quality bar; skipped")
+        errs = "; ".join(f"{k}: {v}" for k, v in topsources.LAST_ERRORS.items())
+        db.log("warn" if errs else "info", "toplists", f"'{topic['title']}': only {len(items)} items passed the quality bar; "
+               f"skipped ({len(dropped)} dropped{'; ' + errs if errs else ''})")
         return {"ok": False, "why": "not enough items passed the quality bar", "dropped": dropped[:10]}
     if picks is None:
         picks = [] if find else topsources.amazon_picks(db, topic["query"])   # the owner's Amazon picks of this type lead
