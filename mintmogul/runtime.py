@@ -22,7 +22,7 @@ from .server import App
 def _serve(app, host, port):
     try:
         from waitress import serve
-        serve(app, host=host, port=port, threads=8)
+        serve(app, host=host, port=port, threads=32, channel_timeout=60)  # spare workers: health checks never queue
     except ImportError:
         from socketserver import ThreadingMixIn
         from wsgiref.simple_server import WSGIServer, make_server

@@ -6,8 +6,12 @@ out, latest sales and what needs the owner. Real money and practice (simulated) 
     product(db, key, days=7, real=True) -> one product in detail (each store's listing, traffic sources)
 """
 import json
+import os
 import re
+import sqlite3
 import time
+from datetime import datetime
+from pathlib import Path
 
 from . import config, earnings, site, traffic
 
@@ -15,7 +19,9 @@ DAY = 86400
 NAMES = {"gumroad": "Gumroad", "etsy": "Etsy", "walmart": "Walmart", "ebay": "eBay", "amazon_kdp": "Amazon KDP",
          "kdp": "Amazon KDP", "shopify": "Shopify", "payhip": "Payhip", "lulu": "Lulu", "manual": "Entered by hand",
          "report": "Uploaded sales reports", "real_estate": "Real estate", "printify": "Printify",
-         "commission:amazon_associates": "Amazon Associates", "commission:ebay_partner": "eBay Partner Network"}
+         "commission:amazon_associates": "Amazon Associates", "commission:ebay_partner": "eBay Partner Network",
+         "commission:ebay_partner_network": "eBay Partner Network", "storefront": "Northvale storefront (direct)"}
+STOREFRONT_COSTS = ("marketplace_fee", "delivery_cost")
 # store -> the label traffic.store_of() gives clicks that go there
 CLICK_LABEL = {"Amazon KDP": "Amazon", "Gumroad": "Gumroad", "Etsy": "Etsy", "eBay": "eBay", "Lulu": "Lulu", "Payhip": "Payhip"}
 
@@ -37,20 +43,56 @@ def _since(days, offset=0):
     return time.time() - (days * (offset + 1)) * DAY if days else 0
 
 
+def _storefront_rows(real, lo, hi, path=None):
+    """Money taken by the storefront's own checkout (MintMogul's ledger, a separate database), shaped like MIDAS
+    ledger rows so it shows up as its own store. Read-only; missing database = nothing."""
+    path = Path(path or Path(os.environ.get("MINTMOGUL_DATA") or Path(__file__).resolve().parents[2] / "var") / "mintmogul.db")
+    if not path.exists():
+        return []
+    out = []
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        con.row_factory = sqlite3.Row
+        try:
+            for r in con.execute("""SELECT l.ts, l.kind, l.amount, l.memo, p.slug FROM ledger l
+                                    LEFT JOIN products p ON p.id=l.product_id WHERE l.simulated=?""", (0 if real else 1,)):
+                try:
+                    ts = datetime.fromisoformat(str(r["ts"])).timestamp()
+                except ValueError:
+                    continue
+                if not (lo <= ts < hi):
+                    continue
+                kind = "revenue" if r["kind"] in ("revenue", "refund") else "fee"
+                item = (r["slug"] or "").replace("-", " ") or "storefront item"
+                verb = "reversed" if r["kind"] == "refund" else "sale"
+                out.append({"ts": ts, "kind": kind, "amount": float(r["amount"] or 0), "note": f"storefront {verb}: {item}",
+                            "product_id": None, "name": None, "avenue": None, "channel": "storefront"})
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+    return out
+
+
+def _store_of(r, real):
+    return _name(earnings._source(r["note"])) if real or (r["channel"] == "storefront") else _practice_store(r)
+
+
 def _money(db, days, real, offset=0):
     """Ledger rows for a period -> {store: {revenue, orders, costs}}, plus totals."""
     lo = _since(days, offset)
     hi = _since(days, offset - 1) if (days and offset) else time.time() + 1
-    rows = db.q("""SELECT l.ts, l.kind, l.amount, l.note, l.product_id, p.name, p.avenue, p.channel
+    rows = [dict(r) for r in db.q("""SELECT l.ts, l.kind, l.amount, l.note, l.product_id, p.name, p.avenue, p.channel
                    FROM ledger l LEFT JOIN products p ON p.id=l.product_id
-                   WHERE l.simulated=? AND l.ts>=? AND l.ts<?""", (0 if real else 1, lo, hi))
+                   WHERE l.simulated=? AND l.ts>=? AND l.ts<?""", (0 if real else 1, lo, hi))]
+    rows += _storefront_rows(real, lo, hi)
     stores, costs = {}, 0.0
     for r in rows:
         amt = float(r["amount"] or 0)
         if r["kind"] != "revenue":
             costs += abs(amt)
             continue
-        store = _name(earnings._source(r["note"])) if real else _practice_store(r)
+        store = _store_of(r, real)
         d = stores.setdefault(store, {"revenue": 0.0, "orders": 0})
         d["revenue"] += amt
         d["orders"] += _qty(r["note"]) if amt > 0 else 0
@@ -91,6 +133,18 @@ def _book_links(db):
     return out
 
 
+def _storefront_status():
+    try:
+        import tomllib
+        pol = tomllib.loads((Path(__file__).resolve().parents[2] / "policy.toml").read_text())
+        live = bool(pol.get("live_payments") or (pol.get("autonomy") or {}).get("live_payments"))
+    except Exception:  # noqa: BLE001
+        live = False
+    if not os.environ.get("MINTMOGUL_PAY_TO_EVM"):
+        return "Needs your wallet address"
+    return "Live" if live else "Off until you say go"
+
+
 def stores(db, days=7, real=True, money=None, tr=None):
     money = money or _money(db, days, real)
     tr = tr or traffic.summary(db, days)
@@ -112,6 +166,10 @@ def stores(db, days=7, real=True, money=None, tr=None):
                                                                          else "Waiting on eBay approval"), ""),
         ("Etsy", on("Etsy"), "Live" if on("Etsy") else "Not set up", ""),
         ("Walmart", 0, "Connected" if _secret("WALMART_CLIENT_ID") else "Not set up", "Needs your EIN first."),
+        ("Printify", 0, ("Connected" if _secret("PRINTIFY_SHOP_ID") else "Needs shop ID") if _secret("PRINTIFY_TOKEN")
+         else "Not set up", "Prints and ships merch. Its sales show under the store the buyer paid on."),
+        ("Northvale storefront (direct)", None, _storefront_status(),
+         "Direct checkout for digital products and APIs (paid in USDC to your wallet)."),
     ]
     rows, seen = [], set()
     for name, listings, status, note in reg:
@@ -129,7 +187,7 @@ def stores(db, days=7, real=True, money=None, tr=None):
     return rows
 
 
-def _series(money, days):
+def _series(money, days, real=True):
     n = min(days or 30, 90)
     start = time.time() - (n - 1) * DAY
     labels = [time.strftime("%Y-%m-%d", time.localtime(start + i * DAY)) for i in range(n)]
@@ -140,7 +198,7 @@ def _series(money, days):
         d = time.strftime("%Y-%m-%d", time.localtime(r["ts"]))
         if d not in labels:
             continue
-        s = by.setdefault(_name(earnings._source(r["note"])) if r["note"] and " sale" in r["note"] else _practice_store(r), {})
+        s = by.setdefault(_store_of(r, real), {})
         s[d] = s.get(d, 0) + float(r["amount"] or 0)
     top = sorted(by, key=lambda k: -sum(by[k].values()))[:5]
     return {"days": labels, "lines": [{"store": k, "values": [round(by[k].get(d, 0), 2) for d in labels]} for k in top]}
@@ -162,14 +220,14 @@ def overview(db, days=7, real=True):
     sales = []
     for r in sorted([r for r in now["rows"] if r["kind"] == "revenue"], key=lambda r: -r["ts"])[:50]:
         sales.append({"ts": r["ts"], "amount": round(float(r["amount"] or 0), 2),
-                      "store": _name(earnings._source(r["note"])) if real else _practice_store(r),
+                      "store": _store_of(r, real),
                       "item": earnings._item(r["note"], r["name"])})
     return {"real": real, "days": days, "mode": config.get(db, "mode"),
             "totals": {"revenue": now["revenue"], "orders": now["orders"], "visits": tr["visits"], "clicks": tr["clicks"],
                        "net": now["net"], "costs": now["costs"],
                        "change": {"revenue": _change(now["revenue"], before["revenue"]),
                                   "orders": _change(now["orders"], before["orders"])}},
-            "stores": stores(db, days, real, now, tr), "series": _series(now, days),
+            "stores": stores(db, days, real, now, tr), "series": _series(now, days, real),
             "traffic": {"in": tr["in"], "out": tr["out"], "daily": tr["daily"]},
             "sales": sales, "needs": _needs(db), "ts": time.time()}
 

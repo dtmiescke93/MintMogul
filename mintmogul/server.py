@@ -22,6 +22,7 @@ import importlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 import re
 from urllib.parse import parse_qs
@@ -50,6 +51,18 @@ def _midas_path(method, path):
     return method == "POST" and (path in MIDAS_POST or path.startswith("/hook/"))
 
 
+# When MIDAS stops answering, the store answers "busy" at once for a short while instead of tying up a worker per
+# request: a stuck dashboard must never starve the store pages or the health check (that takes the whole site down).
+_MIDAS_DOWN = {"until": 0.0}
+MIDAS_COOLDOWN = 20
+
+
+def _forward_timeout(dash, method, n):
+    if dash and method == "POST" and n > 1_000_000:
+        return 300                                     # big uploads (book pictures, reports) take a while
+    return 60 if dash else 20
+
+
 def _to_midas(environ, start, method, path):
     import urllib.error
     import urllib.request
@@ -66,6 +79,8 @@ def _to_midas(environ, start, method, path):
     if n > limit:
         return _json(start, "413 Payload Too Large", {"error": "too large"})
     body = environ["wsgi.input"].read(n) if n else None
+    if time.time() < _MIDAS_DOWN["until"]:
+        return _json(start, "503 Service Unavailable", {"error": "busy, try again in a minute"}, [("Retry-After", "30")])
     hdrs = {k: environ[e] for k, e in (("Content-Type", "CONTENT_TYPE"), ("User-Agent", "HTTP_USER_AGENT"),
                                        ("X-Forwarded-For", "REMOTE_ADDR"), ("Cookie", "HTTP_COOKIE"),
                                        ("X-Midas-Key", "HTTP_X_MIDAS_KEY"), ("Fly-Client-IP", "HTTP_FLY_CLIENT_IP"),
@@ -77,12 +92,13 @@ def _to_midas(environ, start, method, path):
         def redirect_request(self, *a, **k):
             return None
     try:
-        r = urllib.request.build_opener(_NoRedirect).open(req, timeout=300 if dash else 30)  # noqa: S310 fixed local address
+        r = urllib.request.build_opener(_NoRedirect).open(req, timeout=_forward_timeout(dash, method, n))  # noqa: S310 fixed local address
         code, reason, h, data = r.status, r.reason, r.headers, r.read()
     except urllib.error.HTTPError as e:
         code, reason, h, data = e.code, e.reason, e.headers, e.read()
     except Exception:
-        return _json(start, "503 Service Unavailable", {"error": "store is starting, try again in a minute"})
+        _MIDAS_DOWN["until"] = time.time() + MIDAS_COOLDOWN
+        return _json(start, "503 Service Unavailable", {"error": "busy, try again in a minute"}, [("Retry-After", "30")])
     keep = [(k, v) for k, v in h.items() if k.lower() in ("content-type", "location", "cache-control", "set-cookie",
                                                           "content-range", "accept-ranges", "x-frame-options",
                                                           "x-content-type-options", "referrer-policy")]

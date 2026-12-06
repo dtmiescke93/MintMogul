@@ -909,10 +909,19 @@ class Handler(BaseHTTPRequestHandler):
             return {"error": "unknown action"}
         if path == "/api/sale":            # owner-reported real sale, or a KDP/store report upload
             from . import sales_sync
+            store = str(b.get("store") or "").strip().lower() or None
             if b.get("report"):
                 raw = base64.b64decode(str(b["report"]).split(",", 1)[-1])
-                return sales_sync.import_report(db, raw, str(b.get("filename") or "report.xlsx"))
-            return sales_sync.record_sale(db, b.get("title"), b.get("amount", 0), b.get("qty", 1), b.get("channel") or "manual",
+                fn = str(b.get("filename") or "report.xlsx")
+                if store and (store.startswith("commission:") or store in ("amazon_associates", "ebay_partner_network",
+                                                                            "walmart_creator", "tiktok_shop_affiliate")):
+                    from . import commissions      # affiliate earnings reports are commissions, not product sales
+                    return commissions.import_report(db, store.replace("commission:", ""), raw, fn)
+                return sales_sync.import_report(db, raw, fn, store)
+            ch = store or b.get("channel") or "manual"
+            if ch in ("amazon_associates", "ebay_partner_network", "walmart_creator", "tiktok_shop_affiliate"):
+                ch = "commission:" + ch                    # affiliate money shows under its network, not as a store sale
+            return sales_sync.record_sale(db, b.get("title"), b.get("amount", 0), b.get("qty", 1), ch,
                                           b.get("product_id"), note=str(b.get("note", ""))[:80])
         if path == "/api/forge":
             from .studio import forge, manager

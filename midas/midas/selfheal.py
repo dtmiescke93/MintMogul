@@ -108,3 +108,15 @@ def health(db):
 
 def beat(cycle):
     HEARTBEAT.update(ts=time.time(), cycle=cycle)
+
+
+def background(level=10):
+    """Lower this thread's CPU priority (Linux nice, per thread) so the web pages always get the CPU first.
+    The server is a small shared machine: when background work (book builds, videos, the hunter) uses up its CPU
+    allowance, everything slows. Programs this thread starts (ffmpeg, kaggle) inherit the lower priority."""
+    import os
+    import threading
+    try:
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), level)
+    except (AttributeError, OSError, PermissionError):
+        pass

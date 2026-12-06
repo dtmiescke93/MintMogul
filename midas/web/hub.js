@@ -185,7 +185,46 @@ async function sales() {
   const by = d.stores.filter(s => s.orders || s.revenue);
   return practiceBanner() + `<div class="kpis">${kpi("Revenue", money(d.totals.revenue), change(d.totals.change.revenue))}${kpi("Orders", num(d.totals.orders), period())}${kpi("Average order", d.totals.orders ? money(d.totals.revenue / d.totals.orders, 2) : "—", "revenue ÷ orders")}${kpi("Net profit", money(d.totals.net), "after recorded costs")}</div>
     <section class="card panel"><h2>By store</h2><div class="sub" style="margin-bottom:10px">${period()}</div>${by.length ? `<div class="tw"><table><thead><tr><th>Store</th><th class="num">Orders</th><th class="num">Revenue</th><th class="num">Share</th></tr></thead><tbody>${by.map(s => `<tr><td><b>${esc(s.store)}</b></td><td class="num">${num(s.orders)}</td><td class="num">${money(s.revenue)}</td><td class="num">${pct(s.revenue, d.totals.revenue)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No sales in this period yet.</div>`}</section>
-    <section class="card panel"><h2>Every sale</h2><div class="sub" style="margin-bottom:6px">Newest first</div>${salesList(d.sales, 50)}</section>`;
+    <section class="card panel"><h2>Every sale</h2><div class="sub" style="margin-bottom:6px">Newest first</div>${salesList(d.sales, 50)}</section>
+    ${S.view === "real" ? recordPanel() : ""}`;
+}
+
+/* Stores with no sales API (Amazon KDP, Amazon Associates) come in as uploaded reports or by hand.
+   Gumroad and the storefront sync by themselves. */
+const REPORT_STORES = [["kdp", "Amazon KDP (royalty report)"], ["amazon_associates", "Amazon Associates (earnings report)"],
+  ["ebay_partner_network", "eBay Partner Network (earnings report)"], ["report", "Other store"]];
+const HAND_STORES = [["kdp", "Amazon KDP"], ["amazon_associates", "Amazon Associates"], ["gumroad", "Gumroad"], ["etsy", "Etsy"], ["manual", "Other / in person"]];
+function recordPanel() {
+  const opt = l => l.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
+  return `<section class="card panel"><h2>Add sales</h2><div class="sub">Gumroad and your storefront sync on their own every 10 minutes. Amazon shares no sales feed, so add KDP and Associates here. Uploading the same report twice never counts a sale twice.</div>
+    <div class="form"><label class="sub" for="rs">Upload a report (.xlsx or .csv)</label>
+      <select class="in" id="rs">${opt(REPORT_STORES)}</select>
+      <input class="in" type="file" id="rf" accept=".xlsx,.xlsm,.csv,.tsv,.txt">
+      <button class="btn" id="rb">Upload report</button></div>
+    <div class="form" style="margin-top:16px"><label class="sub">Or add one sale</label>
+      <select class="in" id="hs">${opt(HAND_STORES)}</select>
+      <input class="in" id="ht" placeholder="Product title" maxlength="120">
+      <input class="in" id="ha" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="What you made, in $">
+      <input class="in" id="hq" type="number" min="1" value="1" inputmode="numeric" aria-label="Quantity">
+      <button class="btn" id="hb">Add sale</button></div></section>`;
+}
+function wireRecord() {
+  const rb = $("#rb"); if (!rb) return;
+  rb.onclick = async () => {
+    const f = $("#rf").files[0]; if (!f) return toast("Choose the report file first");
+    rb.disabled = true;
+    try {
+      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+      const r = await api("api/sale", { report: data, filename: f.name, store: $("#rs").value });
+      if (r.error) toast(r.error); else { toast(`Added ${r.booked || 0} sale${r.booked === 1 ? "" : "s"}${r.duplicates ? `, ${r.duplicates} already counted` : ""}${r.skipped_currency ? `, ${r.skipped_currency} non-USD skipped` : ""}`); render(); }
+    } catch (e) { toast("Upload failed: " + e.message); } finally { rb.disabled = false; }
+  };
+  $("#hb").onclick = async () => {
+    const title = $("#ht").value.trim(), amount = +$("#ha").value, qty = +$("#hq").value || 1;
+    if (!title || !(amount > 0)) return toast("Add the product title and the amount");
+    const r = await api("api/sale", { title, amount, qty, store: $("#hs").value });
+    if (r.ok) { toast(r.product_id ? "Sale added to its product" : "Sale added (no matching product, counted for the business)"); render(); } else toast(r.error || "Could not add it");
+  };
 }
 
 async function needs() {
@@ -212,6 +251,7 @@ async function render() {
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
   $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
   if (S.page === "products" && S.sel) detail(S.sel);
+  wireRecord();
   $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
   const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };
   const t = $("#tick"); if (t) t.onclick = async () => { t.disabled = true; t.textContent = "Running…"; await api("api/engine", { action: "tick" }); toast("Cycle finished"); render(); };

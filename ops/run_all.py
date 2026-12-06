@@ -42,6 +42,13 @@ def start(name):
     log(f"started {name} (pid {running[name].pid})")
 
 
+def _low_priority():
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+
+
 def midas_alive():
     try:
         urllib.request.urlopen(f"http://127.0.0.1:{MIDAS_PORT}/health", timeout=10).read(256)
@@ -91,7 +98,8 @@ def company_cycle():
     env.setdefault("MIDAS_DATA", os.path.join(env.get("MINTMOGUL_DATA", "/data"), "midas"))
     try:
         _hq["proc"] = subprocess.Popen([sys.executable, "-m", "hq.loop"], cwd=HERE, env=env,  # noqa: S603 fixed command
-                                       stdout=subprocess.DEVNULL, stderr=open(_HQ_ERR, "w"))   # file: a pipe could fill up
+                                       stdout=subprocess.DEVNULL, stderr=open(_HQ_ERR, "w"),   # file: a pipe could fill up
+                                       preexec_fn=_low_priority)  # background work never starves the web pages
         _hq["t0"] = time.time()
     except Exception as e:
         log(f"Goldloop cycle error: {e}")

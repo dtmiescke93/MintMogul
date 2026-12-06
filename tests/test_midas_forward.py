@@ -61,3 +61,24 @@ def test_forwards_store_paths_only(monkeypatch):
     monkeypatch.setenv("MIDAS_PORT", "1")                                             # MIDAS down -> 503, never a crash
     S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/books/")
     assert seen["status"].startswith("503")
+    S._MIDAS_DOWN["until"] = 0                                                        # don't leak into other tests
+
+
+def test_stuck_midas_never_ties_up_the_store(monkeypatch):
+    """After MIDAS fails, the store answers 'busy' at once (no waiting) until the cooldown passes."""
+    import time
+    S._MIDAS_DOWN["until"] = 0
+    monkeypatch.setenv("MIDAS_PORT", "1")
+    seen = {}
+
+    def start(status, headers):
+        seen["status"] = status
+    S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/books/")
+    assert seen["status"].startswith("503") and S._MIDAS_DOWN["until"] > time.time()
+    calls = []
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", lambda *a, **k: calls.append(1))
+    t = time.time()
+    S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/midas/api/overview")
+    assert seen["status"].startswith("503") and not calls and time.time() - t < 1
+    assert S._forward_timeout(True, "POST", 5_000_000) == 300 and S._forward_timeout(False, "GET", 0) == 20
+    S._MIDAS_DOWN["until"] = 0

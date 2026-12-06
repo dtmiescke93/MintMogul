@@ -63,9 +63,19 @@ class Shopify(Connector):
 class Gumroad(Connector):
     name, kind, keys = "gumroad", "store", ["GUMROAD_TOKEN"]
 
-    def sales_since(self, date_ymd):
+    def sales_since(self, date_ymd, max_pages=30, get=None):
+        """Every sale after date_ymd. Gumroad answers 10 per page; follow next_page_key so none are missed."""
         t = config.secret("GUMROAD_TOKEN")
-        return _req("GET", f"https://api.gumroad.com/v2/sales?access_token={t}&after={date_ymd}").get("sales", [])
+        get = get or (lambda url: _req("GET", url))
+        out, key = [], None
+        for _ in range(max_pages):
+            url = f"https://api.gumroad.com/v2/sales?access_token={t}&after={date_ymd}" + (f"&page_key={key}" if key else "")
+            r = get(url) or {}
+            out += r.get("sales", []) or []
+            key = r.get("next_page_key")
+            if not key:
+                break
+        return out
 
     def create_listing(self, product, listing):
         # Gumroad's public API doesn't allow creating products; the engine packages the
