@@ -133,6 +133,13 @@ def _book_links(db):
     return out
 
 
+def _pod_kinds():
+    from . import podcatalog
+    bps = podcatalog._load().get("blueprints") or []
+    n = sum(1 for k in podcatalog.KINDS if podcatalog._candidates(bps, k)) if bps else 0
+    return n or len(podcatalog.KINDS)
+
+
 def _storefront_status():
     try:
         import tomllib
@@ -169,7 +176,8 @@ def stores(db, days=7, real=True, money=None, tr=None):
         ("Etsy", on("Etsy"), "Live" if on("Etsy") else "Not set up", ""),
         ("Walmart", 0, "Connected" if _secret("WALMART_CLIENT_ID") else "Not set up", "Needs your EIN first."),
         ("Printify", 0, ("Connected" if _secret("PRINTIFY_SHOP_ID") else "Needs shop ID") if _secret("PRINTIFY_TOKEN")
-         else "Not set up", "Prints and ships merch. Its sales show under the store the buyer paid on."),
+         else "Not set up", f"Prints and ships {_pod_kinds()} kinds of products in the US. Sales show under the store "
+                            "the buyer paid on."),
         ("Northvale storefront (direct)", None, _storefront_status(),
          "Direct checkout for digital products and APIs (paid in USDC to your wallet)."),
     ]

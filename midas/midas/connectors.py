@@ -158,7 +158,7 @@ class Printify(Connector):
     BLUEPRINTS = {"tee": 6, "tote": 553, "sticker": 400, "card": 1094}   # card = greeting cards, envelopes included      # overridable: PRINTIFY_BLUEPRINT_TEE etc.
 
     @staticmethod
-    def us_provider(h, blueprint_id, fallback=None, get=None):
+    def us_provider(h, blueprint_id, fallback=None, get=None):  # noqa: D417
         """A print provider located in the US for this blueprint (the owner sources from the US). Raises when the
         blueprint has none, so nothing is ever printed abroad by default."""
         get = get or (lambda url: _req("GET", url, h))
@@ -169,29 +169,66 @@ class Printify(Connector):
         ids = [p["id"] for p in us]
         return fallback if fallback in ids else ids[0]
 
-    def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=99, shop=None):
+    def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=None, shop=None, get=None,
+                       post=None, put=None, workdir=None):
+        """Make the product in the owner's Printify shop: any product type Printify offers (podcatalog), printed in
+        the US, priced to always leave a profit over Printify's cost, then published to the shop's store."""
         import base64
+        import tempfile
+        from . import guardrails, podcatalog
         h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
+        get = get or (lambda url: _req("GET", url, h))
+        post = post or (lambda url, body: _req("POST", url, h, body))
+        put = put or (lambda url, body: _req("PUT", url, h, body))
         shop = shop or config.secret("PRINTIFY_SHOP_ID")
-        fmt = (listing.get("files") or {}).get("format") or "tee"
-        blueprint_id = blueprint_id or int(config.secret(f"PRINTIFY_BLUEPRINT_{fmt.upper()}") or self.BLUEPRINTS.get(fmt, 6))
-        pinned = config.secret(f"PRINTIFY_PROVIDER_{fmt.upper()}")
-        provider_id = int(pinned) if pinned else self.us_provider(h, blueprint_id, provider_id)
+        if not shop:
+            raise ValueError("PRINTIFY_SHOP_ID is not set (which Printify store to sell from)")
+        fmt = (listing.get("files") or {}).get("format")
+        kind = (podcatalog.kind_of(product["name"]) or (fmt if fmt in podcatalog.KINDS else None)
+                or podcatalog.kind_of(listing.get("title")) or podcatalog.GENERIC_KIND)   # the idea says what it is
+        pinned_bp = config.secret(f"PRINTIFY_BLUEPRINT_{kind.upper()}")
+        if blueprint_id or pinned_bp:
+            blueprint_id = int(blueprint_id or pinned_bp)
+            pinned = config.secret(f"PRINTIFY_PROVIDER_{kind.upper()}")
+            provider_id = int(pinned) if pinned else self.us_provider(h, blueprint_id, provider_id, get=get)
+        else:
+            blueprint_id, provider_id, _ = podcatalog.pick(kind, get)
         local = (listing.get("files") or {}).get("merch")
+        if not local and not image_url:                 # an idea with no art yet: a clean typography design
+            phrase = podcatalog.phrase_for(product["name"])
+            if not guardrails.check_product(phrase, "", avenue="print_on_demand")[0]:
+                phrase = " ".join(product["name"].split()[:5])
+            local = podcatalog.design(phrase, Path(workdir or tempfile.gettempdir()) / f"design_{product['id']}.png")
         up = ({"file_name": "design.png", "contents": base64.b64encode(open(local, "rb").read()).decode()} if local
               else {"file_name": "design.png", "url": image_url})
-        img = _req("POST", "https://api.printify.com/v1/uploads/images.json", h, up)
-        variants = _req("GET", f"https://api.printify.com/v1/catalog/blueprints/{blueprint_id}/print_providers/{provider_id}/variants.json", h)
-        vids = [v["id"] for v in variants.get("variants", [])[:10]]
+        img = post("https://api.printify.com/v1/uploads/images.json", up)
+        variants = get(f"https://api.printify.com/v1/catalog/blueprints/{blueprint_id}/print_providers/{provider_id}/variants.json")
+        vs = variants.get("variants", []) if isinstance(variants, dict) else []
+        if not vs:
+            raise ValueError(f"Printify has no variants for blueprint {blueprint_id}")
+        pos = ((vs[0].get("placeholders") or [{}])[0].get("position")) or "front"
+        vids = [v["id"] for v in vs if any(pl.get("position") == pos for pl in (v.get("placeholders") or [{"position": pos}]))][:100]
+        price = float(product.get("price") or 0) or podcatalog.price_for(kind)
         body = {"title": listing["title"], "description": listing["description"], "blueprint_id": blueprint_id,
                 "print_provider_id": provider_id,
-                "variants": [{"id": v, "price": int(product["price"] * 100), "is_enabled": True} for v in vids],
-                "print_areas": [{"variant_ids": vids, "placeholders": [{"position": "front", "images": [
+                "variants": [{"id": v, "price": int(round(price * 100)), "is_enabled": True} for v in vids],
+                "print_areas": [{"variant_ids": vids, "placeholders": [{"position": pos, "images": [
                     {"id": img["id"], "x": 0.5, "y": 0.5, "scale": 1, "angle": 0}]}]}]}
-        p = _req("POST", f"https://api.printify.com/v1/shops/{shop}/products.json", h, body)
-        _req("POST", f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}/publish.json", h,
-             {"title": True, "description": True, "images": True, "variants": True, "tags": True})
-        return {"external_id": p["id"], "url": None}
+        p = post(f"https://api.printify.com/v1/shops/{shop}/products.json", body)
+        low = [v for v in (p.get("variants") or []) if v.get("cost") and v.get("price", 0) < podcatalog.floor_price(v["cost"]) * 100]
+        if low:                                         # never sell below Printify's cost plus a real profit
+            fix = {v["id"]: int(round(podcatalog.floor_price(v["cost"]) * 100)) for v in low}
+            put(f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}.json",
+                {"variants": [{"id": v["id"], "price": fix.get(v["id"], v.get("price")), "is_enabled": v.get("is_enabled", True)}
+                              for v in p.get("variants") or [] if v["id"] in vids]})
+        published = True
+        try:
+            post(f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}/publish.json",
+                 {"title": True, "description": True, "images": True, "variants": True, "tags": True})
+        except Exception:  # noqa: BLE001  (some store types publish from Printify's own screen)
+            published = False
+        return {"external_id": p["id"], "url": None, "kind": kind, "blueprint_id": blueprint_id, "published": published,
+                "repriced": len(low)}
 
     def order(self, printify_product_id, address, quantity=1, external_id=None):
         """Manual order for a sale made elsewhere (Facebook Marketplace, in person). Created as a DRAFT: the owner

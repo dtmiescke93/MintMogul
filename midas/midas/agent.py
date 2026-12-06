@@ -416,6 +416,17 @@ def t_skills(action="list", job="", task=""):
     return {k: (len(v), v[:60]) for k, v in playbooks.inventory().items()}
 
 
+def t_printify_catalog(check_us=False):
+    """Every kind of product MIDAS can sell through Printify (apparel, mugs, wall art, home, kids, pets...), each with
+    the Printify product it uses. check_us=true also confirms a US print provider for each (slower)."""
+    from . import connectors, podcatalog
+    from .config import secret
+    h = {"Authorization": f"Bearer {secret('PRINTIFY_TOKEN')}"}
+    if not secret("PRINTIFY_TOKEN"):
+        return {"error": "PRINTIFY_TOKEN is not set"}
+    return podcatalog.sellable(lambda url: connectors._req("GET", url, h), check_us=bool(check_us))
+
+
 def t_add_link(url="", kind="", title="", price=""):
     """The owner gave a product link: work out the store/program and put it in the right place (a book's Buy link,
     its own product, or the commission lane with its quality bar). kind: '' (decide) | mine | affiliate."""
@@ -1022,6 +1033,8 @@ TOOLS = {
     "storage": (t_storage, "disk use, growth forecast + safe cleanup of the data volume: usage|forecast|last|preview|clean"),
     "toolsense": (t_toolsense, "how well each tool / feed / scout team / skill performs (self-learned): brief|stats|learn"),
     "skills": (t_skills, "expert skills it writes with (marketingskills, Hallmark, Remotion, Apple design, humanizer...): list|jobs|advice|humanize|design_audit"),
+    "printify_catalog": (t_printify_catalog, "every kind of product sellable through Printify (US-printed): list",
+                         {"check_us": "optional bool"}),
     "add_link": (t_add_link, "owner pasted a product link: file it in the right store/program (book Buy link, own product, "
                              "or commission lane)", {"url": "str", "kind": "optional mine|affiliate", "title": "optional str"}),
     "commission": (t_commission, "sell others' products for commission when they ship from a US warehouse: list|approved|add|import|promote"),
