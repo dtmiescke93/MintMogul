@@ -211,7 +211,8 @@ class Printify(Connector):
             blueprint_id, provider_id, _ = podcatalog.pick(kind, get)
         local = (listing.get("files") or {}).get("merch")
         if not local and not image_url:                 # an idea with no art yet: a clean typography design
-            phrase = podcatalog.phrase_for(product["name"])
+            from . import brandline
+            phrase = brandline.label_for(product["name"]) or podcatalog.phrase_for(product["name"])
             if not guardrails.check_product(phrase, "", avenue="print_on_demand")[0]:
                 phrase = " ".join(product["name"].split()[:5])
             local = podcatalog.design(phrase, Path(workdir or tempfile.gettempdir()) / f"design_{product['id']}.png")

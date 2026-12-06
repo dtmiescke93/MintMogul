@@ -37,6 +37,8 @@ KINDS = {
     "pillow": (("pillow", "cushion"), ("spun polyester square pillow", "pillow"), 24.99, "Home"),
     "blanket": (("blanket", "throw"), ("velveteen plush blanket", "blanket"), 44.99, "Home"),
     "towel": (("towel",), ("beach towel", "towel"), 29.99, "Home"),
+    "coffee": (("whole bean coffee", "ground coffee", "coffee beans", "coffee 12 oz"), ("coffee", "whole bean", "ground coffee"), 19.99, "Coffee"),
+    "candle": (("candle", "soy candle", "scented candle"), ("scented candle", "soy candle", "candle"), 24.99, "Home"),
     "ornament": (("ornament",), ("ceramic ornament", "ornament"), 14.99, "Home"),
     "coaster": (("coaster",), ("coaster",), 12.99, "Home"),
     "puzzle": (("puzzle", "jigsaw"), ("jigsaw puzzle", "puzzle"), 29.99, "Kids"),
