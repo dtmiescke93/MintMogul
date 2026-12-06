@@ -166,9 +166,9 @@ def price_for(kind):
     return KINDS.get(kind, KINDS[GENERIC_KIND])[2]
 
 
-def floor_price(cost_cents, margin=0.35, min_profit=4.0, fee=0.136, per_order=0.40):
+def floor_price(cost_cents, margin=0.25, min_profit=4.0, fee=0.136, per_order=0.40):
     """Lowest price that still leaves a real profit after Printify's cost AND the marketplace's cut (eBay: 13.6% +
-    $0.40 an order; Etsy's is lower): at least +35% of cost and $4 kept, ending in .99."""
+    $0.40 an order; Etsy's is lower): at least +25% of cost and $4 kept, ending in .99."""
     import math
     cost = (cost_cents or 0) / 100
     keep = max(cost * margin, min_profit)

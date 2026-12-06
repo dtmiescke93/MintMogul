@@ -63,7 +63,7 @@ def seed(db):
         if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (p["title"],)):
             continue
         db.insert("opportunities", title=p["title"], avenue="print_on_demand", niche=p["group"], source="brand-line",
-                  signal=1.0, score=1.0, est_price=24.99 if p["kind"] == "candle" else 26.99, status="queued",
+                  signal=1.0, score=1.0, est_price=24.99 if p["kind"] == "candle" else 24.99, status="queued",
                   reason="the owner's own brand line (Northvale Coffee Co. / Northvale Candle Company)",
                   data={"brand_line": True, "label": p["label"], "kind": p["kind"]})
         added += 1
@@ -138,7 +138,7 @@ def tick(db, limit=len(LINE), make=None, shops=None):
             try:
                 r = make({"id": "bl" + str(LINE.index(p)), "name": p["title"]},
                          {"title": p["title"], "description": _description(p),
-                          "price": 24.99 if p["kind"] == "candle" else 26.99,
+                          "price": 24.99 if p["kind"] == "candle" else 24.99,
                           "tags": [p["group"].lower(), p["kind"], "northvale", p["name"].lower()][:13]},
                          shop=str(s["id"]))
             except Exception as e:  # noqa: BLE001  (a store's limit, a product Printify can't make): next time

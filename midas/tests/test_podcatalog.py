@@ -55,7 +55,7 @@ def test_sellable_lists_every_kind_the_catalog_has():
 
 
 def test_price_always_leaves_profit():
-    assert podcatalog.floor_price(1250) == 20.99                # $12.50 cost -> $4 kept after eBay's 13.6% + $0.40
+    assert podcatalog.floor_price(1250) == 19.99                # $12.50 cost -> $4 kept after eBay's 13.6% + $0.40
     assert podcatalog.floor_price(3000) >= 40.5
 
 
