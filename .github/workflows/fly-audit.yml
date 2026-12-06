@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/connection-check]
-    paths: [".github/workflows/fly-audit.yml", "ops/server_audit.py", "ops/server_stack.sh", "ops/server_perf.py"]
+    paths: [".github/workflows/fly-audit.yml", "ops/server_audit.py", "ops/server_stack.sh", "ops/server_perf.py", "ops/sales_audit.py"]
 permissions:
   contents: read
 jobs:
@@ -23,6 +23,10 @@ jobs:
           for p in /health / /books/ /sitemap.xml /robots.txt; do
             echo "$p -> $(curl -s -o /dev/null -w '%{http_code} %{time_total}s' "https://$APP.fly.dev$p")"
           done
+      - name: Sales audit inside the server
+        run: |
+          b64=$(base64 -w0 ops/sales_audit.py)
+          timeout 240 flyctl ssh console -a "$APP" -C "python3 -c \"import base64;exec(base64.b64decode('$b64'))\"" 2>&1 | tail -200 || true
       - name: Inside the server
         timeout-minutes: 8
         run: |
