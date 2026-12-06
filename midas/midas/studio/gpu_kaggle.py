@@ -8,7 +8,8 @@
 
 The batch runs tools/gpu-kaggle/runner.py as a private Kaggle notebook on the owner's one Kaggle account (free:
 about 30 GPU hours a week). It stops at GPU_HOURS_WEEK (default 25) to stay inside the free allowance, and never
-uses more than one account. Needs KAGGLE_USERNAME + KAGGLE_KEY (kaggle.com > Settings > API > Create New Token).
+uses more than one account. Needs KAGGLE_USERNAME (your Kaggle handle, as in kaggle.com/<handle>) and the token from
+kaggle.com/settings > API: KAGGLE_API_TOKEN (new single token) or KAGGLE_KEY (old kaggle.json key); either works.
 Without them everything here is a no-op and the existing chains (forge / freemedia / Open Higgsfield) carry on.
 """
 import base64
@@ -47,11 +48,17 @@ def _save(s):
 
 
 def configured():
-    return bool(setting("KAGGLE_USERNAME") and setting("KAGGLE_KEY") and shutil.which("kaggle"))
+    return bool(setting("KAGGLE_USERNAME") and (setting("KAGGLE_API_TOKEN") or setting("KAGGLE_KEY")) and shutil.which("kaggle"))
 
 
 def _env():
-    return {**os.environ, "KAGGLE_USERNAME": setting("KAGGLE_USERNAME") or "", "KAGGLE_KEY": setting("KAGGLE_KEY") or ""}
+    e = {**os.environ, "KAGGLE_USERNAME": setting("KAGGLE_USERNAME") or ""}
+    tok, key = setting("KAGGLE_API_TOKEN"), setting("KAGGLE_KEY")
+    if tok or (key and key.startswith("KGAT_")):       # new-style single token (also accepted if saved as KAGGLE_KEY)
+        e["KAGGLE_API_TOKEN"] = tok or key
+    elif key:
+        e["KAGGLE_KEY"] = key
+    return e
 
 
 def _kaggle(*args, timeout=300):

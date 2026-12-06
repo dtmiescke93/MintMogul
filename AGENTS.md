@@ -41,4 +41,4 @@ midas/midas/studio/gpu_kaggle.py sends batches to the owner's ONE Kaggle account
 GPU_HOURS_WEEK=25) running tools/gpu-kaggle/runner.py: FLUX.1-schnell pictures, Wan2.1-1.3B b-roll, and real-product
 composites (the product photo is cut out with rembg and never redrawn, so labels stay true). Ad videos use a finished
 free clip before any paid one. Never rotate or create extra free accounts (against Kaggle/Colab rules). Agent tool:
-gpu_media. Secrets: KAGGLE_USERNAME, KAGGLE_KEY.
+gpu_media. Secrets: KAGGLE_USERNAME + KAGGLE_API_TOKEN (or the older KAGGLE_KEY).
