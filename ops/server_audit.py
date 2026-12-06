@@ -123,3 +123,4 @@ safe("events", lambda: [f"{time.strftime('%H:%M', time.gmtime(r['ts']))} {r['mod
     "SELECT ts, module, message FROM events WHERE level IN ('error','warn','heal') ORDER BY id DESC LIMIT 20")])
 
 # re-audit after deploy
+# re-audit 2026-12-06T04:50:35Z
