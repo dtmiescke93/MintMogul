@@ -18,10 +18,10 @@ def test_tick_lists_each_product_in_every_fitting_store(tmp_path):
     made = []
     r = brandline.tick(db, shops=shops, make=lambda prod, lst, shop: made.append((lst["title"], shop)) or {"external_id": "x"})
     coffee = [m for m in made if "Coffee" in m[0]]
-    assert len({m[0] for m in made}) == 3 and coffee and all(s != "3" for _, s in coffee)   # coffee skips the candle store
+    assert len({m[0] for m in made}) == len(brandline.LINE) and coffee and all(s != "3" for _, s in coffee)   # coffee skips the candle store
     made.clear()
     brandline.tick(db, shops=shops, make=lambda prod, lst, shop: (_ for _ in ()).throw(RuntimeError("limit")))
-    assert db.get_setting("_brandline_listed") and len(db.get_setting("_brandline_listed")) >= 3
+    assert len(db.get_setting("_brandline_listed")) == len(brandline.LINE)
 
 
 def test_shops_one_per_marketplace_prefers_northvale_and_candle_page_lists_scents():

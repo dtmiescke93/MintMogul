@@ -235,7 +235,7 @@ class Engine:
             if self._due("comment_replies", 600):          # answer "3" / "link" comments with that pick's link
                 from . import engagement
                 g("comment_replies", engagement.tick, db)
-            if self._due("brand_line", 86400):             # Northvale Coffee Co. / Candle Company: 3 new eBay listings a day
+            if self._due("brand_line", 21600):             # Northvale Coffee Co. / Candle Company: the whole line, every store; retries what a store refused
                 from . import brandline
                 g("brand_line", brandline.tick, db)
             if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing

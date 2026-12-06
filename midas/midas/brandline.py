@@ -106,10 +106,10 @@ def _fits(p, shop):
     return True
 
 
-def tick(db, limit=3, make=None, shops=None):
-    """List the next few brand-line products in EVERY Printify store that's connected to a marketplace (eBay, Etsy,
+def tick(db, limit=len(LINE), make=None, shops=None):
+    """List the brand-line products in EVERY Printify store that's connected to a marketplace (eBay, Etsy,
     TikTok Shop, a Printify Pop-Up store...). Independent of practice/live mode: the owner asked for this line to sell
-    now. At most `limit` new products a day, each going to every store that fits it."""
+    now. Every product goes to every store that fits it; one a store refused (a new-seller limit) is retried next run."""
     from . import config
     import time
     listed = db.get_setting("_brandline_listed") or {}
