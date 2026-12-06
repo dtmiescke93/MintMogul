@@ -43,7 +43,8 @@ def safe(name, fn):
 section("Keys present (names only)")
 for k in ("GUMROAD_TOKEN", "PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID", "AMAZON_ASSOC_TAG", "EBAY_CAMPAIGN_ID", "SHOPIFY_STORE",
           "SHOPIFY_TOKEN", "ETSY_KEYSTRING", "COMPOSIO_API_KEY", "MINTMOGUL_PAY_TO_EVM", "CDP_API_KEY_ID", "PUBLIC_URL",
-          "MINTMOGUL_PUBLIC_URL", "SITE_URL", "NTFY_TOPIC", "MIDAS_OWNER_TOKEN", "SMTP_HOST", "BREVO_API_KEY"):
+          "MINTMOGUL_PUBLIC_URL", "SITE_URL", "NTFY_TOPIC", "MIDAS_OWNER_TOKEN", "SMTP_HOST", "BREVO_API_KEY",
+          "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_VERIFICATION_TOKEN", "COMPOSIO_CONNECT_KEY", "KAGGLE_API_TOKEN"):
     print(f"{k}: {'set' if os.environ.get(k) else 'missing'}")
 print("MINTMOGUL_X402_NETWORK:", os.environ.get("MINTMOGUL_X402_NETWORK") or "(default eip155:84532 = Base TESTNET)")
 print("MINTMOGUL_X402_FACILITATOR host:", (os.environ.get("MINTMOGUL_X402_FACILITATOR") or "x402.org (testnet)").split("/")[2:3])
