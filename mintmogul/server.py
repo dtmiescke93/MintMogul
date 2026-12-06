@@ -23,6 +23,7 @@ import json
 import os
 import sys
 from pathlib import Path
+import re
 from urllib.parse import parse_qs
 
 from .agents import Company
@@ -31,6 +32,46 @@ from .guard import PermissionDenied
 from .factory import CATALOG
 
 MAX_BODY = 256 * 1024
+
+
+# Public MIDAS pages (the kids' book store, seller/buyer sign-ups, eBay callbacks) are served by MIDAS on 127.0.0.1:
+# MIDAS_PORT; this public port forwards just those paths to it, so customers reach them on the normal https address.
+MIDAS_GET = ("/books", "/free", "/pub/", "/deals", "/sell", "/ebay/", "/sitemap.xml", "/robots.txt")
+_INDEXNOW = re.compile(r"^/[0-9a-f]{32}\.txt$")
+MIDAS_POST = ("/books/join", "/free/join", "/api/sellers", "/api/buyers", "/api/subscribe", "/ebay/account-deletion")
+
+
+def _midas_path(method, path):
+    if method in ("GET", "HEAD"):
+        return path.startswith(MIDAS_GET) or bool(_INDEXNOW.match(path))
+    return method == "POST" and (path in MIDAS_POST or path.startswith("/hook/"))
+
+
+def _to_midas(environ, start, method, path):
+    import urllib.error
+    import urllib.request
+    port = os.environ.get("MIDAS_PORT", "8787")
+    q = environ.get("QUERY_STRING", "")
+    n = int(environ.get("CONTENT_LENGTH") or 0)
+    body = environ["wsgi.input"].read(min(n, MAX_BODY)) if n else None
+    hdrs = {k: environ[e] for k, e in (("Content-Type", "CONTENT_TYPE"), ("User-Agent", "HTTP_USER_AGENT"),
+                                       ("X-Forwarded-For", "REMOTE_ADDR")) if environ.get(e)}
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}" + (f"?{q}" if q else ""), data=body,
+                                 method=method, headers=hdrs)
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    try:
+        r = urllib.request.build_opener(_NoRedirect).open(req, timeout=30)  # noqa: S310 fixed local address
+        code, reason, h, data = r.status, r.reason, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        code, reason, h, data = e.code, e.reason, e.headers, e.read()
+    except Exception:
+        return _json(start, "503 Service Unavailable", {"error": "store is starting, try again in a minute"})
+    keep = [(k, v) for k, v in h.items() if k.lower() in ("content-type", "location", "cache-control", "set-cookie")]
+    start(f"{code} {reason}", keep + [("Content-Length", str(len(data)))])
+    return [b"" if method == "HEAD" else data]
 
 
 def _json(start, status: str, obj, headers=None):
@@ -188,6 +229,8 @@ class App:
         if path == "/health":
             return _json(start, "200 OK", {"ok": True, "policy_sha256": co.policy.sha256,
                                            "db_integrity": co.db.integrity_check()["ok"]})
+        if _midas_path(method, path):
+            return _to_midas(environ, start, method, path)
         if path == "/.well-known/agent.json":
             from .directories import agent_json
             return _json(start, "200 OK", agent_json(co))

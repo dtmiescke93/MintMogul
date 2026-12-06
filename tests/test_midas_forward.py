@@ -1,0 +1,57 @@
+"""The public port forwards only MIDAS's public pages to MIDAS (127.0.0.1:MIDAS_PORT)."""
+import io
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from mintmogul import server as S
+
+
+class _Midas(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/free"):
+            self.send_response(301)
+            self.send_header("Location", "/books/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body = f"midas {self.path}".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = b"got " + self.rfile.read(n)
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def test_forwards_store_paths_only(monkeypatch):
+    srv = HTTPServer(("127.0.0.1", 0), _Midas)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("MIDAS_PORT", str(srv.server_address[1]))
+    seen = {}
+
+    def start(status, headers):
+        seen["status"], seen["headers"] = status, dict(headers)
+
+    out = S._to_midas({"QUERY_STRING": "a=1", "wsgi.input": io.BytesIO()}, start, "GET", "/books/x")
+    assert seen["status"].startswith("200") and out == [b"midas /books/x?a=1"]
+    S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/free/old")
+    assert seen["status"].startswith("301") and seen["headers"]["Location"] == "/books/"     # redirects pass through
+    out = S._to_midas({"CONTENT_LENGTH": "7", "CONTENT_TYPE": "x", "wsgi.input": io.BytesIO(b"email=a")}, start,
+                      "POST", "/books/join")
+    assert out == [b"got email=a"]
+    srv.shutdown()
+    assert S._midas_path("GET", "/books/") and S._midas_path("POST", "/api/subscribe")
+    assert not S._midas_path("POST", "/api/orders") and not S._midas_path("GET", "/") and not S._midas_path("GET", "/health")
+    monkeypatch.setenv("MIDAS_PORT", "1")                                             # MIDAS down -> 503, never a crash
+    S._to_midas({"wsgi.input": io.BytesIO()}, start, "GET", "/books/")
+    assert seen["status"].startswith("503")

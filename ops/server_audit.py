@@ -42,11 +42,28 @@ prov = safe("configured providers", lambda: freebrain.configured())
 for p in prov or []:
     def one(p=p):
         t = time.time()
-        r = freebrain.chat([{"role": "user", "content": "Reply with the single word: ok"}], task="fast", max_tokens=5,
+        r = freebrain.chat([{"role": "user", "content": "Reply with the single word: ok"}], task="fast", max_tokens=300,
                            providers=[p])
         txt, model = r if isinstance(r, tuple) else (r, "")
         return f"answered in {time.time() - t:.1f}s by {model}: {(txt or 'NO ANSWER').strip()[:20]!r}"
     safe(f"  {p}", one)
+
+    def first_error(p=p):
+        import itertools
+        import urllib.error
+        out = []
+        for pp, m in itertools.islice(freebrain._candidates("fast", [p], False), 2):
+            try:
+                txt, fin = freebrain._one(pp, m, [{"role": "user", "content": "Say ok"}], 0.2, 300, False)
+                out.append(f"{m}: ok ({fin}) {str(txt)[:15]!r}")
+            except urllib.error.HTTPError as e:
+                out.append(f"{m}: HTTP {e.code} {e.read()[:160]!r}")
+            except Exception as e:
+                out.append(f"{m}: {type(e).__name__} {str(e)[:160]}")
+        return out
+    safe(f"    direct test {p}", first_error)
+
+safe("model stats (fails/oks)", lambda: json.dumps(getattr(freebrain, "_load_stats", lambda: {})())[:800])
 
 section("MIDAS")
 from midas import db as D  # noqa: E402

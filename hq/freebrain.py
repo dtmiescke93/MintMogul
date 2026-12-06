@@ -364,7 +364,8 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
     try:                                    # tokensaver answer cache: same request recently -> no model call
         from hq import tokensaver
         if tokensaver.cacheable(messages, temperature, private):
-            _ck = tokensaver.cache_key(messages, task=task, json_mode=json_mode, max_tokens=max_tokens)
+            _ck = tokensaver.cache_key(messages, task=task, json_mode=json_mode, max_tokens=max_tokens,
+                                        providers=sorted(providers) if providers else None)
             hit = tokensaver.cached(_ck)
             if hit:
                 return hit

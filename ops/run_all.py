@@ -33,6 +33,9 @@ def log(msg):
 def start(name):
     env = dict(os.environ)
     env.setdefault("MIDAS_DATA", os.path.join(env.get("MINTMOGUL_DATA", "/data"), "midas"))
+    if env.get("MINTMOGUL_PUBLIC_URL"):          # MIDAS pages live on the same public address (forwarded by MintMogul)
+        env.setdefault("PUBLIC_URL", env["MINTMOGUL_PUBLIC_URL"])
+        env.setdefault("SITE_URL", env["MINTMOGUL_PUBLIC_URL"])
     os.makedirs(env["MIDAS_DATA"], exist_ok=True)
     running[name] = subprocess.Popen(PROCS[name], cwd=HERE, env=env)  # noqa: S603 fixed commands defined above
     last_start[name] = time.time()
