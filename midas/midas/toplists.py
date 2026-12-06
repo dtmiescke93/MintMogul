@@ -200,8 +200,25 @@ def build(db, topic, find=None, ask=None, picks=None):
     return {"ok": True, "list": rec, "dropped": dropped[:10]}
 
 
+OWNER_GO = "2026-12-06"   # the owner said in chat to post affiliate lists everywhere ("post all, go crazy")
+
+
+def _owner_go(db):
+    """Once: switch on the platforms the owner approved in chat. He can still turn any of them off on Top lists,
+    and a platform he turned off stays off (this only runs once)."""
+    from . import social_composio as sc
+    if db.get_setting("_toplists_go") == OWNER_GO:
+        return
+    for p in ("facebook", "instagram", "pinterest"):
+        sc.set_live(db, p, True)
+    db.set_setting("_toplists_go", OWNER_GO)
+    db.log("info", "toplists", "posting switched on for Facebook, Instagram and Pinterest (owner approved in chat)")
+
+
 def tick(db, find=None, ask=None):
     """Every 2 hours: build the next list in the plan (a fresh plan of new product types when it runs out)."""
+    if find is None:
+        _owner_go(db)
     if not any(topsources.status().values()) and find is None:
         return {"skipped": "no product source connected yet (eBay keys, or Amazon / Walmart API keys)"}
     p = plan(db, ask)

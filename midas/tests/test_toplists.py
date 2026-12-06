@@ -145,3 +145,11 @@ def test_owner_amazon_link_passes_without_api_data_but_fakes_still_blocked(db):
     assert commission_lane.evaluate(db, {"title": "Bamboo Cutting Board Set", "owner_pick": True})[0]
     ok, why, _ = commission_lane.evaluate(db, {"title": "AAA replica designer bag", "owner_pick": True})
     assert not ok and why
+
+
+def test_owner_go_switches_posting_on_once(db):
+    toplists._owner_go(db)
+    assert all(sc.live(db, p) for p in ("facebook", "instagram", "pinterest"))
+    sc.set_live(db, "pinterest", False)                 # the owner turns one off later: it stays off
+    toplists._owner_go(db)
+    assert not sc.live(db, "pinterest") and sc.live(db, "facebook")
