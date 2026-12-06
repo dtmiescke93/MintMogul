@@ -66,7 +66,7 @@ TESTS = {
     "OPENROUTER_API_KEY": lambda: call("https://openrouter.ai/api/v1/key", bearer("OPENROUTER_API_KEY")),
     "CEREBRAS_API_KEY": lambda: call("https://api.cerebras.ai/v1/models", bearer("CEREBRAS_API_KEY")),
     "NVIDIA_API_KEY": lambda: chat_probe("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_API_KEY",
-                                         "meta/llama-3.3-70b-instruct"),
+                                         "openai/gpt-oss-120b"),
     "MISTRAL_API_KEY": lambda: call("https://api.mistral.ai/v1/models", bearer("MISTRAL_API_KEY")),
     "SAMBANOVA_API_KEY": lambda: call("https://api.sambanova.ai/v1/models", bearer("SAMBANOVA_API_KEY")),
     "GROQ_API_KEY": lambda: call("https://api.groq.com/openai/v1/models", bearer("GROQ_API_KEY")),
@@ -75,6 +75,7 @@ TESTS = {
     "PRINTIFY_TOKEN": lambda: call("https://api.printify.com/v1/shops.json", bearer("PRINTIFY_TOKEN")),
     # free GPU (ad pictures + clips)
     "KAGGLE_API_TOKEN": kaggle_probe,
+    "KAGGLE_KEY": kaggle_probe,
     # hosting
     "FLY_API_TOKEN": lambda: call("https://api.machines.dev/v1/apps?org_slug=personal", bearer("FLY_API_TOKEN")),
 }
@@ -94,7 +95,7 @@ GROUPS = [
     ("Amazon + eBay", ["AMAZON_ASSOC_TAG", "EBAY_CAMPAIGN_ID", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME"]),
     ("Affiliate networks", ["CLICKBANK_KEY", "IMPACT_ACCOUNT_SID", "IMPACT_AUTH_TOKEN", "CJ_TOKEN", "AWIN_TOKEN",
                             "DIGISTORE24_API_KEY"]),
-    ("Free GPU (Kaggle)", ["KAGGLE_USERNAME", "KAGGLE_API_TOKEN"]),
+    ("Free GPU (Kaggle)", ["KAGGLE_USERNAME", "KAGGLE_API_TOKEN", "KAGGLE_KEY"]),
     ("Hosting + owner", ["FLY_API_TOKEN", "MINTMOGUL_OWNER_TOKEN", "MINTMOGUL_PAY_TO_EVM", "BUSINESS_ADDRESS",
                          "RE_PHONE"]),
 ]
