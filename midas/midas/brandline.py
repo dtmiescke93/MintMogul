@@ -37,6 +37,15 @@ DRINKWARE_PHRASES = ["Slow Mornings, Strong Coffee", "Coffee First, Then Adventu
                      "Good Coffee, Quiet Mornings", "Cabin Days and Coffee Refills"]
 
 
+# Pet products: original phrases, no company name on the design (brand goes only on candles and coffee).
+PET_PHRASES = ["Professional Napper", "Will Trade Snacks for Belly Rubs", "Adventure Pup", "Cabin Dog",
+               "Snack Inspector", "Good Boy Certified", "Here for the Treats", "Trail Buddy"]
+PET_KINDS = [("pet_bandana", "Dog Bandana", "Soft, lightweight bandana that ties on easily."),
+             ("pet_bowl", "Dog Bowl", "Stainless steel bowl with a non-slip base."),
+             ("pet_bed", "Dog Bed", "Plush, machine-washable cover."),
+             ("pet_tag", "Pet Tag", "Durable metal ID tag.")]
+
+
 def _line():
     out = []
     for name, roast, notes in COFFEE_ROASTS:
@@ -52,6 +61,10 @@ def _line():
                     "name": phrase, "detail": "Ceramic mug · 11 oz", "notes": "Glossy ceramic, dishwasher and microwave safe."})
         out.append({"title": f"{phrase} Tumbler 20 oz", "kind": "tumbler", "label": phrase, "group": "Tumblers",
                     "name": phrase, "detail": "Stainless tumbler · 20 oz", "notes": "Insulated stainless steel with a lid."})
+    for phrase in PET_PHRASES:
+        for kind, noun, notes in PET_KINDS:
+            out.append({"title": f"{phrase} {noun}", "kind": kind, "label": phrase, "group": "Pets", "name": phrase,
+                        "detail": noun, "notes": notes})
     for name, notes in CANDLE_SCENTS:
         out.append({"title": f"Northvale Candle Company {name} Soy Candle 9 oz", "kind": "candle",
                     "label": f"Northvale Candle Company {name}", "group": "Candles", "name": name,
@@ -82,10 +95,13 @@ def seed(db):
     return added
 
 
-PRICE = {"candle": 24.99, "coffee": 24.99, "mug": 18.99, "tumbler": 27.99}
+PRICE = {"candle": 24.99, "coffee": 24.99, "mug": 18.99, "tumbler": 27.99, "pet_bandana": 16.99,
+         "pet_bowl": 24.99, "pet_bed": 54.99, "pet_tag": 14.99}
 
 
 def _description(p):
+    if p["kind"].startswith("pet_"):
+        return f"\"{p['name']}\" {p['detail'].lower()}. {p['notes']} Printed to order in the USA. A fun gift for pet lovers."
     if p["kind"] in ("mug", "tumbler"):
         return (f"\"{p['name']}\" {p['detail'].lower()}. {p['notes']} Printed to order in the USA. "
                 "A great gift for coffee lovers.")
@@ -121,6 +137,8 @@ def _fits(p, shop):
         return p["kind"] == "candle"
     if "coffee" in t:
         return p["kind"] in ("coffee", "mug", "tumbler")
+    if "pet" in t:
+        return p["kind"].startswith("pet_")
     return True
 
 
@@ -157,7 +175,7 @@ def tick(db, limit=len(LINE), make=None, shops=None):
                 r = make({"id": "bl" + str(LINE.index(p)), "name": p["title"]},
                          {"title": p["title"], "description": _description(p),
                           "price": PRICE[p["kind"]],
-                          "tags": [p["group"].lower(), p["kind"], "coffee lover gift"] + (["northvale"] if p["kind"] in ("candle", "coffee") else []) + [p["name"].lower()]},
+                          "tags": [p["group"].lower(), p["kind"].replace("_", " "), "pet lover gift" if p["kind"].startswith("pet_") else "coffee lover gift"] + (["northvale"] if p["kind"] in ("candle", "coffee") else []) + [p["name"].lower()]},
                          shop=str(s["id"]))
             except Exception as e:  # noqa: BLE001  (a store's limit, a product Printify can't make): next time
                 db.log("warn", "brandline", f"couldn't list {p['title']} in {s.get('title')}: {str(e)[:200]}")

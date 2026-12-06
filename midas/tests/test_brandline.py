@@ -5,11 +5,11 @@ from midas.db import DB
 
 def test_line_covers_every_roast_flavor_and_scent_with_brand_labels():
     assert len(brandline.LINE) == (len(brandline.COFFEE_ROASTS) + len(brandline.COFFEE_FLAVORS) + len(brandline.CANDLE_SCENTS)
-                                   + 2 * len(brandline.DRINKWARE_PHRASES))
+                                   + 2 * len(brandline.DRINKWARE_PHRASES) + len(brandline.PET_PHRASES) * len(brandline.PET_KINDS))
     for p in brandline.LINE:
         assert podcatalog.kind_of(p["title"]) == p["kind"], p["title"]
         label = brandline.label_for(p["title"])
-        if p["kind"] in ("mug", "tumbler"):                   # the owner's rule: no company name on drinkware designs
+        if p["kind"] in ("mug", "tumbler") or p["kind"].startswith("pet_"):   # the owner's rule: no company name on drinkware designs
             assert "northvale" not in (label + p["title"] + brandline._description(p)).lower()
         else:
             assert label.startswith(("Northvale Coffee Co.", "Northvale Candle Company"))

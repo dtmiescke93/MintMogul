@@ -57,6 +57,8 @@ KINDS = {
     "apron": (("apron",), ("apron",), 26.99, "Home"),
     "pet_bandana": (("dog bandana", "pet bandana", "bandana"), ("pet bandana", "bandana"), 15.99, "Pets"),
     "pet_bowl": (("dog bowl", "pet bowl", "cat bowl"), ("pet bowl",), 22.99, "Pets"),
+    "pet_bed": (("dog bed", "pet bed", "cat bed"), ("pet bed",), 49.99, "Pets"),
+    "pet_tag": (("pet tag", "dog tag", "id tag"), ("pet tag",), 14.99, "Pets"),
     "bookmark": (("bookmark",), ("bookmark",), 6.99, "Stationery"),
     "calendar": (("calendar",), ("calendar",), 24.99, "Stationery"),
 }
