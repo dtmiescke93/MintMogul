@@ -178,9 +178,11 @@ class Printify(Connector):
             shops = get("https://api.printify.com/v1/shops.json") or []
         except Exception:  # noqa: BLE001
             return config.secret("PRINTIFY_SHOP_ID") or None
-        ok = [str(x["id"]) for x in shops if str(x.get("sales_channel") or "").lower() not in self.HELD]
+        live = [x for x in shops if str(x.get("sales_channel") or "").lower() not in self.HELD]
+        ok = [str(x["id"]) for x in live]
         want = str(config.secret("PRINTIFY_SHOP_ID") or "")
-        return want if want in ok else (ok[0] if ok else None)
+        brand = [str(x["id"]) for x in live if "northvale" in str(x.get("title") or "").lower()]  # the owner's brand
+        return want if want in ok else (brand or ok or [None])[0]
 
     def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=None, shop=None, get=None,
                        post=None, put=None, workdir=None):
