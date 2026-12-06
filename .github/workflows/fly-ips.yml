@@ -1,6 +1,10 @@
 name: fly-ips
 # Gives the Fly app its free internet addresses (shared IPv4 + IPv6). No charge; never a dedicated IPv4.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/connection-check]
+    paths: [".github/workflows/fly-ips.yml"]
 permissions:
   contents: read
 jobs:
