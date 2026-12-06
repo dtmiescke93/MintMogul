@@ -121,3 +121,5 @@ safe("data dir", lambda: os.environ.get("MIDAS_DATA") or os.environ.get("MINTMOG
 section("Recent MIDAS warnings/errors (all time, newest first)")
 safe("events", lambda: [f"{time.strftime('%H:%M', time.gmtime(r['ts']))} {r['module']}: {r['message'][:160]}" for r in db.q(
     "SELECT ts, module, message FROM events WHERE level IN ('error','warn','heal') ORDER BY id DESC LIMIT 20")])
+
+# re-audit after deploy
