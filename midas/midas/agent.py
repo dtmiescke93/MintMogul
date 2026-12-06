@@ -416,6 +416,17 @@ def t_skills(action="list", job="", task=""):
     return {k: (len(v), v[:60]) for k, v in playbooks.inventory().items()}
 
 
+def t_toplists(action="summary"):
+    """Top 10 affiliate lists for Pinterest / Facebook / Instagram: summary | plan (re-plan the week) | build (next list)."""
+    from . import toplists
+    db = get_db()
+    if action == "plan":
+        return toplists.plan(db, force=True)
+    if action == "build":
+        return toplists.tick(db)
+    return toplists.summary(db)
+
+
 def t_printify_catalog(check_us=False):
     """Every kind of product MIDAS can sell through Printify (apparel, mugs, wall art, home, kids, pets...), each with
     the Printify product it uses. check_us=true also confirms a US print provider for each (slower)."""
@@ -1033,6 +1044,8 @@ TOOLS = {
     "storage": (t_storage, "disk use, growth forecast + safe cleanup of the data volume: usage|forecast|last|preview|clean"),
     "toolsense": (t_toolsense, "how well each tool / feed / scout team / skill performs (self-learned): brief|stats|learn"),
     "skills": (t_skills, "expert skills it writes with (marketingskills, Hallmark, Remotion, Apple design, humanizer...): list|jobs|advice|humanize|design_audit"),
+    "toplists": (t_toplists, "Top 10 affiliate lists per platform (strategy, weekly plan, lists): summary|plan|build",
+                 {"action": "optional str"}),
     "printify_catalog": (t_printify_catalog, "every kind of product sellable through Printify (US-printed): list",
                          {"check_us": "optional bool"}),
     "add_link": (t_add_link, "owner pasted a product link: file it in the right store/program (book Buy link, own product, "

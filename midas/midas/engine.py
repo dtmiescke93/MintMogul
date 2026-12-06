@@ -229,6 +229,9 @@ class Engine:
                 from .studio import gpu_kaggle
                 g("gpu_kaggle", gpu_kaggle.tick, db)          # free Kaggle GPU: send/collect ad pictures + clips
                 g("prune_queue", self.prune_queue)            # drop stale, weak ideas so the best get the test slots
+            if self._due("toplists", 86400):               # one Top 10 list a day (drafts until the owner switches a platform on)
+                from . import toplists
+                g("toplists", toplists.tick, db)
             if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products

@@ -528,6 +528,7 @@ class Handler(BaseHTTPRequestHandler):
                     get_db(), _days(q), q.get("view", "real") != "practice"),
                 "/api/hub/products": lambda: __import__("midas.hub", fromlist=["x"]).products(
                     get_db(), _days(q), q.get("view", "real") != "practice"),
+                "/api/hub/toplists": lambda: __import__("midas.toplists", fromlist=["x"]).summary(get_db()),
                 "/api/hub/programs": lambda: __import__("midas.hub", fromlist=["x"]).programs(get_db()),
                 "/api/hub/distributors": lambda: __import__("midas.hub", fromlist=["x"]).distributors(get_db()),
                 "/api/hub/product": lambda: __import__("midas.hub", fromlist=["x"]).product(
@@ -895,6 +896,23 @@ class Handler(BaseHTTPRequestHandler):
             if a == "links":                         # owner pastes where the book is for sale -> store page gets Buy buttons
                 return save_store_links(db, b.get("build_id"), b.get("shop_url", ""), b.get("amazon_url", ""))
             return {"error": "unknown action"}
+        if path == "/api/hub/toplists":             # Top 10 lists: build one now, re-plan the week, switch a platform on/off
+            from . import social_composio, toplists
+            a = b.get("action")
+            if a == "live":
+                p = str(b.get("platform") or "")
+                if p not in ("pinterest", "facebook", "instagram"):
+                    return {"ok": False, "error": "unknown platform"}
+                social_composio.set_live(db, p, bool(b.get("on")))
+                return {"ok": True, "platform": p, "live": bool(b.get("on"))}
+            if a == "plan":
+                return {"ok": True, "plan": toplists.plan(db, force=True)["topics"]}
+            if a == "build":
+
+                def job():
+                    return toplists.tick(db)
+                return {"ok": True, "job": _run_job("toplist", job)}
+            return {"ok": False, "error": "unknown action"}
         if path == "/api/hub/distributor":          # owner approves / rejects a distributor, or runs the scouts now
             from . import distributor_scouts as ds
             if b.get("action") == "scout":

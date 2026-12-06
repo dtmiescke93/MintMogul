@@ -20,8 +20,8 @@ from pathlib import Path
 
 from . import config
 
-PLATFORMS = ("facebook", "instagram", "x", "tiktok")
-DAILY_CAP = {"facebook": 3, "instagram": 3, "x": 6, "tiktok": 2}          # gentle: new accounts that post too much get throttled
+PLATFORMS = ("facebook", "instagram", "x", "tiktok", "pinterest")
+DAILY_CAP = {"facebook": 3, "instagram": 3, "x": 6, "tiktok": 2, "pinterest": 10}          # gentle: new accounts that post too much get throttled
 _BACKOFF = 6 * 3600                                         # after "not connected", stop trying for 6 hours
 
 
@@ -212,6 +212,56 @@ def tiktok(db, c, link):
 
 
 HANDLERS = {"facebook": facebook, "instagram": instagram, "x": x, "tiktok": tiktok}
+
+
+# ------------------------------------------------------------------- posts that aren't one of our own products
+def page_id(db):
+    """The Northvale Facebook Page (never the owner's personal profile)."""
+    page = db.get_setting("facebook_page_id")
+    if page or not config.secret("COMPOSIO_CONNECT_KEY"):
+        return page
+    from . import gmail_composio as cx
+    ok, data = cx.execute("FACEBOOK_LIST_MANAGED_PAGES", {"fields": "id,name", "limit": 25})
+    pages = (data or {}).get("data", []) if ok and isinstance(data, dict) else []
+    if pages:
+        page = str(pages[0]["id"])
+        db.set_setting("facebook_page_id", page)
+    return page
+
+
+def facebook_photo(db, image_url, message, c=None):
+    return _run(db, "facebook", "FACEBOOK_CREATE_PHOTO_POST",
+                {"page_id": page_id(db) or "" if live(db, "facebook") else "", "url": image_url, "message": message}, c or {})
+
+
+def instagram_image(db, image_url, caption, c=None):
+    c = c or {}
+    if not live(db, "instagram"):
+        return _draft(db, "instagram", c, {"tool": "INSTAGRAM_POST_IG_USER_MEDIA", "args": {"image_url": image_url,
+                                                                                          "caption": caption}})
+    if _paused(db, "instagram") or _count(db, "instagram") >= DAILY_CAP["instagram"]:
+        return None
+    from . import gmail_composio as cx
+    uid = db.get_setting("instagram_user_id")
+    if not uid:
+        ok, data = cx.execute("INSTAGRAM_GET_USER_INFO", {"ig_user_id": "me"})
+        uid = str((data or {}).get("id") or "") if ok and isinstance(data, dict) else ""
+        if not uid:
+            return None
+        db.set_setting("instagram_user_id", uid)
+    box = _run(db, "instagram", "INSTAGRAM_POST_IG_USER_MEDIA", {"ig_user_id": uid, "image_url": image_url, "caption": caption}, c)
+    cid = str((box or {}).get("id") or "") if isinstance(box, dict) else ""
+    if not cid:
+        return None
+    ok, pub = cx.execute("INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH", {"ig_user_id": uid, "creation_id": cid})
+    return pub if ok else None
+
+
+def pin(db, board_id, image_url, title, description, link, c=None):
+    """One Pin on a board. Affiliate pins carry #affiliate in the description (Pinterest's disclosure rule)."""
+    return _run(db, "pinterest", "PINTEREST_CREATE_PIN",
+                {"board_id": str(board_id), "media_source": {"source_type": "image_url", "url": image_url},
+                 "title": title[:100], "description": description[:800], "link": link, "alt_text": title[:500]}, c or {})
 
 
 def cross_post(db, c, link=""):

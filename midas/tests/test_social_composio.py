@@ -25,7 +25,7 @@ def test_everything_off_by_default_keeps_drafts(tmp_path, monkeypatch):
     db, c = _setup(tmp_path, monkeypatch, calls)
     assert sc.cross_post(db, c, "https://shop.test/p/1") == {}
     assert calls == []                                               # nothing posted while off
-    assert {d["platform"] for d in db.get_setting("social_drafts")} == set(sc.PLATFORMS)
+    assert {d["platform"] for d in db.get_setting("social_drafts")} == set(sc.HANDLERS)
 
 
 def test_live_posts_each_platform_and_respects_caps(tmp_path, monkeypatch):
@@ -34,7 +34,7 @@ def test_live_posts_each_platform_and_respects_caps(tmp_path, monkeypatch):
     for p in sc.PLATFORMS:
         sc.set_live(db, p, True)
     out = sc.cross_post(db, c, "https://shop.test/p/1")
-    assert set(out) == set(sc.PLATFORMS)
+    assert set(out) == set(sc.HANDLERS)
     slugs = [s for s, _ in calls]
     assert "FACEBOOK_CREATE_PHOTO_POST" in slugs and "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH" in slugs
     ig = next(a for s, a in calls if s == "INSTAGRAM_POST_IG_USER_MEDIA")
