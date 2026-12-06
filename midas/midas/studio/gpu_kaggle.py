@@ -47,8 +47,15 @@ def _save(s):
     STATE.write_text(json.dumps(s))
 
 
+KAGGLE_VENV = "/opt/kaggle/bin/kaggle"    # own install (Dockerfile): its libraries can't clash with the app's
+
+
+def _cli():
+    return KAGGLE_VENV if os.path.exists(KAGGLE_VENV) else shutil.which("kaggle")
+
+
 def configured():
-    return bool(setting("KAGGLE_USERNAME") and (setting("KAGGLE_API_TOKEN") or setting("KAGGLE_KEY")) and shutil.which("kaggle"))
+    return bool(setting("KAGGLE_USERNAME") and (setting("KAGGLE_API_TOKEN") or setting("KAGGLE_KEY")) and _cli())
 
 
 def _env():
@@ -62,7 +69,10 @@ def _env():
 
 
 def _kaggle(*args, timeout=300):
-    r = subprocess.run(["kaggle", *args], capture_output=True, text=True, timeout=timeout, env=_env())
+    e = _env()
+    e.setdefault("KAGGLE_CONFIG_DIR", str(DATA / ".kaggle"))       # writable for the app user
+    Path(e["KAGGLE_CONFIG_DIR"]).mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([_cli(), *args], capture_output=True, text=True, timeout=timeout, env=e)
     return r.returncode, (r.stdout + r.stderr)[-2000:]
 
 
