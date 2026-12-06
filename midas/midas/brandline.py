@@ -30,6 +30,13 @@ CANDLE_SCENTS = [("Cedar & Smoke", "Cedarwood, smoked vanilla and black pepper."
                  ("Sandalwood", "Creamy sandalwood and warm musk.")]
 
 
+# Coffee mugs and tumblers: original phrases, NO company name on the design (the owner's rule: the brand goes only on
+# candles and coffee).
+DRINKWARE_PHRASES = ["Slow Mornings, Strong Coffee", "Coffee First, Then Adventures", "Brewed for the Cold Mornings",
+                     "Mountain Air and Hot Coffee", "Powered by Coffee and Pine Trees", "One More Cup Before the Trail",
+                     "Good Coffee, Quiet Mornings", "Cabin Days and Coffee Refills"]
+
+
 def _line():
     out = []
     for name, roast, notes in COFFEE_ROASTS:
@@ -40,6 +47,11 @@ def _line():
         out.append({"title": f"Northvale Coffee Co. {name} Flavored Ground Coffee 12 oz", "kind": "coffee",
                     "label": f"Northvale Coffee Co. {name}", "group": "Flavored", "name": name,
                     "detail": "Flavored · medium roast", "notes": notes})
+    for phrase in DRINKWARE_PHRASES:
+        out.append({"title": f"{phrase} Coffee Mug 11 oz", "kind": "mug", "label": phrase, "group": "Mugs",
+                    "name": phrase, "detail": "Ceramic mug · 11 oz", "notes": "Glossy ceramic, dishwasher and microwave safe."})
+        out.append({"title": f"{phrase} Tumbler 20 oz", "kind": "tumbler", "label": phrase, "group": "Tumblers",
+                    "name": phrase, "detail": "Stainless tumbler · 20 oz", "notes": "Insulated stainless steel with a lid."})
     for name, notes in CANDLE_SCENTS:
         out.append({"title": f"Northvale Candle Company {name} Soy Candle 9 oz", "kind": "candle",
                     "label": f"Northvale Candle Company {name}", "group": "Candles", "name": name,
@@ -63,14 +75,20 @@ def seed(db):
         if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (p["title"],)):
             continue
         db.insert("opportunities", title=p["title"], avenue="print_on_demand", niche=p["group"], source="brand-line",
-                  signal=1.0, score=1.0, est_price=24.99 if p["kind"] == "candle" else 24.99, status="queued",
-                  reason="the owner's own brand line (Northvale Coffee Co. / Northvale Candle Company)",
+                  signal=1.0, score=1.0, est_price=PRICE[p["kind"]], status="queued",
+                  reason="the owner's own product line (Northvale coffee and candles, plus coffee mugs and tumblers)",
                   data={"brand_line": True, "label": p["label"], "kind": p["kind"]})
         added += 1
     return added
 
 
+PRICE = {"candle": 24.99, "coffee": 24.99, "mug": 18.99, "tumbler": 27.99}
+
+
 def _description(p):
+    if p["kind"] in ("mug", "tumbler"):
+        return (f"\"{p['name']}\" {p['detail'].lower()}. {p['notes']} Printed to order in the USA. "
+                "A great gift for coffee lovers.")
     brand = "Northvale Candle Company" if p["kind"] == "candle" else "Northvale Coffee Co."
     if p["kind"] == "candle":
         body = (f"{p['name']}: {p['notes']} Hand-poured soy candle with a cotton wick, about 50 hours of burn time. "
@@ -102,7 +120,7 @@ def _fits(p, shop):
     if "candle" in t:
         return p["kind"] == "candle"
     if "coffee" in t:
-        return p["kind"] == "coffee"
+        return p["kind"] in ("coffee", "mug", "tumbler")
     return True
 
 
@@ -138,8 +156,8 @@ def tick(db, limit=len(LINE), make=None, shops=None):
             try:
                 r = make({"id": "bl" + str(LINE.index(p)), "name": p["title"]},
                          {"title": p["title"], "description": _description(p),
-                          "price": 24.99 if p["kind"] == "candle" else 24.99,
-                          "tags": [p["group"].lower(), p["kind"], "northvale", p["name"].lower()][:13]},
+                          "price": PRICE[p["kind"]],
+                          "tags": [p["group"].lower(), p["kind"], "coffee lover gift"] + (["northvale"] if p["kind"] in ("candle", "coffee") else []) + [p["name"].lower()]},
                          shop=str(s["id"]))
             except Exception as e:  # noqa: BLE001  (a store's limit, a product Printify can't make): next time
                 db.log("warn", "brandline", f"couldn't list {p['title']} in {s.get('title')}: {str(e)[:200]}")

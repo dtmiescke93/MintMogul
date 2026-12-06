@@ -4,10 +4,15 @@ from midas.db import DB
 
 
 def test_line_covers_every_roast_flavor_and_scent_with_brand_labels():
-    assert len(brandline.LINE) == len(brandline.COFFEE_ROASTS) + len(brandline.COFFEE_FLAVORS) + len(brandline.CANDLE_SCENTS)
+    assert len(brandline.LINE) == (len(brandline.COFFEE_ROASTS) + len(brandline.COFFEE_FLAVORS) + len(brandline.CANDLE_SCENTS)
+                                   + 2 * len(brandline.DRINKWARE_PHRASES))
     for p in brandline.LINE:
-        assert podcatalog.kind_of(p["title"]) == p["kind"]
-        assert brandline.label_for(p["title"]).startswith(("Northvale Coffee Co.", "Northvale Candle Company"))
+        assert podcatalog.kind_of(p["title"]) == p["kind"], p["title"]
+        label = brandline.label_for(p["title"])
+        if p["kind"] in ("mug", "tumbler"):                   # the owner's rule: no company name on drinkware designs
+            assert "northvale" not in (label + p["title"] + brandline._description(p)).lower()
+        else:
+            assert label.startswith(("Northvale Coffee Co.", "Northvale Candle Company"))
     assert podcatalog.kind_of("Funny Coffee Mug For Dad") == "mug"          # a coffee MUG is still a mug
 
 
