@@ -17,9 +17,21 @@ def section(t):
     print(f"\n== {t}", flush=True)
 
 
+def _limited(fn, seconds=25):
+    """Run fn in a helper thread; give up after `seconds` so one slow service can't hang the audit."""
+    import threading
+    box = {}
+    t = threading.Thread(target=lambda: box.setdefault("r", fn()), daemon=True)
+    t.start()
+    t.join(seconds)
+    if t.is_alive():
+        raise TimeoutError(f"no answer in {seconds}s")
+    return box.get("r")
+
+
 def safe(name, fn):
     try:
-        r = fn()
+        r = _limited(fn)
         print(f"{name}: {r}", flush=True)
         return r
     except Exception as e:
