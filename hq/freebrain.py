@@ -107,9 +107,10 @@ def _base(p):
 
 
 def _skipped():
-    """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: ollamacloud (free tier gone, HTTP 402).
+    """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: ollamacloud (free tier gone, HTTP 402) and
+    mistral (card on file: never run up paid usage; owner turns it on).
     BRAIN_SKIP=none to use all."""
-    v = _env("BRAIN_SKIP", "ollamacloud").lower()
+    v = _env("BRAIN_SKIP", "ollamacloud,mistral").lower()
     return set() if v in ("none", "off", "") else {x.strip() for x in v.split(",") if x.strip()}
 
 

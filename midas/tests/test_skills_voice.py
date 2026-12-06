@@ -449,7 +449,7 @@ def test_brain_skips_providers_that_need_an_account_fix(monkeypatch):
     monkeypatch.setenv("OLLAMA_API_KEY", "o")
     monkeypatch.setenv("MISTRAL_API_KEY", "m")
     monkeypatch.delenv("BRAIN_SKIP", raising=False)
-    assert f._key("nvidia") == "nvapi-x" and f._key("ollamacloud") == "" and f._key("mistral") == "m"
+    assert f._key("nvidia") == "nvapi-x" and f._key("ollamacloud") == "" and f._key("mistral") == ""
     monkeypatch.setenv("BRAIN_SKIP", "none")
     assert f._key("ollamacloud") == "o"
     monkeypatch.setenv("BRAIN_SKIP", "nvidia")
