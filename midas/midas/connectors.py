@@ -63,9 +63,19 @@ class Shopify(Connector):
 class Gumroad(Connector):
     name, kind, keys = "gumroad", "store", ["GUMROAD_TOKEN"]
 
-    def sales_since(self, date_ymd):
+    def sales_since(self, date_ymd, max_pages=30, get=None):
+        """Every sale after date_ymd. Gumroad answers 10 per page; follow next_page_key so none are missed."""
         t = config.secret("GUMROAD_TOKEN")
-        return _req("GET", f"https://api.gumroad.com/v2/sales?access_token={t}&after={date_ymd}").get("sales", [])
+        get = get or (lambda url: _req("GET", url))
+        out, key = [], None
+        for _ in range(max_pages):
+            url = f"https://api.gumroad.com/v2/sales?access_token={t}&after={date_ymd}" + (f"&page_key={key}" if key else "")
+            r = get(url) or {}
+            out += r.get("sales", []) or []
+            key = r.get("next_page_key")
+            if not key:
+                break
+        return out
 
     def create_listing(self, product, listing):
         # Gumroad's public API doesn't allow creating products; the engine packages the
@@ -147,28 +157,78 @@ class Printify(Connector):
     name, kind, keys = "printify", "supplier", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"]
     BLUEPRINTS = {"tee": 6, "tote": 553, "sticker": 400, "card": 1094}   # card = greeting cards, envelopes included      # overridable: PRINTIFY_BLUEPRINT_TEE etc.
 
-    def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=99, shop=None):
+    @staticmethod
+    def us_provider(h, blueprint_id, fallback=None, get=None):  # noqa: D417
+        """A print provider located in the US for this blueprint (the owner sources from the US). Raises when the
+        blueprint has none, so nothing is ever printed abroad by default."""
+        get = get or (lambda url: _req("GET", url, h))
+        provs = get(f"https://api.printify.com/v1/catalog/blueprints/{blueprint_id}/print_providers.json") or []
+        us = [p for p in provs if str(((p.get("location") or {}).get("country")) or "").upper() in ("US", "USA")]
+        if not us:
+            raise ValueError(f"no US print provider for Printify blueprint {blueprint_id}")
+        ids = [p["id"] for p in us]
+        return fallback if fallback in ids else ids[0]
+
+    def create_listing(self, product, listing, image_url=None, blueprint_id=None, provider_id=None, shop=None, get=None,
+                       post=None, put=None, workdir=None):
+        """Make the product in the owner's Printify shop: any product type Printify offers (podcatalog), printed in
+        the US, priced to always leave a profit over Printify's cost, then published to the shop's store."""
         import base64
+        import tempfile
+        from . import guardrails, podcatalog
         h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
+        get = get or (lambda url: _req("GET", url, h))
+        post = post or (lambda url, body: _req("POST", url, h, body))
+        put = put or (lambda url, body: _req("PUT", url, h, body))
         shop = shop or config.secret("PRINTIFY_SHOP_ID")
-        fmt = (listing.get("files") or {}).get("format") or "tee"
-        blueprint_id = blueprint_id or int(config.secret(f"PRINTIFY_BLUEPRINT_{fmt.upper()}") or self.BLUEPRINTS.get(fmt, 6))
-        provider_id = int(config.secret(f"PRINTIFY_PROVIDER_{fmt.upper()}") or provider_id)
+        if not shop:
+            raise ValueError("PRINTIFY_SHOP_ID is not set (which Printify store to sell from)")
+        fmt = (listing.get("files") or {}).get("format")
+        kind = (podcatalog.kind_of(product["name"]) or (fmt if fmt in podcatalog.KINDS else None)
+                or podcatalog.kind_of(listing.get("title")) or podcatalog.GENERIC_KIND)   # the idea says what it is
+        pinned_bp = config.secret(f"PRINTIFY_BLUEPRINT_{kind.upper()}")
+        if blueprint_id or pinned_bp:
+            blueprint_id = int(blueprint_id or pinned_bp)
+            pinned = config.secret(f"PRINTIFY_PROVIDER_{kind.upper()}")
+            provider_id = int(pinned) if pinned else self.us_provider(h, blueprint_id, provider_id, get=get)
+        else:
+            blueprint_id, provider_id, _ = podcatalog.pick(kind, get)
         local = (listing.get("files") or {}).get("merch")
+        if not local and not image_url:                 # an idea with no art yet: a clean typography design
+            phrase = podcatalog.phrase_for(product["name"])
+            if not guardrails.check_product(phrase, "", avenue="print_on_demand")[0]:
+                phrase = " ".join(product["name"].split()[:5])
+            local = podcatalog.design(phrase, Path(workdir or tempfile.gettempdir()) / f"design_{product['id']}.png")
         up = ({"file_name": "design.png", "contents": base64.b64encode(open(local, "rb").read()).decode()} if local
               else {"file_name": "design.png", "url": image_url})
-        img = _req("POST", "https://api.printify.com/v1/uploads/images.json", h, up)
-        variants = _req("GET", f"https://api.printify.com/v1/catalog/blueprints/{blueprint_id}/print_providers/{provider_id}/variants.json", h)
-        vids = [v["id"] for v in variants.get("variants", [])[:10]]
+        img = post("https://api.printify.com/v1/uploads/images.json", up)
+        variants = get(f"https://api.printify.com/v1/catalog/blueprints/{blueprint_id}/print_providers/{provider_id}/variants.json")
+        vs = variants.get("variants", []) if isinstance(variants, dict) else []
+        if not vs:
+            raise ValueError(f"Printify has no variants for blueprint {blueprint_id}")
+        pos = ((vs[0].get("placeholders") or [{}])[0].get("position")) or "front"
+        vids = [v["id"] for v in vs if any(pl.get("position") == pos for pl in (v.get("placeholders") or [{"position": pos}]))][:100]
+        price = float(product.get("price") or 0) or podcatalog.price_for(kind)
         body = {"title": listing["title"], "description": listing["description"], "blueprint_id": blueprint_id,
                 "print_provider_id": provider_id,
-                "variants": [{"id": v, "price": int(product["price"] * 100), "is_enabled": True} for v in vids],
-                "print_areas": [{"variant_ids": vids, "placeholders": [{"position": "front", "images": [
+                "variants": [{"id": v, "price": int(round(price * 100)), "is_enabled": True} for v in vids],
+                "print_areas": [{"variant_ids": vids, "placeholders": [{"position": pos, "images": [
                     {"id": img["id"], "x": 0.5, "y": 0.5, "scale": 1, "angle": 0}]}]}]}
-        p = _req("POST", f"https://api.printify.com/v1/shops/{shop}/products.json", h, body)
-        _req("POST", f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}/publish.json", h,
-             {"title": True, "description": True, "images": True, "variants": True, "tags": True})
-        return {"external_id": p["id"], "url": None}
+        p = post(f"https://api.printify.com/v1/shops/{shop}/products.json", body)
+        low = [v for v in (p.get("variants") or []) if v.get("cost") and v.get("price", 0) < podcatalog.floor_price(v["cost"]) * 100]
+        if low:                                         # never sell below Printify's cost plus a real profit
+            fix = {v["id"]: int(round(podcatalog.floor_price(v["cost"]) * 100)) for v in low}
+            put(f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}.json",
+                {"variants": [{"id": v["id"], "price": fix.get(v["id"], v.get("price")), "is_enabled": v.get("is_enabled", True)}
+                              for v in p.get("variants") or [] if v["id"] in vids]})
+        published = True
+        try:
+            post(f"https://api.printify.com/v1/shops/{shop}/products/{p['id']}/publish.json",
+                 {"title": True, "description": True, "images": True, "variants": True, "tags": True})
+        except Exception:  # noqa: BLE001  (some store types publish from Printify's own screen)
+            published = False
+        return {"external_id": p["id"], "url": None, "kind": kind, "blueprint_id": blueprint_id, "published": published,
+                "repriced": len(low)}
 
     def order(self, printify_product_id, address, quantity=1, external_id=None):
         """Manual order for a sale made elsewhere (Facebook Marketplace, in person). Created as a DRAFT: the owner
@@ -193,7 +253,7 @@ class MetaCatalog(Connector):
         G = "https://graph.facebook.com/" + (config.secret("META_API_VERSION") or "v23.0")
         item = {"id": f"ml-{product['id']}", "title": product["name"][:150], "description": (description or product["name"])[:5000],
                 "availability": "in stock", "condition": "new", "price": f"{float(product.get('price') or 0):.2f} USD",
-                "link": link, "image_link": image_url, "brand": config.secret("BRAND_NAME") or "Wigglebee"}
+                "link": link, "image_link": image_url, "brand": config.secret("STORE_BRAND") or config.secret("BRAND_NAME") or "Wigglebee"}
         data = urllib.parse.urlencode({"access_token": config.secret("META_ACCESS_TOKEN"), "item_type": "PRODUCT_ITEM",
                                        "allow_upsert": "true",
                                        "requests": json.dumps([{"method": "UPDATE", "data": item}])}).encode()
@@ -319,6 +379,15 @@ class Amazon(Connector):
         return f"https://www.amazon.com/dp/{asin}?tag={config.secret('AMAZON_ASSOC_TAG')}"
 
 
+class EBayPartner(Connector):
+    """eBay Partner Network (free): commission on eBay links. midas.affiliate tags every ebay.com/itm link."""
+    name, kind, keys = "ebay_partner", "affiliate", ["EBAY_CAMPAIGN_ID"]
+
+    def link(self, item_url):
+        from . import affiliate
+        return affiliate.tag_url(item_url)[0]
+
+
 class ClickBank(Connector):
     name, kind, keys = "clickbank", "affiliate", ["CLICKBANK_KEY"]
 
@@ -329,7 +398,8 @@ class CJDropship(Connector):
     def search(self, keyword):
         tok = _req("POST", "https://developers.cjdropshipping.com/api2.0/v1/authentication/getAccessToken", {},
                    {"apiKey": config.secret("CJ_DROPSHIP_KEY")})["data"]["accessToken"]
-        r = _req("GET", f"https://developers.cjdropshipping.com/api2.0/v1/product/list?productNameEn={urllib.parse.quote(keyword)}&pageSize=10",
+        # US warehouse stock only (countryCode=US): the owner sources from the US.
+        r = _req("GET", f"https://developers.cjdropshipping.com/api2.0/v1/product/list?productNameEn={urllib.parse.quote(keyword)}&pageSize=10&countryCode=US",
                  {"CJ-Access-Token": tok})
         return r.get("data", {}).get("list", [])
 
@@ -409,6 +479,7 @@ class EBay(Connector):
     name, kind, keys = "ebay", "marketplace", ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REFRESH_TOKEN",
                                                "EBAY_FULFILLMENT_POLICY", "EBAY_PAYMENT_POLICY", "EBAY_RETURN_POLICY",
                                                "EBAY_LOCATION_KEY"]
+    LOGIN = ("EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_REFRESH_TOKEN")   # the only three the owner copies by hand
     API = "https://api.ebay.com"
     _tok = (None, 0)
 
@@ -420,7 +491,8 @@ class EBay(Connector):
                             config.secret("EBAY_CLIENT_SECRET"),
                             {"grant_type": "refresh_token", "refresh_token": config.secret("EBAY_REFRESH_TOKEN"),
                              "scope": "https://api.ebay.com/oauth/api_scope/sell.inventory "
-                                      "https://api.ebay.com/oauth/api_scope/sell.fulfillment"})
+                                      "https://api.ebay.com/oauth/api_scope/sell.fulfillment "
+                                      "https://api.ebay.com/oauth/api_scope/sell.account"})
             tok, exp = j["access_token"], _t.time() + int(j.get("expires_in", 7200)) - 60
             EBay._tok = (tok, exp)
         return {"Authorization": f"Bearer {tok}", "Content-Language": "en-US", "Accept": "application/json"}
@@ -446,6 +518,57 @@ class EBay(Connector):
         pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
         lid = pub.get("listingId")
         return {"external_id": lid, "url": f"https://www.ebay.com/itm/{lid}" if lid else None}
+
+    def setup(self, address=None, req=None):
+        """One-time setup after the owner adds the 3 login keys: opt in to business policies, read the policy ids the
+        owner made in Seller Hub, and create the ship-from location from BUSINESS_ADDRESS. Saves the ids so the
+        owner never copies them. Creates no policy (shipping / returns terms are the owner's call) and lists nothing.
+        Returns {"done": [...], "todo": [...]}."""
+        import re as _re
+        req = req or _req
+        if not all(config.secret(k) for k in self.LOGIN):
+            return {"done": [], "todo": ["add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_RUNAME as GitHub secrets, then "
+                                         "open /ebay/connect?key=<dashboard password> and sign in to eBay"]}
+        h, done, todo, save = self._h(), [], [], {}
+        acct = self.API + "/sell/account/v1"
+        try:
+            req("POST", acct + "/program/opt_in", h, {"programType": "SELLING_POLICY_MANAGEMENT"})
+            done.append("business policies switched on")
+        except Exception as e:  # noqa: BLE001 - already opted in answers with an error too
+            done.append(f"business policies: {str(e)[:60]}")
+        for kind, key in (("fulfillment", "EBAY_FULFILLMENT_POLICY"), ("payment", "EBAY_PAYMENT_POLICY"),
+                          ("return", "EBAY_RETURN_POLICY")):
+            if config.secret(key):
+                continue
+            try:
+                lst = req("GET", acct + f"/{kind}_policy?marketplace_id=EBAY_US", h).get(f"{kind}Policies") or []
+            except Exception:  # noqa: BLE001
+                lst = []
+            if lst:
+                save[key] = lst[0].get(f"{kind}PolicyId")
+                done.append(f"{kind} policy found: {lst[0].get('name', '')}")
+            else:
+                todo.append(f"create a {kind} policy in eBay Seller Hub > Account > Business policies")
+        if not config.secret("EBAY_LOCATION_KEY"):
+            addr = address or config.secret("BUSINESS_ADDRESS") or ""
+            m = _re.search(r"([A-Za-z .'-]+),\s*([A-Z]{2})\s+(\d{5})", addr)
+            if not m:
+                todo.append("set BUSINESS_ADDRESS like '123 Main St, Mayville, WI 53050' for the ship-from location")
+            else:
+                key = "midas-home"
+                try:
+                    req("POST", self.API + f"/sell/inventory/v1/location/{key}", h, {
+                        "location": {"address": {"city": m.group(1).strip().split(",")[-1].strip(),
+                                                 "stateOrProvince": m.group(2), "postalCode": m.group(3),
+                                                 "country": "US"}},
+                        "locationTypes": ["WAREHOUSE"], "name": (config.secret("STORE_BRAND") or "MIDAS") + " ship-from", "merchantLocationStatus": "ENABLED"})
+                    done.append("ship-from location created")
+                except Exception as e:  # noqa: BLE001 - it may already exist
+                    done.append(f"ship-from location: {str(e)[:60]}")
+                save["EBAY_LOCATION_KEY"] = key
+        if save:
+            config.save_secrets(save)
+        return {"done": done, "todo": todo, "ready": self.configured()}
 
     def sales_since(self, iso_ts):
         r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=100&filter="
@@ -500,7 +623,7 @@ class AmazonSP(Connector):
                 for o in (r.get("payload") or {}).get("Orders", []) if o.get("OrderStatus") != "Canceled"]
 
 
-ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]
+ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), EBayPartner(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]
 
 
 def get(name):

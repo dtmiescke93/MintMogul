@@ -2,14 +2,20 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let DEMO = false, PAGE = "overview", PROD_FILTER = "all", STATE = {};
-const KEY = new URLSearchParams(location.search).get("key") || localStorage.getItem("midas_key") || "";
-if (KEY) try { localStorage.setItem("midas_key", KEY); } catch (e) {}
+// Sign-in is a 30-day cookie (login page). An old ?key= link still works once, then the address is cleaned up.
+const KEY = new URLSearchParams(location.search).get("key") || "";
+try { localStorage.removeItem("midas_key"); } catch (e) {}
+if (KEY && history.replaceState) history.replaceState(null, "", location.pathname);
+const BASE = location.pathname.replace(/[^/]*$/, "");   // "/midas/" on the main site, "/" on the engine port
 
 async function api(path, body) {
   if (DEMO) return window.MIDAS_DEMO.handle(path, body);
   try {
-    const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Midas-Key": KEY }, body: JSON.stringify(body) }
-                                    : { headers: { "X-Midas-Key": KEY } });
+    const url = BASE + path.replace(/^\//, "");
+    const hk = KEY ? { "X-Midas-Key": KEY } : {};
+    const r = await fetch(url, body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", ...hk }, body: JSON.stringify(body) }
+                                    : { credentials: "same-origin", headers: hk });
+    if (r.status === 401 && !KEY) { location.href = BASE + "login"; return new Promise(() => {}); }
     if (!r.ok) throw new Error(r.status);
     return await r.json();
   } catch (e) {
@@ -32,12 +38,16 @@ const TITLES = { overview: "Overview", products: "Products", pipeline: "Pipeline
 function go(p) {
   PAGE = p;
   $$("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === p));
+  document.addEventListener("click", e => { const sd = $("#side");   // tap outside the open phone menu closes it
+  if (sd.classList.contains("open") && !sd.contains(e.target) && !e.target.closest(".menu-btn,#tabbar")) sd.classList.remove("open"); });
+$$("#tabbar button").forEach(b => b.classList.toggle("active", b.dataset.tab === p || (b.dataset.tab === "more" && !["overview", "products", "studio", "agent"].includes(p))));
   $$(".page").forEach(s => s.classList.toggle("active", s.id === "p-" + p));
   $("#page-title").textContent = TITLES[p];
   $("#side").classList.remove("open");
   refresh();
 }
 $$("#nav button").forEach(b => b.onclick = () => go(b.dataset.page));
+$$("#tabbar button").forEach(b => b.onclick = () => b.dataset.tab === "more" ? $("#side").classList.add("open") : go(b.dataset.tab));
 $$("#prod-tabs button").forEach(b => b.onclick = () => { PROD_FILTER = b.dataset.f; $$("#prod-tabs button").forEach(x => x.classList.toggle("active", x === b)); loadProducts(); });
 
 async function act(action) {
@@ -69,7 +79,8 @@ async function loadOverview() {
   $("#k-profit").innerHTML = `<span class="${m.profit >= 0 ? "pos" : "neg"}">${fmt$(m.profit)}</span>`;
   $("#k-profit-f").textContent = `after ad spend, fees and product costs`;
   $("#k-rev").textContent = fmt$(m.revenue);
-  $("#k-rev-f").textContent = `${fmtN((o.counts.winner || 0) + (o.counts.scaling || 0))} winners · ${fmtN(o.counts.testing || 0)} in test`;
+  const practice = o.mode !== "live" || !m.has_real;   // simulated "wins" are practice numbers, never shown as real results
+  $("#k-rev-f").textContent = `${fmtN((o.counts.winner || 0) + (o.counts.scaling || 0))} ${practice ? "practice winners (not real sales)" : "winners"} · ${fmtN(o.counts.testing || 0)} in test`;
   $("#k-spend").textContent = fmt$(m.spend);
   $("#k-spend-f").textContent = o.funding_mode === "bootstrap"
     ? (o.wallet.earned > 0 ? `paid from sales · ${fmt$(o.wallet.available)} left in wallet` : `$0 so far: selling through free channels`)
@@ -176,9 +187,9 @@ async function loadAdteam() {
   $("#at-brief").innerHTML = b ? `<b>Latest team brief (${ago(b.ts)} ago)</b><ul style="margin:6px 0 0 18px">${b.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   const k = a.kit;
   $("#at-kit").innerHTML = k && a.placed_on !== "meta" ? `<b>Place it yourself (5 minutes in Meta Ads Manager)</b><ol style="margin:6px 0 10px 18px">${k.how.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` +
-    k.ads.map(x => `<div class="card" style="display:flex;gap:12px;align-items:flex-start;margin-bottom:8px"><img src="${esc(x.image)}?key=${encodeURIComponent(KEY)}" style="width:96px;border-radius:8px">
+    k.ads.map(x => `<div class="card" style="display:flex;gap:12px;align-items:flex-start;margin-bottom:8px"><img src="${esc((x.image || "").replace(/^\//, ""))}" style="width:96px;border-radius:8px">
       <div style="font-size:13px"><b>${esc(x.headline)}</b> <span class="pill">${esc(x.angle)}</span><div>${esc(x.body)}</div><div class="muted">${esc(x.link)}</div>
-      ${x.video ? `<a href="${esc(x.video)}?key=${encodeURIComponent(KEY)}">video</a> · ` : ""}<a href="${esc(x.image)}?key=${encodeURIComponent(KEY)}" download>image</a></div></div>`).join("") : "";
+      ${x.video ? `<a href="${esc((x.video || "").replace(/^\//, ""))}">video</a> · ` : ""}<a href="${esc((x.image || "").replace(/^\//, ""))}" download>image</a></div></div>`).join("") : "";
 }
 async function adteamRun() { toast("Ad team working..."); await api("/api/adteam", { action: "run" }); loadAdteam(); }
 
@@ -212,8 +223,8 @@ async function loadCreatives() {
     sel.value = cur; sel.onchange = loadCreatives;
   }
   const ads = await api("/api/creatives" + (sel.value ? "?product_id=" + sel.value : ""));
-  const rel = u => (u || "").replace(/^\//, "") + ((u || "").startsWith("/files/") && KEY ? "?key=" + encodeURIComponent(KEY) : "");
-  $("#ads").innerHTML = ads.map(c => `<div class="ad">${c.video ? `<video controls playsinline preload="none" style="width:100%;aspect-ratio:9/16;background:#000" src="${rel(c.video)}"></video><div style="display:none">` : ""}<div class="img" style="background-image:url('${esc(c.image_url && c.image_url.startsWith("/files/") ? rel(c.image_url) : c.image_url)}');${c.video ? "display:none" : ""}"><span class="pl">${pill(c.status === "winner" ? "active" : c.status === "retired" ? "rejected" : "info", c.status === "winner" ? "Top performer" : c.status)}</span></div>
+  const rel = u => (u || "").replace(/^\//, "");     // relative: works on /dashboard/ and on the engine port
+  $("#ads").innerHTML = ads.map(c => `<div class="ad">${c.video ? `<video controls playsinline preload="none" style="width:100%;aspect-ratio:9/16;background:#000" src="${rel(c.video)}"></video><div style="display:none">` : ""}<div class="img" style="background-image:url('${esc(c.image_url && c.image_url.startsWith("/files/") ? rel(c.image_url) : c.image_url)}');${c.video ? "display:none" : ""}"><span class="pl">${pill(c.status === "winner" ? "active" : c.status === "retired" ? "rejected" : "info", c.status === "winner" ? (STATE && STATE.mode === "live" ? "Top performer" : "Practice top (simulated)") : c.status)}</span></div>
     <div class="body"><div class="muted" style="font-size:11.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">${esc(c.platform)} · ${esc(c.angle)}</div>
     <div class="h">${esc(c.headline)}</div><div class="b">${esc(c.body)}</div>
     <div class="f"><span>${esc(c.product)}</span><span>CTR ${((c.ctr || 0) * 100).toFixed(2)}%</span></div></div>${c.video ? "</div>" : ""}</div>`).join("") || `<div class="empty">No creatives yet</div>`;
@@ -358,7 +369,7 @@ async function copyContent(id) {
 }
 
 /* ---------- studio ---------- */
-const fileUrl = (id, f) => `files/${encodeURIComponent(id)}/${encodeURIComponent(f)}${KEY ? "?key=" + encodeURIComponent(KEY) : ""}`;
+const fileUrl = (id, f) => `files/${encodeURIComponent(id)}/${encodeURIComponent(f)}`;   // the sign-in cookie covers files
 const FILE_LABEL = { "interior.pdf": "Interior PDF", "cover_kdp.pdf": "KDP cover", "cover_lulu.pdf": "Lulu cover", "listing.json": "Listings", "cover_front.png": "Cover image" };
 async function loadStudio() {
   const S = await api("/api/studio");
@@ -382,6 +393,11 @@ async function loadStudio() {
         ${b.videos.some(v => v.status !== "ready") && !b.videos.some(v => v.status === "ready") ? `<div style="font-size:12px;color:var(--warn)">Videos need ffmpeg on this machine</div>` : ""}
         <div class="files" style="font-size:12px;color:var(--text-2)">Listings ready for: ${b.platforms.map(x => x.replace(/_/g, " ")).join(", ")}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm primary" onclick="studioVideo('${b.build_id}', this)">${b.videos.length ? "More video ads" : "Make video ads"}</button>
+          <button class="btn sm" onclick="this.parentElement.querySelector('.links-form').style.display='grid'">${b.links && (b.links.shop || b.links.amazon) ? "Edit store links" : "Add store links"}</button>
+          <form class="links-form" style="display:none" onsubmit="event.preventDefault();studioLinks('${b.build_id}',this)">
+            <input class="in" name="shop_url" type="url" placeholder="Gumroad / shop link (https://...)" value="${esc((b.links || {}).shop || "")}">
+            <input class="in" name="amazon_url" type="url" placeholder="Amazon link (https://www.amazon.com/dp/...)" value="${esc((b.links || {}).amazon || "")}">
+            <button class="btn sm primary">Save: puts Buy buttons on the store page</button></form>
           <button class="btn sm" onclick="this.nextElementSibling.style.display='grid'">Send a print order</button>
           <form class="ful-form" style="display:none" onsubmit="event.preventDefault();studioFulfill('${b.build_id}',this)">
             <input class="in" name="order_ref" placeholder="Order #" required><input class="in" name="email" placeholder="Customer email" required>
@@ -395,6 +411,10 @@ async function loadStudio() {
 async function studioBuild() {
   toast("Building the book..."); const r = await api("/api/studio", { action: "build", kind: $("#st-kind").value, theme: $("#st-theme").value, pages: +$("#st-pages").value, title: $("#st-title").value });
   toast(r.ok ? "Book ready" : (r.error || "Failed")); loadStudio();
+}
+async function studioLinks(id, f) {
+  const r = await api("/api/studio", { action: "links", build_id: id, shop_url: f.shop_url.value, amazon_url: f.amazon_url.value });
+  toast(r.ok ? "Saved. The book's store page now has Buy buttons." : (r.error || "Failed")); if (r.ok) loadStudio();
 }
 async function studioVideo(id, btn) {
   btn.disabled = true; btn.textContent = "Rendering (about 1 min)..."; const r = await api("/api/studio", { action: "video", build_id: id, ratios: ["9:16", "1:1"] });

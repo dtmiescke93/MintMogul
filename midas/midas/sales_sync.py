@@ -10,6 +10,7 @@ order, so the Bayesian decisions, the Board's first-dollar sprint and the brain 
 """
 import re
 import time
+import uuid
 
 from . import connectors
 
@@ -21,6 +22,47 @@ def _norm(s):
     return " ".join(re.findall(r"[a-z0-9]+", (s or "").lower()))
 
 
+def _candidates(db):
+    """(name, product_id) pairs: product names, plus every build's title and listing title (books are sold under
+    the listing title, which is often not the internal product name)."""
+    import json
+    out = [(p["name"], p["id"]) for p in db.q("SELECT id, name FROM products")]
+    try:
+        for b in db.q("SELECT product_id, title, listing FROM builds WHERE product_id IS NOT NULL"):
+            out.append((b["title"], b["product_id"]))
+            try:
+                lt = (json.loads(b["listing"] or "{}") or {}).get("title")
+            except (TypeError, ValueError):
+                lt = None
+            if lt:
+                out.append((lt, b["product_id"]))
+    except Exception:  # noqa: BLE001  (older databases without builds)
+        pass
+    return out
+
+
+def match_by_link(db, *needles):
+    """Product whose saved store link contains one of the needles (a Gumroad permalink or product id)."""
+    import json
+    needles = [str(n).lower() for n in needles if n and len(str(n)) >= 3]
+    if not needles:
+        return None
+    try:
+        rows = db.q("SELECT product_id, listing FROM builds WHERE product_id IS NOT NULL")
+    except Exception:  # noqa: BLE001
+        return None
+    for b in rows:
+        try:
+            links = (json.loads(b["listing"] or "{}") or {}).get("store_links") or {}
+        except (TypeError, ValueError):
+            continue
+        for url in links.values():
+            u = str(url or "").lower().rstrip("/")
+            if u and any(u.endswith("/" + n) or u.endswith("/l/" + n) or f"/l/{n}?" in u for n in needles):
+                return b["product_id"]
+    return None
+
+
 def match_product(db, title):
     """Best product for a sale title: exact, then containment, then most shared words (at least 60%)."""
     t = _norm(title)
@@ -28,19 +70,19 @@ def match_product(db, title):
         return None
     best, best_score = None, 0.0
     tw = set(t.split())
-    for p in db.q("SELECT id, name FROM products"):
-        n = _norm(p["name"])
+    for name, pid in _candidates(db):
+        n = _norm(name)
         if not n:
             continue
         if n == t:
-            return p["id"]
+            return pid
         if n in t or t in n:
             score = .95
         else:
             nw = set(n.split())
             score = len(tw & nw) / max(1, min(len(tw), len(nw)))
         if score > best_score:
-            best, best_score = p["id"], score
+            best, best_score = pid, score
     return best if best_score >= .6 else None
 
 
@@ -65,13 +107,34 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
                 ON CONFLICT(day,product_id) DO UPDATE SET orders=orders+excluded.orders""", (time.strftime("%Y-%m-%d"), pid, qty))
     if key:
         db.set_setting(SEEN_KEY, (seen + [key])[-5000:])
+    # Prefer Goldloop's durable outbox so the event is recorded before notifications/n8n.
+    # The legacy direct relay remains a fallback for standalone MIDAS deployments where
+    # the repository-level HQ package or shared outbox is unavailable.
     try:
-        from . import notify
-        notify.send(f"Sale! ${amount:.2f} on {channel}", f"{(title or 'product #' + str(pid))[:80]}", 4, ("moneybag", "tada"))
-        from . import n8n
-        n8n.emit("sale", {"title": title, "amount": amount, "qty": qty, "channel": channel, "product_id": pid})
+        try:
+            from hq import bus
+        except ModuleNotFoundError as exc:
+            if exc.name != "hq":
+                raise
+            import sys
+            from pathlib import Path
+            repo_root = str(Path(__file__).resolve().parents[2])
+            if repo_root not in sys.path:
+                sys.path.insert(0, repo_root)
+            from hq import bus
+        event_key = (
+            f"midas:sale:{channel}:{sale_id}"
+            if sale_id else f"midas:sale:manual:{uuid.uuid4().hex}"
+        )
+        bus.announce_sale("MIDAS", amount, title or f"product #{pid}", event_key=event_key)
     except Exception:
-        pass
+        try:
+            from . import notify
+            notify.send(f"Sale! ${amount:.2f} on {channel}", f"{(title or 'product #' + str(pid))[:80]}", 4, ("moneybag", "tada"))
+            from . import n8n
+            n8n.emit("sale", {"title": title, "amount": amount, "qty": qty, "channel": channel, "product_id": pid})
+        except Exception:
+            pass
     db.log("win", "sales", f"REAL sale ${amount:.2f} on {channel}: {(title or 'product #' + str(pid))[:60]}"
            + ("" if pid else " (no matching product; booked to the business)"))
     return {"ok": True, "product_id": pid, "duplicate": False}
@@ -111,11 +174,7 @@ def sync(db):
     gum = connectors.get("gumroad")
     if gum and gum.configured():
         try:
-            day = time.strftime("%Y-%m-%d", time.gmtime(_since(db, "gumroad") - 86400))
-            for s in gum.sales_since(day):
-                cents = s.get("price", 0) or 0
-                r = record_sale(db, s.get("product_name"), cents / 100, int(s.get("quantity", 1) or 1), "gumroad", sale_id=s.get("id"))
-                booked += 0 if r.get("duplicate") or not r.get("ok") else 1
+            booked += sync_gumroad(db, gum.sales_since(time.strftime("%Y-%m-%d", time.gmtime(now - 35 * 86400))))
             _mark(db, "gumroad", now)
         except Exception as e:
             db.log("warn", "sales", f"gumroad sales sync failed: {e}")
@@ -149,12 +208,57 @@ def sync(db):
                 _mark(db, name, now)
             except Exception as e:
                 db.log("warn", "sales", f"{name} sales sync failed: {e}")
-    # Everything else (KDP, TikTok Shop, Best Buy / Amazon / ClickBank commissions, Payhip, freelance) arrives via
+    try:                                     # affiliate commissions from every API network (approved ones only)
+        from . import commissions
+        res = commissions.pull_all(db)
+        booked += sum(r.get("booked", 0) for r in res.values() if isinstance(r, dict))
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "sales", f"commission sync failed: {e}")
+    # Report-only networks (Amazon Associates, eBay Partner Network, Walmart Creator...) come in through
+    # commissions.import_report. Everything else (KDP, TikTok Shop, Payhip, freelance) arrives via
     # n8n workflow 1 (sales emails), the /sales hook, or an uploaded report (import_report): same ledger, same learning.
     return booked
 
 
-def import_report(db, raw, filename="report.xlsx"):
+REVERSED_KEY = "_sales_reversed"
+
+
+def reverse_sale(db, channel, sale_id, amount, title):
+    """A booked sale was refunded or charged back: book it back out once."""
+    rev = db.get_setting(REVERSED_KEY) or []
+    key = f"{channel}:{sale_id}"
+    if key in rev or key not in (db.get_setting(SEEN_KEY) or []):
+        return False
+    pid = match_product(db, title)
+    db.book(pid or 0, "revenue", -round(amount, 2), simulated=False, note=f"{channel} reversed: {(title or '')[:60]}")
+    if pid:
+        db.x("UPDATE products SET revenue=revenue-?, orders=MAX(0, orders-1) WHERE id=?", (round(amount, 2), pid))
+    db.set_setting(REVERSED_KEY, (rev + [key])[-5000:])
+    db.log("warn", "sales", f"{channel} refund/chargeback: -${amount:.2f} for {(title or '')[:60]}")
+    return True
+
+
+def sync_gumroad(db, sales):
+    """Book new Gumroad sales; skip test, refunded, charged-back and disputed ones; take refunds back out."""
+    booked = 0
+    for s in sales or []:
+        sid, title = s.get("id"), s.get("product_name") or ""
+        if not sid or s.get("test") or s.get("is_test_purchase"):
+            continue
+        amount = (s.get("price", 0) or 0) / 100
+        bad = s.get("refunded") or s.get("chargedback") or s.get("chargebacked")
+        if bad:
+            reverse_sale(db, "gumroad", sid, amount, title)
+            continue
+        if s.get("disputed"):
+            continue                                   # money is on hold; booked if Gumroad settles it for us
+        pid = match_by_link(db, s.get("product_permalink"), s.get("permalink"), s.get("product_id")) or None
+        r = record_sale(db, title, amount, int(s.get("quantity", 1) or 1), "gumroad", product_id=pid, sale_id=sid)
+        booked += 0 if r.get("duplicate") or not r.get("ok") else 1
+    return booked
+
+
+def import_report(db, raw, filename="report.xlsx", store=None):
     """KDP (or any store) royalty/sales report -> real sales. Reads .xlsx or .csv; finds the header row with a
     title column and a royalty/earnings column; one booking per row; re-importing the same report never double-books.
     Non-USD rows are skipped and counted (no guessed exchange rates)."""
@@ -171,6 +275,9 @@ def import_report(db, raw, filename="report.xlsx"):
         text = raw.decode("utf-8-sig", "replace")
         rows.append([[c.strip() for c in r] for r in csv.reader(io.StringIO(text))])
     out = {"booked": 0, "duplicates": 0, "skipped_currency": 0, "rows": 0}
+    flat = " ".join(" ".join(r).lower() for sheet in rows for r in sheet[:30])
+    channel = (store or ("kdp" if ("asin" in flat or "royalty" in flat or "kdp" in filename.lower()) else "report")).lower()
+    done = db.get_setting("_report_rows") or {}
     for sheet in rows:
         hdr_i, cols = None, {}
         for i, r in enumerate(sheet[:30]):
@@ -182,7 +289,8 @@ def import_report(db, raw, filename="report.xlsx"):
                 cols = {"title": t, "money": m,
                         "qty": next((j for j, c in enumerate(low) if c in ("net units sold", "units sold", "quantity", "units")), None),
                         "cur": next((j for j, c in enumerate(low) if c == "currency"), None),
-                        "date": next((j for j, c in enumerate(low) if "date" in c), None)}
+                        "date": next((j for j, c in enumerate(low) if "date" in c), None),
+                        "mkt": next((j for j, c in enumerate(low) if c in ("marketplace", "store", "format", "asin")), None)}
                 break
         if hdr_i is None:
             continue
@@ -205,8 +313,23 @@ def import_report(db, raw, filename="report.xlsx"):
                     qty = max(1, int(float(r[cols["qty"]] or 1)))
                 except ValueError:
                     pass
-            sid = hashlib.sha1("|".join(r).encode()).hexdigest()[:16]
-            res = record_sale(db, r[cols["title"]], amt, qty, "report", sale_id=sid)
+            if cols["date"] is not None and r[cols["date"]]:
+                # A dated row (title + date + marketplace) can be re-exported with updated numbers: book only the change
+                rk = hashlib.sha1("|".join([channel, r[cols["title"]], r[cols["date"]],
+                                            r[cols["mkt"]] if cols["mkt"] is not None else ""]).encode()).hexdigest()[:16]
+                prev = float(done.get(rk, 0))
+                delta = round(amt - prev, 2)
+                if delta <= 0:
+                    out["duplicates"] += 1
+                    continue
+                res = record_sale(db, r[cols["title"]], delta, qty if not prev else 1, channel, sale_id=f"{rk}-{amt:.2f}")
+                if res.get("ok") and not res.get("duplicate"):
+                    done[rk] = amt
+            else:
+                sid = hashlib.sha1("|".join(r).encode()).hexdigest()[:16]
+                res = record_sale(db, r[cols["title"]], amt, qty, channel, sale_id=sid)
             out["duplicates" if res.get("duplicate") else "booked"] += 1 if res.get("ok") else 0
-    db.log("info", "sales", f"imported report {filename}: {out}")
+    db.set_setting("_report_rows", done)
+    out["store"] = channel
+    db.log("info", "sales", f"imported {channel} report {filename}: {out}")
     return out

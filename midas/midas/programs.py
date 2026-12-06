@@ -29,6 +29,26 @@ def _real(n):
     return lambda m: m["real_revenue"] >= n
 
 
+# These programs require the seller to buy, own, import or warehouse inventory. The owner chose to USE
+# warehousing (Walmart WFS with a capped stock budget; see walmart_gaps), so they are allowed by default.
+# Setting "inventory_free_only" = true switches to supplier-direct-only and hides them.
+def _excluded(db, name):
+    return name in INVENTORY_PROGRAMS and str(db.get_setting("inventory_free_only") or "").lower() in ("1", "true", "yes", "on")
+
+
+INVENTORY_PROGRAMS = {
+    "Fulfillment by Amazon (FBA)",
+    "Multi-Channel Fulfillment (MCF)",
+    "Walmart Fulfillment Services (WFS)",
+    "Multichannel Solutions",
+    "Cross Border: Imports",
+    "Amazon Warehousing & Distribution (AWD)",
+    "Global Logistics",
+    "WFS Multichannel Solutions",
+    "Fulfilled by TikTok",
+}
+
+
 P = [
     # ------------------------------------------------------------------ Amazon
     ("Amazon", "Individual selling plan", "sell with no monthly fee ($0.99/item)", "per sale", _on("Amazon"), "setup", "syndicate"),
@@ -109,6 +129,28 @@ P = [
     ("Shopify", "Marketplace Connect", "one listing to Amazon, Walmart, eBay, Target Plus, Etsy", "free first 50 orders/mo", ALWAYS, "setup", "syndicate"),
     ("Shopify", "Shopify Collective", "sell other Shopify brands' goods, they ship", "free", ALWAYS, "setup", "dropshipping"),
     ("Shopify", "Free sales channels (TikTok, Meta, Google, Pinterest)", "every product shows everywhere", "free", ALWAYS, "setup", "syndicate"),
+    # Additional high-value programs and integrations discovered in the ecosystem audit.
+    ("Amazon", "Selling Partner API (SP-API)", "seller-authorized catalog, inventory, orders, fees and reports", "free API access; seller fees may apply", _on("Amazon"), "api", "scanner / syndicate"),
+    ("Amazon", "Product Opportunity Explorer", "first-party demand, unmet needs, search and purchase trends in Seller Central", "Professional seller account required", _on("Amazon"), "setup", "scanner"),
+    ("Amazon", "Amazon Warehousing & Distribution (AWD)", "bulk storage and replenishment for Amazon and other channels", "storage and fulfillment fees", _sales("Amazon", 5), "setup", "walmart_gaps-style stock planning"),
+    ("Amazon", "Global Logistics", "move supplier inventory into Amazon fulfillment networks", "freight and service fees", _sales("Amazon", 20), "setup", "supplier sourcing"),
+    ("Walmart", "Walmart 1P Supplier APIs", "supplier item setup, cost feeds, purchase orders and DSV operations", "supplier approval required", ALWAYS, "setup", "b2b_brokerage"),
+    ("Walmart", "Walmart Approved Solution Provider", "build seller software using authorized Marketplace APIs", "application and approval", ALWAYS, "setup", "software revenue"),
+    ("Walmart", "Walmart Open Call", "pitch eligible U.S.-made products to Walmart and Sam's Club buyers", "free application; eligibility applies", ALWAYS, "setup", "b2b_brokerage"),
+    ("Walmart", "Supplier Academy / Grow with US", "prepare emerging brands and manufacturers for retail supply", "program eligibility applies", ALWAYS, "setup", "supplier discovery"),
+    ("Walmart", "WFS Multichannel Solutions", "fulfill orders from eligible non-Walmart sales channels", "fulfillment fees", _sales("Walmart", 5), "setup", "syndicate"),
+    ("eBay", "Buy / Browse APIs", "search fixed-price listings and compare catalog offers", "developer terms and usage limits apply", _on("eBay"), "api", "scanner"),
+    ("eBay", "Sell APIs", "seller-authorized inventory, listing, order and fulfillment workflows", "seller account and OAuth authorization", _on("eBay"), "api", "syndicate"),
+    ("Impact.com affiliate network", "Merchant partner programs", "discover direct retailer, DTC and SaaS affiliate partnerships", "free application; commission varies", ALWAYS, "setup", "affiliate"),
+    ("CJ Affiliate network", "Advertiser programs and product feeds", "access approved merchant offers and catalog feeds", "free publisher application; approval varies", ALWAYS, "setup", "affiliate / scanner"),
+    ("Awin affiliate network", "Retail and DTC advertiser programs", "discover and monetize approved merchant relationships", "publisher terms and approval apply", ALWAYS, "setup", "affiliate"),
+    ("Rakuten Advertising", "Retail affiliate programs", "earn referral commissions from approved advertisers", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("FlexOffers", "Retail and specialist affiliate programs", "access merchant campaigns across many product categories", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("AvantLink", "Outdoor and specialist retail affiliate programs", "discover niche outdoor, sporting and equipment merchants", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("Partnerize", "Retail and brand partnership programs", "manage affiliate and partner relationships", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("PartnerStack", "B2B SaaS partner programs", "recurring software referral and reseller opportunities", "publisher approval applies", ALWAYS, "setup", "affiliate / b2b_brokerage"),
+    ("Skimlinks", "Commerce content monetization", "convert eligible merchant links into affiliate links", "publisher approval and terms apply", ALWAYS, "setup", "affiliate"),
+    ("Sovrn Commerce", "Commerce affiliate monetization", "monetize eligible product links across publisher content", "publisher approval and terms apply", ALWAYS, "setup", "affiliate"),
 ]
 
 
@@ -137,7 +179,7 @@ def daily(db, board=None):
     new = []
     for site, name, what, cost, unlock, how, used_by in P:
         key = f"{site}: {name}"
-        if key in asked or how in ("auto", "api") or not unlock(m):
+        if key in asked or _excluded(db, name) or how in ("auto", "api") or not unlock(m):
             continue
         if how == "wallet" and wallet <= 0:
             continue                                          # paid programs only from real profit
@@ -152,5 +194,13 @@ def status(db):
     """Every program, whether MIDAS qualifies yet, and what it's waiting for."""
     m = metrics(db)
     asked = set(db.get_setting("_programs_asked") or [])
-    return [{"site": s, "program": n, "what": w, "cost": c, "how": h, "used_by": u,
-             "qualifies": bool(f(m)), "asked": f"{s}: {n}" in asked} for s, n, w, c, f, h, u in P]
+    return [{
+        "site": s, "program": n, "what": w, "cost": c, "how": h, "used_by": u,
+        "qualifies": bool(f(m)) and not _excluded(db, n),
+        "uses_owned_inventory": n in INVENTORY_PROGRAMS,
+        "ineligibility_reason": (
+            "Requires seller-owned inventory; hidden because inventory_free_only is on"
+            if _excluded(db, n) else ""
+        ),
+        "asked": f"{s}: {n}" in asked,
+    } for s, n, w, c, f, h, u in P]

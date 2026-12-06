@@ -88,9 +88,15 @@ class Strategist:
         real = {r["product_id"]: r["s"] for r in db.q(
             "SELECT product_id, SUM(amount) s FROM ledger WHERE kind='revenue' AND simulated=0 GROUP BY product_id")}
 
+        try:                                               # the amplifier's heroes / rising stars go first
+            from . import amplifier
+            amp = amplifier.boost(db)
+        except Exception:
+            amp = {}
+
         def rank(p):
             clicks = sum(v.get("clicks", 0) for v in _jd(p).get("org_stats", {}).values())
-            return (real.get(p["id"], 0), clicks, p.get("score") or 0)
+            return (real.get(p["id"], 0), amp.get(p["id"], 0), clicks, p.get("score") or 0)
         seen, out = set(), []
         for p in sorted(rows, key=rank, reverse=True):
             if p["id"] not in seen:
@@ -128,8 +134,31 @@ class CreativeDirector:
         image = next((m for m in ("mockup_colored.png", "mockup_book.png", "mockup_inside.png") if m in mockups), "cover_front.png")
         vids = json.loads(book["videos"] or "[]") if isinstance(book.get("videos"), str) else (book.get("videos") or [])
         video = next((v["file"] for v in vids if v.get("ratio") in ("4:5", "1:1", "9:16")), None)
-        return {"product_id": book["id"], "build_id": book["build_id"], "angle": angle,
-                "headline": head.format(**f)[:40], "body": body.format(**f)[:200],
+        headline, text = head.format(**f)[:40], body.format(**f)[:200]
+        exp = None
+        if getattr(self, "db", None) is not None:       # a running ad-copy experiment picks the headline
+            try:
+                from . import experiments
+                experiments.ensure(self.db)
+                row = self.db.one("SELECT * FROM experiments WHERE product_id=? AND kind='ad_copy' AND status='running'",
+                                  (book["id"],))
+                if row:
+                    idx = experiments.choose(self.db, row["id"])
+                    headline = str(json.loads(row["variants"])[idx])[:40]
+                    exp = [row["id"], idx]
+            except Exception:
+                exp = None
+        if exp is None and getattr(self, "db", None) is not None:   # the council tries to beat the template copy
+            try:
+                from . import council
+                if council.available() and self.db.get_setting("ad_copy_council") is not False:
+                    better = council.ad_copy(self.db, book, angle, headline, text)
+                    if better:
+                        headline, text = better["headline"], better["body"]
+            except Exception:
+                pass
+        return {"product_id": book["id"], "build_id": book["build_id"], "angle": angle, "exp": exp,
+                "headline": headline, "body": text,
                 "image": f"/files/{book['build_id']}/{image}", "video": f"/files/{book['build_id']}/{video}" if video else None,
                 "link": book["listing_url"], "cta": "SHOP_NOW", "title": book["name"]}
 
@@ -251,6 +280,16 @@ class Analyst:
             est = max(a.get("purchases", 0), attr.get(id(a), 0))
             gain = max(0.0, est - a.get("sales_est", 0))
             a["sales_est"] = est
+            if a.get("exp"):                                   # the experiment lab learns from live ad results
+                try:
+                    from . import experiments
+                    dv = max(0, int(a.get("impressions", 0)) - int(a.get("_exp_views", 0)))
+                    do = max(0, int(est) - int(a.get("_exp_orders", 0)))
+                    if dv or do:
+                        experiments.record(db, a["exp"][0], a["exp"][1], views=dv, orders=do)
+                        a["_exp_views"], a["_exp_orders"] = int(a.get("impressions", 0)), int(est)
+                except Exception:
+                    pass
             st["angles"][a["angle"]]["sales"] = st["angles"][a["angle"]].get("sales", 0) + gain
         active = [a for a in st["ads"] if a.get("status", "active") == "active"]
         mature = [a for a in active if now - a.get("created", now) >= LEARN_H * 3600]
@@ -332,6 +371,7 @@ def run(db, engine=None, force=False):
 
     # 3. CreativeDirector + Compliance: fill empty slots with new, compliant ads (new angles for paused ones)
     new_ads, cd, comp = [], CreativeDirector(), Compliance()
+    cd.db = db                                              # lets the council write better copy (when an AI is up)
     for b in books:
         for ang in Strategist().pick_angles(st, month, k=3):
             if len(new_ads) >= need:

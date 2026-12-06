@@ -1,7 +1,13 @@
 name: ci
 on:
   push:
+    branches: [main]        # PR branches are tested once, by pull_request (not twice)
   pull_request:
+  workflow_dispatch:
+
+concurrency:                # a newer push cancels the older, still-running test run
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,10 +18,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      - name: Install MIDAS test dependencies used by shared imports
+        run: pip install -r midas/requirements-optional.txt
       - name: Static analysis (ruff)
         run: ruff check mintmogul catalog tests 2>&1 | tee ruff.log
         shell: bash -o pipefail {0}
@@ -63,12 +73,16 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: System tools the server image has (video, fonts, speech, SVG, PDF)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core espeak-ng librsvg2-bin poppler-utils
       - run: pip install pytest -r midas/requirements-optional.txt
       - name: MIDAS tests
         working-directory: midas
         env:
           FORGE_JUDGE: "off"
-        run: python -m pytest -q -p no:cacheprovider tests -x
+        run: python -m pytest -q -rf -p no:cacheprovider tests

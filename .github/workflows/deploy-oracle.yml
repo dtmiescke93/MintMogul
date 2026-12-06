@@ -10,9 +10,15 @@ name: deploy-oracle
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_test_gate:
+        description: "Emergency only: deploy even if CI tests have not passed"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: deploy-oracle
@@ -27,6 +33,17 @@ jobs:
       USER_NAME: ${{ secrets.ORACLE_USER || 'ubuntu' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Only deploy code whose tests passed
+        if: ${{ inputs.skip_test_gate != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          c=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=5" --jq '[.workflow_runs[] | select(.conclusion=="success")] | length' 2>/dev/null || echo 0)
+          if [ "$c" -gt 0 ]; then echo "Tests passed for $GITHUB_SHA"; exit 0; fi
+          echo "::error::The CI tests have not passed for this exact code ($GITHUB_SHA). Wait for CI to go green, or run again with skip_test_gate (emergencies only)."
+          exit 1
 
       - name: Look up the server's IP from Oracle (when ORACLE_HOST isn't set)
         if: env.HOST == ''

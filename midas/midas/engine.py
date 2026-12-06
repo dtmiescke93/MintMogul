@@ -30,6 +30,17 @@ def jd(p):
         return {}
 
 
+
+def _seodata_sync():
+    """Feed Google Search Console's own numbers into MintMogul's SEO data service (no-op without GSC keys)."""
+    import sys as _sys
+    from pathlib import Path as _P
+    root = str(_P(__file__).resolve().parents[2])
+    if root not in _sys.path:
+        _sys.path.insert(0, root)
+    from hq.seodata import endpoints as _seo
+    return _seo.sync()
+
 class SkillContext:
     MAX_NEW_OPPS = 10   # per skill per run, so no skill can flood the pipeline
 
@@ -134,11 +145,15 @@ class Engine:
             dead = not (self._thread and self._thread.is_alive())
             lag = time.time() - selfheal.HEARTBEAT["ts"]
             limit = max(300, 5 * config.get(self.db, "cycle_seconds"))
-            if dead or (not self.paused and lag > limit):
-                self.db.log("heal", "watchdog", f"engine loop {'died' if dead else f'stalled {int(lag)}s'} - restarting it")
+            if dead:                                  # only a dead loop is replaced (a busy one is never doubled)
+                self.db.log("heal", "watchdog", "engine loop died - restarting it")
                 self.db.alert("warn", "Engine loop restarted by watchdog")
                 self._thread = threading.Thread(target=self._loop, daemon=True, name="midas-engine")
                 self._thread.start()
+            elif not self.paused and lag > limit and time.time() - getattr(self, "_stall_note", 0) > 900:
+                self._stall_note = time.time()        # one note per 15 min, naming the slow stage
+                stage = selfheal.HEARTBEAT.get("stage", "?")
+                self.db.log("warn", "watchdog", f"engine busy {int(lag)}s in stage '{stage}' (not restarted: still alive)")
 
     def stop(self):
         self.running = False
@@ -153,6 +168,8 @@ class Engine:
         self._wake.set()
 
     def _loop(self):
+        if not self.lab:
+            selfheal.background(10)       # the engine works in the background; dashboard and store pages come first
         while self.running:
             if not self.paused:
                 try:
@@ -197,29 +214,61 @@ class Engine:
         g("launcher", self.launch_batch)
         if s["organic_enabled"]:
             g("organic", self.organic_cycle)
+        if not self.lab:
+            # Housekeeping and real-money bookkeeping run in EVERY mode: reading sales already made on the
+            # stores, backups, cleanup and the free GPU never spend money or publish anything.
+            if self._due("sales_sync", 600):
+                from . import sales_sync
+                g("sales", sales_sync.sync, db)              # real sales from every channel -> ledger + learning
+            if self._due("nightly_backup", 86400):        # database snapshots (last 7 kept; copied off-server nightly)
+                from . import backup
+                g("backup", backup.snapshot, db)
+            if self._due("housekeeping", 86400):
+                from . import janitor
+                g("janitor", janitor.run, db)                 # free disk space, never anything still needed
+                from .studio import gpu_kaggle
+                g("gpu_kaggle", gpu_kaggle.tick, db)          # free Kaggle GPU: send/collect ad pictures + clips
+                g("prune_queue", self.prune_queue)            # drop stale, weak ideas so the best get the test slots
+            if self._due("toplists", 7200):                # a Top 10 list every 2 hours (drafts until the owner switches a platform on)
+                from . import toplists
+                g("toplists", toplists.tick, db)
+            if self._due("comment_replies", 600):          # answer "3" / "link" comments with that pick's link
+                from . import engagement
+                g("comment_replies", engagement.tick, db)
+            if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
+                from . import scout_teams
+                g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
         if not self.lab and s["mode"] == "live":
-            from . import sales_sync
-            g("sales", sales_sync.sync, db)                  # real sales from every channel -> ledger + learning
             from . import flywheel
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
             from . import site
             g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
-            from . import syndicate
-            if self.cycle % 288 == 1:                        # once a day: Amazon/Walmart/eBay/Target batch + setup asks
-                g("syndicate", syndicate.daily_batch, db)
-                g("marketplace_setup", syndicate.setup_tasks, db)
-                from . import walmart_gaps
-                g("walmart_gaps", walmart_gaps.scan, db)     # Walmart out-of-stock / in-demand gaps -> sourced -> your yes
-                g("wfs_restock", walmart_gaps.restock_check, db)   # our stock in Walmart's warehouse running low
-                from . import programs
-                g("programs", programs.daily, db)            # every marketplace program the moment we qualify
-                from . import realestate
-                g("real_estate", realestate.run, db)         # sourcing team + deal desk (owner approves + signs)
-                from . import re_global
-                g("real_estate_global", re_global.run, db)   # worldwide: assignment (CA) + agency referrals
-                from . import replica
-                g("replica", replica.scout, db)              # what buyers hate in each line -> products that fix it
-                g("replica_learn", replica.learn, db)        # fixes that sold get weighted up
+            from . import amplifier
+            g("scheduled_posts", amplifier.publish_due, db)  # amplifier posts go out at their best hour
+            if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
+                from . import scorecard
+                g("scorecard", scorecard.send, db)
+            if self._due("market_intel", 86400):           # trends + competitors + analyst agent (feeds hunter & scouts)
+                from . import market_intel
+                g("market_intel", market_intel.run, db)
+                from . import council
+                g("council_learn", council.learn, db)        # real revenue grades which AI models pick winners
+                from . import experiments
+                g("experiments", experiments.run, db)        # call A/B test winners (price, title, ad copy)
+                from . import amplifier
+                g("amplifier", amplifier.run, db)            # find top sellers and market them hard (no extra spend)
+                from . import commission_lane
+                g("commission_lane", commission_lane.promote, db)  # vetted commission products (sellers ship them)
+                from . import program_brain
+                g("program_brain", program_brain.run, db)    # winners onto their best programs + scale per program type
+                g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
+                from . import toolsense
+                g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
+                from . import design_check
+                g("design_check", design_check.run, db)       # weekly Hallmark audit of every public page
+            if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
+                from . import commerce_loop
+                g("commerce_daily", commerce_loop.daily_live, db, g)
             if s.get("ads_structure", "team") == "team":
                 from . import adteam
                 g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily
@@ -235,12 +284,41 @@ class Engine:
         g("skills", self.run_skills)
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)
+        if not self.lab and self._due("commerce_external_scan", 6 * 3600):   # web search leads: 4x/day, small rotating batch
+            from . import commerce_loop
+            g("commerce_external_scan", commerce_loop.sourcing_tick, db, True)
+        elif not self.lab and self.cycle % 10 == 0:
+            from . import commerce_loop
+            g("commerce_sourcing", commerce_loop.sourcing_tick, db)
         g("pipeline", self.rank_pipeline)
         if self.cycle % 50 == 0:
             g("maintenance", db.retain)
         return True
 
     # -------------------------------------------------------------- launch
+    def prune_queue(self, max_queue=None, max_age_days=None):
+        """Keep the idea queue lean: ideas older than max_age_days that don't score in the top 30% are dropped, and
+        past max_queue the lowest scores go. Ideas being validated are never touched. -> number dropped"""
+        db = self.db
+        s = config.all_settings(db)
+        max_queue = int(max_queue or s.get("queue_max", 60))
+        max_age = float(max_age_days or s.get("queue_max_age_days", 21)) * 86400
+        rows = db.q("SELECT id, score, created FROM opportunities WHERE status='queued' ORDER BY score DESC, id DESC")
+        if not rows:
+            return 0
+        top_cut = rows[max(0, int(len(rows) * .3) - 1)]["score"]
+        now = time.time()
+        drop = {r["id"]: "stale: no launch in time and not a top-30% idea" for r in rows
+                if r["created"] and now - r["created"] > max_age and r["score"] < top_cut}
+        keep = [r for r in rows if r["id"] not in drop]
+        for r in keep[max_queue:]:
+            drop[r["id"]] = f"queue full: below the top {max_queue} ideas"
+        for oid, why in drop.items():
+            db.update("opportunities", oid, status="rejected", reason=f"pruned: {why}")
+        if drop:
+            db.log("info", "launcher", f"pruned {len(drop)} weak or stale ideas; {len(rows) - len(drop)} left in the queue")
+        return len(drop)
+
     def launch_batch(self):
         s = config.all_settings(self.db)
         testing = self.db.one("SELECT COUNT(*) c FROM products WHERE status='testing'")["c"]
@@ -322,6 +400,13 @@ class Engine:
         channel = "simulated"
         d = jd(product)
         d["listing"] = listing
+        try:                                             # which expert skills wrote this product's listing + ads
+            from . import llm as _llm
+            _llm._freebrain()
+            from hq import playbooks as _pb
+            d["skills"] = sorted(set(_pb.LAST.get("listing", []) + _pb.LAST.get("ad", [])))
+        except Exception:
+            pass
         need = guardrails.compliance(opp["title"], opp.get("niche") or "", "", opp["avenue"])
         if need and s["mode"] == "live" and not self.lab:
             # legal, with conditions: certificate / category approval / license first, then it can sell
@@ -896,10 +981,28 @@ class Engine:
                 theme = factory.story_theme_for(p["name"]) if kind == "story_coloring" else manager._theme_from(p["name"], p.get("niche"))
                 opp = self.db.one("SELECT data FROM opportunities WHERE id=?", (p["opportunity_id"],)) if p.get("opportunity_id") else None
                 age = (jd(opp).get("age") if opp else None) or (2 if "toddler" in p["name"].lower() else 6)
-                b = manager.build(self.db, kind, theme, p["name"][:80], 30 if kind != "abc_tracing" else 26, p["id"], wallet=wallet, age=age)
-                d = jd(p)
-                d["build_id"] = b["build_id"]
-                self.db.update("products", p["id"], data=d)
+                if getattr(self, "_build_busy", False):      # one book at a time, in the background
+                    break
+                self._build_busy = True
+
+                def build_job(p=p, kind=kind, theme=theme, age=age):
+                    if not self.lab:
+                        selfheal.background(19)
+                    try:
+                        b = manager.build(self.db, kind, theme, p["name"][:80], 30 if kind != "abc_tracing" else 26, p["id"],
+                                          wallet=wallet, age=age)
+                        d = jd(p)
+                        d["build_id"] = b["build_id"]
+                        self.db.update("products", p["id"], data=d)
+                    except Exception as e:
+                        self.db.log("error", "studio", f"book build failed: {type(e).__name__}: {e}")
+                    finally:
+                        self._build_busy = False
+                if self.lab:                                  # tests: build inline so results are immediate
+                    build_job()
+                else:                                         # a book can take 30 min: never hold up the engine
+                    self._build_thread = threading.Thread(target=build_job, daemon=True, name="midas-build")
+                    self._build_thread.start()
                 break
         if s["video_ads"] and video.ffmpeg_path() and not getattr(self, "_video_busy", False):
             for b in self.db.q("SELECT b.build_id, b.product_id, b.videos FROM builds b JOIN products p ON p.id=b.product_id "
@@ -909,6 +1012,7 @@ class Engine:
                 self._video_busy = True     # render in the background so engine cycles stay fast
 
                 def job(bid=b["build_id"], pid=b["product_id"]):
+                    selfheal.background(19)
                     try:
                         manager.make_video(self.db, bid, product_id=pid, wallet=wallet)
                     except Exception as e:
@@ -929,6 +1033,16 @@ class Engine:
                 continue
             name = m.SKILL.get("name", m.__name__)
             selfheal.guard(self.db, f"skill:{name}", m.run, SkillContext(self, name), lab=self.lab)
+
+    def _due(self, name, every_seconds):
+        """Wall-clock gate: True at most once per every_seconds (survives restarts; cycle counts don't)."""
+        key = f"last_run_{name}"
+        last = float(self.db.get_setting(key) or 0)
+        now = time.time()
+        if now - last < every_seconds:
+            return False
+        self.db.set_setting(key, now)
+        return True
 
     def rank_pipeline(self):
         """Top 5 diversified opportunities become 'next to push'."""

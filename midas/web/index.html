@@ -2,290 +2,52 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MIDAS · Market Intelligence, Design & Autonomous Selling</title>
-<link rel="stylesheet" href="style.css">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MIDAS · Northvale Supply Co</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
+<link rel="stylesheet" href="hub.css">
 </head>
 <body>
-<div class="app">
-  <aside class="side" id="side">
-    <div class="brand">
-      <div class="brand-mark">M</div>
-      <div><div class="brand-name">MIDAS</div><div class="brand-sub">Finds it. Makes it. Sells it.</div></div>
-    </div>
-    <nav class="nav" id="nav">
-      <button data-page="overview" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Overview</button>
-      <button data-page="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
-      <button data-page="pipeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c3 3 5 6 5 9a5 5 0 01-10 0c0-1.5.5-2.8 1.5-4 .3 1.6 1.2 2.6 2.5 3 0-3 0-5 1-8z"/></svg>Pipeline</button>
-      <button data-page="marketing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1zM16 8a5 5 0 010 8M19 5a9 9 0 010 14"/></svg>Marketing</button>
-      <button data-page="organic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21c-4-3-7-6.5-7-10.5A7 7 0 0112 3a7 7 0 017 7.5c0 4-3 7.5-7 10.5z"/><path d="M12 7v7M9 11l3 3 3-3"/></svg>Organic</button>
-      <button data-page="studio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5a2 2 0 012-2h9l5 5v11a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><path d="M14 3v5h5M9 13l2 2 4-4"/></svg>Studio</button>
-      <button data-page="creatives"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>Creatives</button>
-      <button data-page="intel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0012 3z"/></svg>Intelligence</button>
-      <button data-page="lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 006.2 21h11.6a2 2 0 001.7-2.5L14 9V3M7 15h10"/></svg>Lab</button>
-      <button data-page="agent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Agent</button>
-      <button data-page="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 8L9 4l-3 8H2"/></svg>System</button>
-      <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Settings</button>
+<div class="shell">
+  <aside class="side" id="side" aria-label="Menu">
+    <div class="brand"><div class="mark">M</div><div><b>MIDAS</b><small>Northvale Supply Co</small></div></div>
+    <nav class="nav" id="nav" aria-label="Pages">
+      <button data-p="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Overview</button>
+      <button data-p="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
+      <button data-p="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9h18l-2 11H5zM5 9l2-5h10l2 5"/></svg>Stores</button>
+      <button data-p="traffic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Traffic</button>
+      <button data-p="sales"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>Sales</button>
+      <button data-p="toplists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Top lists</button>
+      <button data-p="programs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h7v6H4zM15 14h5v6h-5z"/></svg>Programs</button>
+      <button data-p="distributors"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg>Distributors</button>
+      <button data-p="needs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>Needs you<span class="count" id="needs-n" hidden></span></button>
+      <button data-p="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
     </nav>
-    <div class="side-foot">
-      <div class="row"><span>Engine</span><b id="sf-engine">—</b></div>
-      <div class="row"><span>Cycle</span><b id="sf-cycle">—</b></div>
-      <div class="row"><span>AI model</span><b id="sf-llm">—</b></div>
-      <div class="row"><span>Health</span><b id="sf-health">—</b></div>
-    </div>
+    <div class="side-foot" id="side-foot"><div><span>Engine</span><b id="sf-engine">…</b></div><div><span>Mode</span><b id="sf-mode">…</b></div></div>
   </aside>
 
-  <main class="main">
-    <header class="topbar">
-      <button class="btn ghost sm menu-btn" onclick="document.getElementById('side').classList.toggle('open')">☰</button>
-      <h1 id="page-title">Overview</h1>
-      <span id="mode-pill"></span>
-      <span id="def-pill"></span>
-      <div class="sp"></div>
-      <div class="bell-wrap"><button class="btn sm ghost" id="bell" onclick="toggleBell()" aria-label="Alerts">🔔<span id="bell-n" class="bell-n"></span></button>
-        <div class="bell-menu" id="bell-menu"></div></div>
-      <button class="btn sm hide-sm" onclick="act('hunt')">Hunt now</button>
-      <button class="btn sm hide-sm" onclick="act('tick')">Run cycle</button>
-      <button class="btn sm primary" id="pause-btn" onclick="togglePause()">Pause</button>
+  <main class="main" id="main">
+    <header class="top">
+      <div class="title"><h1 id="title">Overview</h1><div class="lead" id="lead">Everything across your stores</div></div>
+      <div class="seg" role="group" aria-label="Which money to show" id="view">
+        <button data-v="real" class="on" aria-pressed="true">Real</button><button data-v="practice" aria-pressed="false">Practice</button>
+      </div>
+      <label class="sr" for="days">Period</label>
+      <select class="in" id="days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All time</option></select>
     </header>
-
-    <!-- OVERVIEW -->
-    <section class="page active" id="p-overview">
-      <div id="sim-banner"></div>
-      <div class="card" id="hq-card" style="margin-bottom:16px;display:none">
-        <div class="card-head"><div><h3 id="hq-brand">Goldloop</h3><div class="sub">Your software, one loop: every engine's real money, health and growth fund in one place. Only you see this name; products carry their own.</div></div></div>
-        <div class="grid g-4" style="margin-top:8px">
-          <div class="kpi"><div class="label">Total real revenue</div><div class="value" id="hq-rev">—</div><div class="foot">every engine, verified only</div></div>
-          <div class="kpi"><div class="label">Total net profit</div><div class="value" id="hq-net">—</div><div class="foot"></div></div>
-          <div class="kpi"><div class="label">Growth fund to MIDAS</div><div class="value" id="hq-fund">—</div><div class="foot" id="hq-fund-f"></div></div>
-          <div class="kpi"><div class="label">Engines</div><div class="value" id="hq-biz" style="font-size:15px;line-height:1.5">—</div><div class="foot" id="hq-ts"></div></div>
-        </div>
-      </div>
-      <div class="grid g-4">
-        <div class="card kpi"><div class="label">Net profit</div><div class="value" id="k-profit">—</div><div class="foot" id="k-profit-f"></div></div>
-        <div class="card kpi"><div class="label">Revenue</div><div class="value" id="k-rev">—</div><div class="foot" id="k-rev-f"></div></div>
-        <div class="card kpi"><div class="label">Ad spend</div><div class="value" id="k-spend">—</div><div class="foot" id="k-spend-f"></div></div>
-        <div class="card kpi"><div class="label">Blended ROAS</div><div class="value" id="k-roas">—</div><div class="foot" id="k-roas-f"></div></div>
-      </div>
-      <div class="grid g-21 mt">
-        <div class="card">
-          <div class="card-head"><div><h3>Performance</h3><div class="sub">Revenue, ad spend and profit per cycle</div></div>
-            <div class="legend"><span><i style="background:var(--series-1)"></i>Revenue</span><span><i style="background:var(--series-2)"></i>Ad spend</span><span><i style="background:var(--series-3)"></i>Profit</span></div></div>
-          <div class="chart" id="perf-chart"></div>
-        </div>
-        <div class="card">
-          <h3>Next to push</h3><div class="sub">Highest-scoring products it's preparing to launch</div>
-          <div id="next-up"></div>
-        </div>
-      </div>
-      <div class="grid g-21 mt">
-        <div class="card">
-          <div class="card-head"><div><h3>Top products</h3><div class="sub">Live and testing, by revenue</div></div><button class="btn sm ghost" onclick="go('products')">View all →</button></div>
-          <div class="table-wrap"><table class="tbl" id="top-tbl"></table></div>
-        </div>
-        <div class="card"><h3>Profit by avenue</h3><div class="sub">Where the money is coming from</div><div class="bars" id="avenue-bars"></div></div>
-      </div>
-      <div class="card mt"><h3>Live activity</h3><div class="sub">What the engine is doing right now</div><div class="feed" id="feed"></div></div>
-    </section>
-
-    <!-- PRODUCTS -->
-    <section class="page" id="p-products">
-      <div class="tabs" id="prod-tabs">
-        <button data-f="all" class="active">All</button><button data-f="scaling">Scaling</button><button data-f="winner">Winners</button>
-        <button data-f="testing">Testing</button><button data-f="dormant">Dormant</button><button data-f="paused">Paused</button><button data-f="killed">Killed</button>
-      </div>
-      <div class="card"><div class="table-wrap"><table class="tbl" id="prod-tbl"></table></div></div>
-    </section>
-
-    <!-- PIPELINE -->
-    <section class="page" id="p-pipeline">
-      <div class="card">
-        <div class="card-head"><div><h3>Cooking up next</h3><div class="sub">Top-ranked opportunities queued for aggressive launch</div></div><span id="pipe-stats" class="pill"></span></div>
-        <div class="cook" id="cook"></div>
-      </div>
-      <div class="grid g-2 mt">
-        <div class="card"><h3>Queued opportunities</h3><div class="sub">Validated and waiting for a test slot</div><div class="table-wrap"><table class="tbl" id="queue-tbl"></table></div></div>
-        <div class="card"><h3>Rejected</h3><div class="sub">Filtered out by scoring or compliance</div><div class="table-wrap"><table class="tbl" id="rej-tbl"></table></div></div>
-      </div>
-    </section>
-
-    <!-- MARKETING -->
-    <section class="page" id="p-marketing">
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head"><div><h3>Ad team</h3><div class="sub">Five agents run ONE shared campaign for your best books: Strategist picks books and angles, Creative Director builds ads from the real pages, Compliance checks them, Media Buyer sets the budget from the ad wallet, Analyst pauses losers and scales winners.</div></div>
-          <button class="btn sm primary" onclick="adteamRun()">Run the team now</button></div>
-        <div class="grid g-4" style="margin-top:10px">
-          <div class="kpi"><div class="label">Campaign budget</div><div class="value" id="at-budget">—</div><div class="foot" id="at-where"></div></div>
-          <div class="kpi"><div class="label">Ads running</div><div class="value" id="at-ads">—</div><div class="foot" id="at-paused"></div></div>
-          <div class="kpi"><div class="label">Ad spend</div><div class="value" id="at-spend">—</div><div class="foot">real, from Meta</div></div>
-          <div class="kpi"><div class="label">Cost per sale</div><div class="value" id="at-cps">—</div><div class="foot" id="at-sales"></div></div>
-        </div>
-        <div id="at-brief" class="mt" style="font-size:13px"></div>
-        <div id="at-kit" class="mt"></div>
-      </div>
-      <div class="grid g-3">
-        <div class="card kpi"><div class="label">Daily budget in use</div><div class="value" id="m-use">—</div><div class="foot">across all active products</div></div>
-        <div class="card kpi"><div class="label">Total daily cap</div><div class="value"><input class="in" id="m-cap" type="number" min="0" step="1" style="font-size:22px;font-weight:650;max-width:160px"></div><div class="foot">hard ceiling, never exceeded</div></div>
-        <div class="card kpi"><div class="label">Test budget per new product</div><div class="value"><input class="in" id="m-test" type="number" min="0" step="0.5" style="font-size:22px;font-weight:650;max-width:160px"></div><div class="foot"><button class="btn sm primary" onclick="saveCaps()">Save budgets</button></div></div>
-      </div>
-      <div class="card mt">
-        <div class="card-head"><div><h3>Budget per product</h3><div class="sub">Auto = engine scales winners within caps. Manual = your number, locked. Max = per-product ceiling.</div></div></div>
-        <div class="table-wrap"><table class="tbl" id="budget-tbl"></table></div>
-      </div>
-    </section>
-
-    <!-- ORGANIC -->
-    <section class="page" id="p-organic">
-      <div class="grid g-4" id="org-kpis"></div>
-      <div class="grid g-21 mt">
-        <div class="card"><h3>Free channels</h3><div class="sub">Where its free-marketing actions go and what they earn. It shifts effort toward whatever sells.</div>
-          <div class="table-wrap"><table class="tbl" id="org-ch"></table></div></div>
-        <div class="card"><h3>Funding</h3><div class="sub">How ads get paid for</div><div id="org-fund"></div>
-          <h3 style="margin-top:18px">Marketplaces</h3><div class="sub">Live listings per marketplace</div><div class="bars" id="org-mk"></div></div>
-      </div>
-      <div class="card mt"><div class="card-head"><div><h3 id="q-title">Ready to post</h3><div class="sub" id="q-sub">Content the engine wrote for channels without a connected API. Copy, post, mark done.</div></div></div>
-        <div id="org-queue"></div></div>
-    </section>
-
-    <!-- STUDIO -->
-    <section class="page" id="p-studio">
-      <div class="grid g-21">
-        <div class="card"><h3>Make a book</h3><div class="sub">Original, print-ready coloring and activity books with covers for Amazon KDP and Lulu, plus listings for every platform</div>
-          <div class="studio-form">
-            <label>Type<select class="in" id="st-kind"></select></label>
-            <label>Theme<input class="in" id="st-theme" list="st-themes" value="things that go"><datalist id="st-themes"></datalist></label>
-            <label>Art pages<input class="in" id="st-pages" type="number" value="30" min="12" max="120"></label>
-            <label>Title (optional)<input class="in" id="st-title" placeholder="auto"></label>
-          </div>
-          <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn primary" onclick="studioBuild()">Build book</button><span class="muted" id="st-note" style="font-size:12px;color:var(--text-3)"></span></div>
-        </div>
-        <div class="card"><h3>Production</h3><div class="sub">What's connected</div><div id="st-status"></div></div>
-      </div>
-      <div class="grid g-2 mt">
-        <div class="card"><h3>Money in (real sales)</h3><div class="sub">Shopify and Gumroad sales arrive by themselves. For KDP, Etsy payouts or anything else, add them here so MIDAS learns from real money.</div>
-          <div class="studio-form">
-            <label>Book or product<input class="in" id="sale-title" placeholder="e.g. Under the Sea Coloring Book"></label>
-            <label>Amount (USD)<input class="in" id="sale-amt" type="number" step="0.01" min="0"></label>
-            <label>Copies<input class="in" id="sale-qty" type="number" value="1" min="1"></label>
-            <label>Where<input class="in" id="sale-ch" value="kdp"></label>
-          </div>
-          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <button class="btn primary" onclick="recordSale()">Record sale</button>
-            <label class="btn">Upload KDP report<input type="file" id="sale-report" accept=".xlsx,.csv" style="display:none" onchange="uploadReport(this)"></label>
-            <span class="muted" id="sale-note" style="font-size:12px;color:var(--text-3)"></span>
-          </div>
-        </div>
-        <div class="card"><h3>Turn your pictures into a book</h3><div class="sub">Pick pictures you made for free (Gemini app, ZSky, Adobe Express). MIDAS traces, checks and fixes every page, fills the book to 30 pages and makes covers, mockups and listings.</div>
-          <div class="studio-form">
-            <label>Title<input class="in" id="imp-title" placeholder="auto"></label>
-            <label>Theme<input class="in" id="imp-theme" value="my pictures"></label>
-            <label>Child's age<input class="in" id="imp-age" type="number" value="6" min="1" max="12"></label>
-          </div>
-          <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <label class="btn primary">Choose pictures<input type="file" id="imp-files" accept="image/*" multiple style="display:none" onchange="importPictures(this)"></label>
-            <span class="muted" id="imp-note" style="font-size:12px;color:var(--text-3)"></span>
-          </div>
-        </div>
-      </div>
-      <div id="st-builds" class="builds mt"></div>
-      <div class="card mt"><h3>Print orders</h3><div class="sub">Paid orders sent to Lulu to print and ship (Amazon orders are printed by KDP itself)</div><div class="table-wrap"><table class="tbl" id="st-ful"></table></div></div>
-    </section>
-
-    <!-- CREATIVES -->
-    <section class="page" id="p-creatives">
-      <div class="card-head"><div class="sub" style="margin:0">Every ad is written and designed by the engine, compliance-checked, then rotated by performance.</div>
-        <select class="in" id="cr-filter" style="max-width:280px"></select></div>
-      <div class="ads" id="ads"></div>
-    </section>
-
-    <!-- INTELLIGENCE -->
-    <section class="page" id="p-intel">
-      <div class="grid g-4" id="intel-kpis"></div>
-      <div class="grid g-2 mt">
-        <div class="card"><h3>Avenues</h3><div class="sub">Win rate and learned lift by money avenue. Lift > 1 means it now scores those ideas higher.</div><div class="table-wrap"><table class="tbl" id="ln-avenue"></table></div></div>
-        <div class="card"><h3>Product types</h3><div class="sub">Which kinds of products keep winning</div><div class="table-wrap"><table class="tbl" id="ln-ptype"></table></div></div>
-      </div>
-      <div class="grid g-3 mt">
-        <div class="card"><h3>Niches</h3><div class="sub">Audiences that buy</div><div class="table-wrap"><table class="tbl" id="ln-niche"></table></div></div>
-        <div class="card"><h3>Ad platforms</h3><div class="sub">Click-through and cost per order</div><div class="table-wrap"><table class="tbl" id="ln-platform"></table></div></div>
-        <div class="card"><h3>Ad angles</h3><div class="sub">Messages that convert</div><div class="table-wrap"><table class="tbl" id="ln-angle"></table></div></div>
-      </div>
-      <div class="card mt"><h3>Price bands</h3><div class="sub">Where the sweet spot is</div><div class="table-wrap"><table class="tbl" id="ln-price_band"></table></div></div>
-      <div class="grid g-2 mt">
-        <div class="card"><h3>Real buyer searches</h3><div class="sub">Mined free from Amazon, Google, YouTube and eBay autocomplete. Used to pick products and write keywords.</div><div class="table-wrap"><table class="tbl" id="gr-keywords"></table></div></div>
-        <div class="card"><h3>Kids trend radar</h3><div class="sub">What kids are into now, mapped to original themes</div><div class="table-wrap"><table class="tbl" id="gr-trends"></table></div></div>
-      </div>
-      <div class="grid g-2 mt">
-        <div class="card"><h3>The Board</h3><div class="sub" id="bd-sub">Independent rule-based review of every launch and price change</div><div class="table-wrap"><table class="tbl" id="bd-decisions"></table></div></div>
-        <div class="card"><h3>Your to-do list</h3><div class="sub" id="bd-owner">Manual steps MIDAS can't do itself (no API), in order</div><div class="table-wrap"><table class="tbl" id="bd-tasks"></table></div></div>
-      </div>
-      <div class="card mt"><h3>Where ideas come from</h3><div class="sub">Every finder MIDAS runs, and how many of its ideas launched</div><div class="table-wrap"><table class="tbl" id="gr-sources"></table></div></div>
-    </section>
-
-    <!-- LAB -->
-    <section class="page" id="p-lab">
-      <div class="card">
-        <div class="card-head"><div><h3>Simulation lab</h3><div class="sub">Runs the real engine against many randomised markets in a sandbox. Your data is never touched.</div></div></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <button class="btn primary" onclick="labRun('compare')">Stress-test strategy</button>
-          <button class="btn" onclick="labRun('tune')">Auto-tune parameters</button>
-          <label style="display:flex;gap:8px;align-items:center;color:var(--text-2);font-size:13px"><input type="checkbox" id="lab-apply"> apply tuned parameters automatically if clearly better</label>
-        </div>
-        <div id="lab-progress" style="margin-top:14px"></div>
-      </div>
-      <div id="lab-result" class="mt"></div>
-    </section>
-
-    <!-- AGENT -->
-    <section class="page" id="p-agent">
-      <div class="chat">
-        <div style="display:flex;flex-direction:column;min-height:0">
-          <div class="msgs" id="msgs"></div>
-          <div class="chips" id="chips"></div>
-        </div>
-        <div class="composer">
-          <textarea class="in" id="chat-in" rows="1" placeholder="Ask MIDAS anything, or tell it what to do…"></textarea>
-          <button class="btn primary" onclick="send()">Send</button>
-          <button class="btn ghost" title="Clear chat" onclick="clearChat()">⟲</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- SYSTEM -->
-    <section class="page" id="p-system">
-      <div class="grid g-4" id="health-cards"></div>
-      <div class="grid g-2 mt">
-        <div class="card">
-          <div class="card-head"><div><h3>Self-evolution</h3><div class="sub">Skills it wrote for itself, sandbox-tested before going live</div></div>
-            <button class="btn sm" onclick="act('evolve')">Evolve now</button></div>
-          <div style="display:flex;gap:8px;margin-bottom:12px"><input class="in" id="skill-idea" placeholder="Describe a skill you want it to build…"><button class="btn sm primary" onclick="invent()">Build</button></div>
-          <div id="skills"></div>
-        </div>
-        <div class="card"><h3>Self-healing & stages</h3><div class="sub">Each stage is isolated with retries and circuit breakers</div><div class="table-wrap"><table class="tbl" id="stage-tbl"></table></div></div>
-      </div>
-      <div class="card mt"><div class="card-head"><div><h3>System log</h3><div class="sub">Full event stream</div></div>
-        <select class="in" id="log-filter" style="max-width:160px"><option value="">All levels</option><option>win</option><option>warn</option><option>error</option><option>evolve</option><option>heal</option><option>info</option></select></div>
-        <div class="feed" id="sys-feed" style="max-height:520px"></div></div>
-    </section>
-
-    <!-- SETTINGS -->
-    <section class="page" id="p-settings">
-      <div class="grid g-2">
-        <div class="card"><h3>Operating mode</h3><div class="sub">How hard and how fast it pushes</div><div id="set-engine"></div>
-          <div class="form-row"><div class="l"><b>Reset simulation</b><span>Wipe simulated products, money and learnings. Live data is kept.</span></div><div style="text-align:right"><button class="btn sm danger" onclick="resetSim()">Reset</button></div></div></div>
-        <div><div class="card"><h3>Decisions & risk</h3><div class="sub">How it judges products and protects your money</div><div id="set-risk"></div></div>
-        <div class="card mt"><h3>Money avenues</h3><div class="sub">Turn on every way it's allowed to make money</div><div id="set-avenues"></div></div></div>
-      </div>
-      <div class="grid g-2 mt">
-        <div class="card"><h3>Connections & keys</h3><div class="sub">Stored locally in data/secrets.json. Add a store + ad account to go live.</div><div id="set-keys"></div>
-          <div style="margin-top:12px"><button class="btn primary" onclick="saveKeys()">Save keys</button></div></div>
-        <div class="card"><h3>Connector status</h3><div class="sub">Unconfigured channels run in simulation</div><div class="table-wrap"><table class="tbl" id="conn-tbl"></table></div></div>
-      </div>
-    </section>
+    <div id="page" aria-live="polite"></div>
   </main>
 </div>
-<div class="toast" id="toast"></div>
-<script src="demo.js"></script>
-<script src="app.js"></script>
+
+<nav class="tabbar" id="tabbar" aria-label="Quick pages">
+  <button data-p="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Home</button>
+  <button data-p="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
+  <button data-p="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9h18l-2 11H5zM5 9l2-5h10l2 5"/></svg>Stores</button>
+  <button data-p="traffic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Traffic</button>
+  <button data-p="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
+</nav>
+<div class="toast" id="toast" role="status"></div>
+<script src="hub.js"></script>
 </body>
 </html>

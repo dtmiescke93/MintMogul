@@ -130,7 +130,18 @@ def make_video(db, build_id, hooks=None, ratios=("9:16",), product_id=None, wall
         raise ValueError("unknown build")
     s = config.all_settings(db)
     clip = None
-    if s.get("ai_video_clips") and higgsfield.available() and (wallet is None or wallet >= higgsfield.cost("video")):
+    from . import gpu_kaggle                         # free first: real cover, AI scene, camera push (Kaggle free GPU)
+    free = gpu_kaggle.ready(db, f"cover:{build_id}", ext=".mp4")
+    if free:
+        clip = free
+    elif gpu_kaggle.configured() and (Path(b["dir"]) / "cover_front.png").exists():
+        try:
+            gpu_kaggle.queue(db, "product_clip", "a cozy kids' craft table with crayons and paper, warm playful morning light",
+                             product_image=Path(b["dir"]) / "cover_front.png", key=f"cover:{build_id}",
+                             aspect=ratios[0] if ratios else "9:16")
+        except Exception as e:
+            db.log("warn", "studio", f"free GPU clip not queued: {e}")
+    if not clip and s.get("ai_video_clips") and higgsfield.available() and (wallet is None or wallet >= higgsfield.cost("video")):
         try:
             clip = higgsfield.animate(Path(b["dir"]) / "cover_front.png",
                                       "the coloring book gently opens, crayons roll in, warm playful light, camera slowly pushes in",

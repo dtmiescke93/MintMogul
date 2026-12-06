@@ -1,0 +1,62 @@
+# MintMogul / Goldloop: project rules for anyone (person or AI) changing this repo
+
+## Whole-project rule
+Anything added to the project is added for ALL of it. A new skill, tool, data source or learning loop must reach
+every brain and worker, not one module:
+
+- Skills: put the repo/files under vendor/ and register the pack in hq/playbooks.py (ROOT or EXTRA) and the jobs
+  in JOBS / GUESS. hq/skillmesh.py then gives them to every AI call: hq.freebrain (HQ agents), midas.llm (MIDAS)
+  and Sellbird's free brain.
+- Learning: report results with midas.toolsense.record (MIDAS) or hq.skillmesh.observe (anywhere else). toolsense
+  learns from them daily and its brief reaches every brain through skillmesh.
+- Public text goes through midas/voice.py (humanizer). Public pages are checked by midas/design_check.py (Hallmark).
+- CI and deploy check out submodules, so linked skill repos ship with the code.
+
+## Coding: Ponytail
+Anyone (person or AI) writing code here follows Ponytail's lazy-senior-dev rules: vendor/skills-ponytail/AGENTS.md.
+The smallest complete change; reuse before adding; never cut validation, safety or anything asked for. Every AI call
+in the project runs in Ponytail lean mode through hq/skillmesh.py (PONYTAIL=full; lite / ultra / off).
+
+## Token savers (all on, hq/tokensaver.py)
+Ponytail lean answers; Caveman terse voice on internal calls only; Headroom-style input compression (real Headroom
+when `pip install headroom-ai` is present); a 12-hour answer cache for low-temperature calls. Switches: PONYTAIL,
+CAVEMAN, TOKENSAVER_COMPRESS, TOKENSAVER_CACHE_HOURS, TOKENSAVER=off for all. People coding on this repo can also use
+RTK (rtk-ai/rtk) to shrink shell output in their own agent.
+
+## Standing rules
+Keys only in GitHub secrets. No ad spend before real sales. US suppliers by default. No stealth scraping, robots.txt
+always obeyed. Nothing public or paid without the owner's yes.
+
+## Disk (Fly volume)
+midas/midas/janitor.py runs daily, keep-first: expired caches, temp files, old log rows and the files of dead products with no sales or orders are deleted; money, products, learning, subscribers, backups (7 newest) and every file of a live or sold product are kept. It measures every kind of data daily, learns how fast each grows (MB/day), forecasts days until full, and cleans only as hard as that forecast needs, squeezing the fastest-growing deletable kind first. Switches: JANITOR, JANITOR_DRY_RUN, DATA_BUDGET_MB (800), DEAD_DAYS (90). Agent tool: storage (usage|forecast|last|preview|clean).
+
+## Websites
+Every public page uses midas/midas/webkit.py (shadcn/ui look as plain CSS: tokens, light + dark, themes "northvale"
+and "wigglebee", labelled forms, skip link, 44px targets). Skill: vendor/playbooks/northvale/website-kit (job
+"website"). Checks: tools/site-quality/render.py (offline lint) and the site-quality workflow (Lighthouse,
+axe, phone/desktop screenshots in light and dark). The shadcn MCP is in .mcp.json for React work.
+
+## Free GPU for ad pictures and clips
+midas/midas/studio/gpu_kaggle.py sends batches to the owner's ONE Kaggle account (free weekly GPU; budget
+GPU_HOURS_WEEK=25) running tools/gpu-kaggle/runner.py: FLUX.1-schnell pictures, Wan2.1-1.3B b-roll, and real-product
+composites (the product photo is cut out with rembg and never redrawn, so labels stay true). Ad videos use a finished
+free clip before any paid one. Never rotate or create extra free accounts (against Kaggle/Colab rules). Agent tool:
+gpu_media. Secrets: KAGGLE_USERNAME + KAGGLE_API_TOKEN (or the older KAGGLE_KEY).
+
+## Owner dashboard
+https://<app>/midas/ (forwarded by the public server; MIDAS serves it at its own root). Sign-in page + 30-day signed
+cookie (no key in links). Pages: Overview, Products, Stores, Traffic, Sales, Needs you, Settings. Data: midas/midas/hub.py
+(real and practice money never mixed; every store listed, set up or not). Traffic: midas/midas/traffic.py (daily counts of
+visits by source and Buy-button clicks via /out/<token>/<store>; no cookies, no IPs, bots skipped; only saved store links
+are redirect targets). The old screens live at classic.html ("Advanced engine screens" in Settings).
+
+## Sales routing and add-by-link
+Real sales are read in every mode (sales_sync every 10 min; practice mode never blocks real bookkeeping). Every sale is
+booked once (by sale id), on its product (listing title, saved store link, or name), under its store; refunds and
+chargebacks are booked back out once. KDP/Associates reports come in on Sales → Add sales (re-exports book only the
+change). The storefront's own checkout (MintMogul ledger) shows as "Northvale storefront (direct)"; the live server never
+takes payment on a test network. Add a product by link (Products page, chat tool `add_link`, POST /api/hub/link,
+midas/midas/linkdrop.py): own listings become a book's Buy link or their own product (status owner_listed); someone
+else's product goes to the commission lane and its quality bar. Amazon pages are never fetched; Gumroad and Printify
+are read through their APIs only. Background work runs at low CPU priority and the public server answers "busy" at once
+while MIDAS is stuck, so the site stays up.

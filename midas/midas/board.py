@@ -20,7 +20,9 @@ TIME_TO_CASH = {"dropshipping": 10, "lead_gen": 14, "freelance_gigs": 3, "ai_ser
                 "kdp_books": 5, "content_monetization": 30, "online_courses": 7, "affiliate": 21, "white_label": 14}
 # Marketplace publishing quotas. KDP: 2 new titles per format per week, reset Sunday 00:00 UTC (KDP help,
 # reported Sep 2026). Others: self-imposed pacing so new shops don't look like spam.
-QUOTAS = {"kdp_paperback": ("week", 2), "etsy": ("day", 8), "printify": ("day", 10), "pinterest": ("day", 15),
+# Printify's shop is connected to Etsy, where every listing costs $0.20: the owner put Etsy on hold (0 a day)
+# (owner setting printify_daily_listings changes it).
+QUOTAS = {"kdp_paperback": ("week", 2), "etsy": ("day", 8), "printify": ("day", 0), "pinterest": ("day", 15),
           "gumroad": ("day", 5), "tpt": ("day", 5)}
 # Minutes of the owner's time each manual step costs (for revenue per human minute).
 HUMAN_MINUTES = {"kdp_paperback": 12, "ads": 10, "gumroad": 5, "payhip": 5, "tpt": 8, "redbubble": 5, "etsy_activate": 1, "supplier_link": 6, "marketplace_setup": 15, "marketplace_batch": 5, "walmart_offer": 4, "wfs_inbound": 15, "compliance": 15, "program": 10, "re_offer": 10, "re_dispo": 5, "re_post": 3, "reg_contact": 3, "reg_agreement": 15, "re_mail": 5}
@@ -130,8 +132,18 @@ class Board:
         return self.db.one("SELECT COUNT(*) c FROM events WHERE module='board' AND message LIKE ? AND ts >= ?",
                            (f"PUBLISH {market}%", start))["c"]
 
+    def limit(self, market):
+        if market == "printify":
+            try:
+                v = self.db.get_setting("printify_daily_listings")
+                if v not in (None, ""):
+                    return max(0, int(v))
+            except (TypeError, ValueError):
+                pass
+        return QUOTAS[market][1]
+
     def quota_ok(self, market):
-        return market not in QUOTAS or self.used(market) < QUOTAS[market][1]
+        return market not in QUOTAS or self.used(market) < self.limit(market)
 
     def record_publish(self, market, title):
         self.log(f"PUBLISH {market}: {title[:80]}")

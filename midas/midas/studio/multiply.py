@@ -22,6 +22,12 @@ FORMATS = [
     ("sticker", "Cute {hero} Sticker", "print_on_demand", 3.99),
     ("tee", "{hero} Kids T-Shirt", "print_on_demand", 19.99),
     ("tote", "{theme} Tote Bag for Kids", "print_on_demand", 18.99),
+    ("mug", "{hero} Mug for Kids and Parents", "print_on_demand", 16.99),
+    ("poster", "{theme} Kids Room Wall Art Poster", "print_on_demand", 17.99),
+    ("puzzle", "{theme} Jigsaw Puzzle for Kids", "print_on_demand", 29.99),
+    ("pillow", "{hero} Pillow for Kids Room", "print_on_demand", 24.99),
+    ("blanket", "{theme} Plush Blanket for Kids", "print_on_demand", 44.99),
+    ("notebook", "{theme} Kids Notebook", "print_on_demand", 16.99),
 ]
 
 

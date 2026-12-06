@@ -25,7 +25,7 @@ _health = {}   # provider -> {"fails": n, "until": ts}
 
 def _post(url, payload, headers, timeout=90):
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", **headers})
+                                 headers={"Content-Type": "application/json", "User-Agent": "midas/1.0", **headers})  # Groq blocks the default
     with urllib.request.urlopen(req, timeout=timeout, context=_ctx) as r:
         return json.loads(r.read().decode())
 
@@ -126,19 +126,52 @@ PROVIDERS = [("goldloop", _try_goldloop), ("ollama", _try_ollama), ("openrouter"
 last_provider = {"name": "offline"}
 
 
+def _observe(provider, ok, t0, note=""):
+    try:
+        from hq import skillmesh
+        skillmesh.observe("model", f"midas:{provider}", ok, (time.time() - t0) * 1000, note=note)
+    except Exception:
+        pass
+
+
 def chat(messages, temperature=0.7, max_tokens=1500):
     """Returns (text, provider_name). Never raises."""
+    try:                                    # project-wide skills + learned brief (skipped if already added)
+        _freebrain()
+        from hq import skillmesh
+        messages = skillmesh.enrich(messages)
+    except Exception:
+        pass
+    ck = None
+    try:                                    # tokensaver answer cache (low-temperature calls only)
+        from hq import tokensaver
+        if tokensaver.cacheable(messages, temperature):
+            ck = tokensaver.cache_key(messages, max_tokens=max_tokens, door="midas")
+            hit = tokensaver.cached(ck)
+            if hit:
+                return hit[0], "cache"
+    except Exception:
+        ck = None
     now = time.time()
     for name, fn in PROVIDERS:
         h = _health.get(name, {"fails": 0, "until": 0})
         if h["until"] > now:
             continue  # circuit open: skip for a while (self-healing backoff)
+        t0 = time.time()
         try:
             txt = fn(messages, temperature, max_tokens)
             _health[name] = {"fails": 0, "until": 0}
             last_provider["name"] = name
+            _observe(name, True, t0)
+            if ck and txt:
+                try:
+                    from hq import tokensaver
+                    tokensaver.remember(ck, txt, name)
+                except Exception:
+                    pass
             return txt, name
-        except Exception:
+        except Exception as e:
+            _observe(name, False, t0, str(e))
             h["fails"] += 1
             h["until"] = now + min(600, 15 * (2 ** min(h["fails"], 5)))
             _health[name] = h
@@ -146,17 +179,28 @@ def chat(messages, temperature=0.7, max_tokens=1500):
     return offline_brain(messages), "offline"
 
 
-def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", topic=None, **kw):
-    """topic (ads, marketing, social, art, store, agents...) adds the owner's video lessons for it to the prompt."""
+JOB_OF_TOPIC = {"ads": "ad", "social": "social", "email": "email", "seo": "seo_page", "store": "design",
+                "art": "design", "video": "video", "agents": "growth"}
+
+
+def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator.", topic=None, job=None, **kw):
+    """topic (ads, marketing, social, art, store, agents...) adds the owner's video lessons for it to the prompt.
+    job (listing, ad, social, video, email, cold_email, seo_page, landing, pricing, launch, design...) adds the
+    matching expert skills (Corey Haines' marketingskills, Remotion, Apple design, impeccable) - see hq.playbooks.JOBS."""
     t = topic or _guess_topic(prompt)
     lessons = _lessons(t)
     if lessons:
         system = f"{system}\n\n{lessons}"
-    if t:                                               # expert playbook for the task (open-source skill packs)
+    if True:                                            # expert playbooks for every task (all skill repos)
         try:
             _freebrain()
             from hq import playbooks
-            pb = playbooks.advice(prompt[:400], chars=1800)
+            j = job or JOB_OF_TOPIC.get(t) or playbooks.guess_job(prompt)
+            _load_weights(playbooks)
+            from hq import skillmesh
+            pb = skillmesh.addition(prompt, j) if j else playbooks.advice(prompt[:400], chars=1800)
+            if j and pb:
+                _sense_skills(j, playbooks.LAST.get(j, []))
             if pb:
                 system = f"{system}\n\n{pb}"
         except Exception:
@@ -164,9 +208,36 @@ def ask(prompt, system="You are MIDAS, an elite autonomous e-commerce operator."
     return chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}], **kw)[0]
 
 
+_W = {"at": 0}
+
+
+def _load_weights(playbooks):
+    """Learned skill weights (toolsense) into the playbook picker, refreshed hourly."""
+    if time.time() - _W["at"] < 3600:
+        return
+    _W["at"] = time.time()
+    try:
+        from .db import get_db
+        playbooks.WEIGHTS.update(get_db().get_setting("toolsense_skill_weights") or {})
+    except Exception:
+        pass
+
+
+def _sense_skills(job, names):
+    try:
+        from . import toolsense
+        from .db import get_db
+        db = get_db()
+        for n in names:
+            toolsense.record(db, "skill", n, True, 0, 0, variant=job)
+    except Exception:
+        pass
+
+
 def _guess_topic(text):
     t = (text or "").lower()
-    for topic, words in (("ads", ("ad ", "ads", "campaign", "creative")), ("social", ("post", "caption", "tiktok", "reel")),
+    for topic, words in (("ads", ("ad ", "ads", "campaign", "creative")), ("video", ("video", "remotion", "shorts")),
+                         ("social", ("post", "caption", "tiktok", "reel")),
                          ("email", ("email", "newsletter")), ("seo", ("keyword", "seo", "listing")),
                          ("agents", ("agent", "workflow", "automation"))):
         if any(w in t for w in words):

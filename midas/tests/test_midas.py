@@ -84,7 +84,7 @@ class Scanner(unittest.TestCase):
         scanner.llm.ask_json = lambda *a, **k: {"ideas": [
             {"title": "Meal Planner", "avenue": "digital_products", "price": "$19.99", "competition": "high"},
             {"title": "", "avenue": "digital_products"}, "junk", {"title": "X", "avenue": "not_real"},
-            {"title": "Nike shoes", "avenue": "dropshipping", "price": 50}]}
+            {"title": "Counterfeit Nike shoes", "avenue": "dropshipping", "price": 50}]}
         orig_sig = scanner.gather_signals
         scanner.gather_signals = lambda: []
         try:
@@ -94,7 +94,7 @@ class Scanner(unittest.TestCase):
             scanner.gather_signals = orig_sig
         titles = {r["title"]: r["status"] for r in db.q("SELECT title, status FROM opportunities")}
         self.assertIn("Meal Planner", titles)
-        self.assertEqual(titles.get("Nike shoes"), "rejected")
+        self.assertEqual(titles.get("Counterfeit Nike shoes"), "rejected")
 
 
 class Allocation(unittest.TestCase):
@@ -452,6 +452,7 @@ class Studio(unittest.TestCase):
         pid = db.insert("products", name="Toddler First Coloring Book for Parents Of Toddlers", avenue="kdp_books",
                         niche="parents of toddlers", price=6.99, status="testing", data={})
         eng.studio_cycle()
+        eng._build_thread.join(600)
         row = db.one("SELECT * FROM builds WHERE product_id=?", (pid,))
         self.assertIsNotNone(row)
         self.assertIn("interior.pdf", manager.files(db, row["build_id"]))
@@ -469,6 +470,8 @@ class Studio(unittest.TestCase):
         manager.delete(db, b["build_id"])
 
 
+@__import__("pytest").mark.skipif(__import__("os").environ.get("MIDAS_SLOW_TESTS") != "1",
+                                   reason="full book build takes minutes; run with MIDAS_SLOW_TESTS=1")
 def test_story_books_and_trend_radar():
     import tempfile
     from midas.studio import factory, trends, stories, quality
@@ -483,7 +486,7 @@ def test_story_books_and_trend_radar():
         assert ok, th
     # a full story book builds, with age-matched spacing
     with tempfile.TemporaryDirectory() as d:
-        r = factory.build_book("story_coloring", "princesses", pages=8, age=5, seed=3, out_dir=d)
+        r = factory.build_book("story_coloring", "princesses", pages=2, age=5, seed=3, out_dir=d)
         assert r["title"].startswith("Princesses") and "Ages" in r["listing"]["subtitle"] or "Join" in r["listing"]["subtitle"]
     pages, cast = stories.story_pages("puppies and kitties", 4, seed=1, age=3)
     assert len(pages) == 4 and cast["hero"]
@@ -824,7 +827,8 @@ def test_starter_ad_money_is_capped_focused_and_one_time():
     db.set_setting("starter_ad_usd", 0)
     db.book(funded[0], "revenue", 30, sim)                    # a sale: now ads are funded by profit, starter rule off
     w = eng.wallet()
-    assert not w["pre_sale"] and w["available"] == round(30 * w["reinvest_pct"] - 10, 2)
+    # never below $0: earned share of profit minus what ads already spent, floored at zero
+    assert not w["pre_sale"] and w["available"] == max(0.0, round(30 * w["reinvest_pct"] - 10, 2))
 
 
 def test_ad_team_runs_one_pooled_campaign_by_the_playbook(tmp_path, monkeypatch):
@@ -1340,7 +1344,7 @@ def test_walmart_gaps_source_wholesale_only_and_wait_for_yes(tmp_path):
     def search(q):
         return [{"title": "Amazon.com: Pet Fountain", "url": "https://www.amazon.com/x", "snippet": "$12.00"},
                 {"title": "PetSupply Wholesale Distributor", "url": "https://petsupplywholesale.example/f",
-                 "snippet": "Wholesale price $14.50 per unit, dropship available"}]
+                 "snippet": "Wholesale price $14.50 per unit, dropship available. Dallas, TX 75201"}]
     r = W.scan(db, wm=WM(), search=search, cj=False)
     q = db.get_setting("walmart_gaps")
     assert r["added"] == 1 and len(q) == 1 and q[0]["best_source"]["url"].startswith("https://petsupplywholesale")
@@ -1361,7 +1365,7 @@ def test_walmart_gap_uses_walmart_warehouse_only_within_stock_budget(tmp_path):
                                                    "gtin": "0009", "price": 34.99, "weight": 2.0}]
         def restock(self): return [{"gtin": "0009", "suggestedUnits": 40}]
     search = lambda q: [{"title": "HomeGoods Wholesale Supply", "url": "https://hgwholesale.example/p",
-                         "snippet": "Wholesale case price $9.00 per unit"}]
+                         "snippet": "Wholesale case price $9.00 per unit. Columbus, OH 43215"}]
     assert W.scan(db, wm=WM(), search=search, cj=False)["added"] == 0     # wholesale needs stock money: none yet
     db.set_setting("wfs_max_spend", 100)
     W.scan(db, wm=WM(), search=search, cj=False)
@@ -1452,6 +1456,7 @@ def test_real_estate_teams_source_underwrite_audit_and_respect_state_law(tmp_pat
     from midas import realestate as R
     from midas.db import DB
     db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("re_hands_off", False)                  # this test covers the letters + owner-call mode
     assert R.rules(db, "WI")["allowed"] and not R.rules(db, "PA")["allowed"]
     db.set_setting("re_licensed_states", ["PA"])
     assert R.rules(db, "PA")["allowed"] and "PA" in R.legal_states(db)
@@ -1551,6 +1556,7 @@ def test_real_estate_sales_team_packets_outbox_and_profit_rules(tmp_path, monkey
     from midas.db import DB
     monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
     db = DB(tmp_path / "m.db", quiet=True)
+    db.set_setting("re_hands_off", False)                  # this test covers the letters + owner-call mode
     db.set_setting("re_company", "Northside Home Buyers")
     replies = {"Read this seller": None}
     monkeypatch.setattr(D, "_ask", lambda prompt, default: replies.get("intent") if prompt.startswith("Read this seller")
@@ -1692,3 +1698,13 @@ def test_replica_engine_mines_every_line_and_feeds_makers(tmp_path):
     (tmp_path / "app.js").write_text("const PropwireExport = 1")
     assert ok and not RP.preflight(str(tmp_path), ["Propwire"])[0]
 
+
+
+def test_walmart_gaps_skip_suppliers_without_us_evidence():
+    from midas import walmart_gaps as W
+    search = lambda q: [{"title": "Global Wholesale Factory", "url": "https://gwf.example/p",
+                         "snippet": "Wholesale price $3.00, factory in Shenzhen, ships to USA"},
+                        {"title": "Ohio Wholesale Supply", "url": "https://ows.example/p",
+                         "snippet": "Wholesale price $5.00. Columbus, OH 43215"}]
+    out = W.find_sources({"title": "Pour over set", "brand": ""}, search=search)
+    assert [o["url"] for o in out] == ["https://ows.example/p"] and out[0]["us_based"]

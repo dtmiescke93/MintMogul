@@ -15,7 +15,8 @@ COPY hq ./hq
 COPY knowledge ./knowledge
 COPY vendor ./vendor
 ARG KOKORO=0
-RUN pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 \
+RUN python -m venv /opt/kaggle && /opt/kaggle/bin/pip install --no-cache-dir kaggle six \
+    && pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 \
     && pip install --no-cache-dir -r midas/requirements-optional.txt \
     && if [ "$KOKORO" = "1" ]; then pip install --no-cache-dir kokoro soundfile; fi && useradd -m mm && mkdir -p /data && chown -R mm /data /app/midas
 USER mm

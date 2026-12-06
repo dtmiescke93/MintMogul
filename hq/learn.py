@@ -230,6 +230,11 @@ def all_lessons(include_live=True):
     if include_live:
         for r in _read(LIVE):
             rows[r.get("id")] = r
+    # Notes without a step-by-step tool are still real advice: keep them visible to agents, just labelled.
+    # (Marking them "pending" hid every summary-only lesson, including fresh ones pulled from the live learner.)
+    for row in rows.values():
+        if not (row.get("tool") or {}).get("steps"):
+            row.setdefault("summary_only", True)
     return list(rows.values())
 
 

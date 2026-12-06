@@ -142,6 +142,12 @@ def _post_result(db, d):
             o["clicks"] = o.get("clicks", 0) + clicks
             o["actions"] = o.get("actions", 0) + 1
             db.update("products", int(pid), data=pd)
+    try:                                         # teaches the amplifier the best posting hours per platform
+        from . import amplifier
+        amplifier.record_result(db, str(d.get("platform") or "pinterest")[:20], float(d.get("posted_at") or time.time()),
+                                clicks + likes / 5)
+    except Exception:
+        pass
     return {"ok": True}
 
 
