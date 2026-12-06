@@ -49,3 +49,14 @@ cookie (no key in links). Pages: Overview, Products, Stores, Traffic, Sales, Nee
 (real and practice money never mixed; every store listed, set up or not). Traffic: midas/midas/traffic.py (daily counts of
 visits by source and Buy-button clicks via /out/<token>/<store>; no cookies, no IPs, bots skipped; only saved store links
 are redirect targets). The old screens live at classic.html ("Advanced engine screens" in Settings).
+
+## Sales routing and add-by-link
+Real sales are read in every mode (sales_sync every 10 min; practice mode never blocks real bookkeeping). Every sale is
+booked once (by sale id), on its product (listing title, saved store link, or name), under its store; refunds and
+chargebacks are booked back out once. KDP/Associates reports come in on Sales → Add sales (re-exports book only the
+change). The storefront's own checkout (MintMogul ledger) shows as "Northvale storefront (direct)"; the live server never
+takes payment on a test network. Add a product by link (Products page, chat tool `add_link`, POST /api/hub/link,
+midas/midas/linkdrop.py): own listings become a book's Buy link or their own product (status owner_listed); someone
+else's product goes to the commission lane and its quality bar. Amazon pages are never fetched; Gumroad and Printify
+are read through their APIs only. Background work runs at low CPU priority and the public server answers "busy" at once
+while MIDAS is stuck, so the site stays up.

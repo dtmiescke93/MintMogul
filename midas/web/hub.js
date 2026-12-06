@@ -120,7 +120,7 @@ async function products() {
   const chip = (k, l, n) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}" aria-pressed="${S.filter === k}">${l} ${n}</button>`;
   const listed = i => i.listed.length ? i.listed.map(l => `<span class="chip ${l.store === "Amazon Associates" ? "comm" : l.state === "live" ? "live" : "draft"}">${esc(l.store)}${l.state === "draft" ? " · draft" : ""}</span>`).join("")
     : `<span class="chip none">${i.waiting ? esc(i.waiting) : "Not listed yet"}</span>`;
-  return practiceBanner() + `
+  return practiceBanner() + addLinkPanel() + `
   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px">
     <div class="chips" role="group" aria-label="Filter" style="margin:0;flex:1">${chip("all", "All", c.all)}${chip("selling", "Selling", c.selling)}${chip("unlisted", "Not listed yet", c.unlisted)}${chip("commission", "Commission links", c.commission)}</div>
     <label class="sr" for="psearch">Search products</label><input class="in" id="psearch" placeholder="Search products" value="${esc(S.q)}">
@@ -189,6 +189,32 @@ async function sales() {
     ${S.view === "real" ? recordPanel() : ""}`;
 }
 
+/* Add a product by link: MIDAS works out the store or program and files it (a book's Buy link, its own product,
+   or the commission lane). */
+function addLinkPanel() {
+  return `<section class="card panel" style="margin-bottom:12px"><div class="panel-h"><div><h2>Add a product by link</h2>
+    <div class="sub">Paste a link to your Gumroad, Amazon, Etsy or Printify listing, or to someone else's product to earn a commission. MIDAS puts it in the right place.</div></div></div>
+    <div class="form"><label class="sr" for="lk">Product link</label><input class="in" id="lk" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="lkk" aria-label="Whose product" style="flex:1"><option value="">Let MIDAS decide</option><option value="mine">It's my listing</option><option value="affiliate">Someone else's (commission)</option></select>
+      <input class="in" id="lkt" placeholder="Title (optional)" maxlength="160" style="flex:2"></div>
+      <label class="sub" for="lks">Screenshot of the product page (optional, helps check commission products)</label><input class="in" id="lks" type="file" accept="image/*">
+      <button class="btn" id="lkb">Add product</button><div id="lkr" class="sub" role="status" aria-live="polite"></div></div></section>`;
+}
+function wireLink() {
+  const b = $("#lkb"); if (!b) return;
+  b.onclick = async () => {
+    const url = $("#lk").value.trim(); if (!/^https:\/\//.test(url)) return toast("Paste a full https:// link");
+    b.disabled = true; b.textContent = "Working…"; const out = $("#lkr"); out.textContent = "";
+    try {
+      const f = $("#lks").files[0];
+      const shot = f ? await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); }) : null;
+      const r = await api("api/hub/link", { url, kind: $("#lkk").value, title: $("#lkt").value.trim(), screenshot: shot });
+      out.innerHTML = r.ok ? `<b style="color:var(--good)">${esc(r.store || "")}${r.program && r.program !== r.store ? " → " + esc(r.program) : ""}</b> · ${esc(r.message || "Done")}` : `<b style="color:var(--bad, #b42318)">Not added.</b> ${esc(r.error || "")}`;
+      if (r.ok) { $("#lk").value = ""; $("#lkt").value = ""; $("#lks").value = ""; setTimeout(() => render(), 2500); }
+    } catch (e) { out.textContent = "Failed: " + e.message; } finally { b.disabled = false; b.textContent = "Add product"; }
+  };
+}
+
 /* Stores with no sales API (Amazon KDP, Amazon Associates) come in as uploaded reports or by hand.
    Gumroad and the storefront sync by themselves. */
 const REPORT_STORES = [["kdp", "Amazon KDP (royalty report)"], ["amazon_associates", "Amazon Associates (earnings report)"],
@@ -252,6 +278,7 @@ async function render() {
   $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
   if (S.page === "products" && S.sel) detail(S.sel);
   wireRecord();
+  wireLink();
   $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
   const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };
   const t = $("#tick"); if (t) t.onclick = async () => { t.disabled = true; t.textContent = "Running…"; await api("api/engine", { action: "tick" }); toast("Cycle finished"); render(); };

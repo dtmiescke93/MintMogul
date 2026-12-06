@@ -416,6 +416,13 @@ def t_skills(action="list", job="", task=""):
     return {k: (len(v), v[:60]) for k, v in playbooks.inventory().items()}
 
 
+def t_add_link(url="", kind="", title="", price=""):
+    """The owner gave a product link: work out the store/program and put it in the right place (a book's Buy link,
+    its own product, or the commission lane with its quality bar). kind: '' (decide) | mine | affiliate."""
+    from . import linkdrop
+    return linkdrop.add(get_db(), linkdrop.from_text(url) or url, kind or None, title or None, price or None)
+
+
 def t_commission(action="list", platform="", text="", image="", item=""):
     """Commission lane: promote other sellers' products for a commission when THEY ship it from a US warehouse (the
     seller may be overseas, e.g. TikTok Shop sellers with US warehouses). Quality bar: US warehouse, fast delivery,
@@ -1015,6 +1022,8 @@ TOOLS = {
     "storage": (t_storage, "disk use, growth forecast + safe cleanup of the data volume: usage|forecast|last|preview|clean"),
     "toolsense": (t_toolsense, "how well each tool / feed / scout team / skill performs (self-learned): brief|stats|learn"),
     "skills": (t_skills, "expert skills it writes with (marketingskills, Hallmark, Remotion, Apple design, humanizer...): list|jobs|advice|humanize|design_audit"),
+    "add_link": (t_add_link, "owner pasted a product link: file it in the right store/program (book Buy link, own product, "
+                             "or commission lane)", {"url": "str", "kind": "optional mine|affiliate", "title": "optional str"}),
     "commission": (t_commission, "sell others' products for commission when they ship from a US warehouse: list|approved|add|import|promote"),
     "scout_teams": (t_scout_teams, "3 bots per industry: find + triple-check suppliers, pick best products: summary|best|run|industry"),
     "bestsellers": (t_bestsellers, "what's selling on every platform: status | run | checklist | import (feed, text/image)"),

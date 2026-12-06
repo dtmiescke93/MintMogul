@@ -893,6 +893,23 @@ class Handler(BaseHTTPRequestHandler):
             if a == "links":                         # owner pastes where the book is for sale -> store page gets Buy buttons
                 return save_store_links(db, b.get("build_id"), b.get("shop_url", ""), b.get("amazon_url", ""))
             return {"error": "unknown action"}
+        if path == "/api/hub/link":                 # owner pastes a product link; MIDAS puts it where it belongs
+            from . import linkdrop
+            shot = None
+            if b.get("screenshot"):
+                import tempfile
+                raw = base64.b64decode(str(b["screenshot"]).split(",", 1)[-1])
+                if len(raw) > 12_000_000:
+                    return {"ok": False, "error": "screenshot too large"}
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                    f.write(raw)
+                    shot = f.name
+            try:
+                return linkdrop.add(db, str(b.get("url") or ""), b.get("kind") or None, b.get("title") or None,
+                                    b.get("price") or None, shot)
+            finally:
+                if shot:
+                    __import__("os").unlink(shot)
         if path == "/api/hub/task":                 # owner ticks off a "Needs you" item
             tasks = db.get_setting("_human_tasks") or []
             for t in tasks:
