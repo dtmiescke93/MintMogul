@@ -106,8 +106,17 @@ def _base(p):
     return url
 
 
+def _skipped():
+    """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: nvidia (account waits on NVIDIA's
+    'Public API Endpoints' fix, HTTP 410) and ollamacloud (free tier gone, HTTP 402). BRAIN_SKIP=none to use all."""
+    v = _env("BRAIN_SKIP", "nvidia,ollamacloud").lower()
+    return set() if v in ("none", "off", "") else {x.strip() for x in v.split(",") if x.strip()}
+
+
 def _key(p):
     """The key for p, 'nokey' for keyless providers (unless switched off), '' when not set up."""
+    if p in _skipped():
+        return ""
     if p == "deepseek" and _env("DEEPSEEK_ENABLED", "false").lower() not in ("1", "true", "yes", "on"):
         return ""
     if p in NO_KEY:

@@ -440,3 +440,15 @@ def test_free_gpu_ads_queue_send_collect_and_feed_ad_videos(tmp_path, monkeypatc
     monkeypatch.setattr(g, "hours_this_week", lambda s=None: 25)
     g.queue(db, "image", "sunny kitchen", key="k2")
     assert g.submit(db) == 0                                                # weekly free budget respected
+
+
+def test_brain_skips_providers_that_need_an_account_fix(monkeypatch):
+    """NVIDIA (410 until NVIDIA enables the account) and Ollama Cloud (402, paid) are skipped unless BRAIN_SKIP=none."""
+    from hq import freebrain as f
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-x")
+    monkeypatch.setenv("OLLAMA_API_KEY", "o")
+    monkeypatch.setenv("MISTRAL_API_KEY", "m")
+    monkeypatch.delenv("BRAIN_SKIP", raising=False)
+    assert f._key("nvidia") == "" and f._key("ollamacloud") == "" and f._key("mistral") == "m"
+    monkeypatch.setenv("BRAIN_SKIP", "none")
+    assert f._key("nvidia") == "nvapi-x"

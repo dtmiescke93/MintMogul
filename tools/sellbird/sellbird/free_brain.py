@@ -95,6 +95,9 @@ def _env(name: str) -> str:
 
 def key(provider: str) -> str:
     """The provider's key; "local" for a self-hosted endpoint; "" when unusable."""
+    skip = (_env("BRAIN_SKIP") or "nvidia,ollamacloud").lower()   # same switch as hq.freebrain
+    if skip not in ("none", "off") and provider in {x.strip() for x in skip.split(",")}:
+        return ""
     if provider == "ollama":
         return "local" if _env("OLLAMA_URL") else ""
     if provider == "omniroute":
