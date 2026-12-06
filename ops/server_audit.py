@@ -63,7 +63,27 @@ for p in prov or []:
         return out
     safe(f"    direct test {p}", first_error)
 
-safe("model stats (fails/oks)", lambda: json.dumps(getattr(freebrain, "_load_stats", lambda: {})())[:800])
+st = freebrain._load()
+safe("rested providers (seconds left, fails)", lambda: {p: (round(h.get("until", 0) - time.time()), h.get("fails"))
+                                                        for p, h in st.get("health", {}).items() if h.get("until", 0) > time.time()})
+safe("usage today", lambda: st.get("usage"))
+safe("models with 5+ fails and no success", lambda: {p: [m for m, d in ms.items() if d.get("fail", 0) >= 5 and not d.get("ok")]
+                                                     for p, ms in st.get("model_stats", {}).items()})
+for p in ("gemini", "sambanova", "mistral", "groq", "cloudflare"):
+    def raw(p=p):
+        import urllib.error
+        out = []
+        for m in (freebrain.DEFAULTS[p].get("fast") or freebrain.DEFAULTS[p]["smart"])[:1] + freebrain.DEFAULTS[p]["smart"][:1]:
+            try:
+                txt, fin = freebrain._one(p, m, [{"role": "user", "content": "Say ok"}], 0.2, 300, False)
+                out.append(f"{m}: ok {str(txt)[:12]!r}")
+            except urllib.error.HTTPError as e:
+                out.append(f"{m}: HTTP {e.code} {e.read()[:200]!r}")
+            except Exception as e:
+                out.append(f"{m}: {type(e).__name__} {str(e)[:160]}")
+        return out
+    if freebrain._key(p):
+        safe(f"  raw call {p} (ignores rest)", raw)
 
 section("MIDAS")
 from midas import db as D  # noqa: E402
