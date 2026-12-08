@@ -240,8 +240,8 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
 def scan(db, feeds=None, wio=None, limit=None, wm=None):
     """Every configured supplier's catalog against Walmart: new targets, best profit first.
 
-    Checks up to `restock_scan_limit` items a run (default 1200; runs 4x a day, about Walmart's daily lookup
-    allowance) and stops early if Walmart says to slow down (HTTP 429)."""
+    Checks up to `restock_scan_limit` items a run (default 300; runs every 90 minutes, 16 runs about Walmart's
+    daily lookup allowance) and stops early if Walmart says to slow down (HTTP 429)."""
     from . import sellsites
     if not sellsites.on("walmart", db):
         return {"skipped": "Walmart is on hold"}
@@ -253,7 +253,7 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
     hot = _hot_set(wm)
     q = db.get_setting("restock_targets") or []
     seen = {t["upc"] for t in q}
-    limit = int(limit or db.get_setting("restock_scan_limit") or 1200)
+    limit = int(limit or db.get_setting("restock_scan_limit") or 300)
     checked = added = 0
     throttled = False
     for name, items in feeds.items():
