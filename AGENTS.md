@@ -80,6 +80,8 @@ is high (Walmart's Assortment Growth recommendations, or >= 200 reviews at 4.0+ 
 skips the demand check and lists its whole catalog; flea/tick pesticides and pet meds are skipped; less if $3 leaves no profit). Scan + list every 90 minutes, every target that passes (no cap; `restock_batch` > 0 caps a run, `restock_scan_limit` lookups a run, default 300, stops on HTTP 429); every 90 min the
 listed offers follow the supplier's stock and drop to 0 before it runs out and re-read the page's price (`market`):
 when another seller's price shows, ours stays `undercut` under it, climbing when they raise and following them down
-(never under our minimum, never above their price or the MSRP); once a week per listing the bot reprices itself
+(never under our minimum, never above their price or the MSRP). Anti-churn (`_apply_price`, the only place prices
+change): one change per listing per day, moves under $1 ignored, at most 15% per change, at most 300 changes a day
+store-wide (`reprice_daily_max`). Once a week per listing the bot reprices itself
 from real orders (`autotune`): +$1 at 3+ sales a week (never above Walmart's price / MSRP), -$1 for an unsold in-stock
 top seller (never below its minimum-profit floor or $3 under its start price). Never scrape Walmart.

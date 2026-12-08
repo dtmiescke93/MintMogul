@@ -142,7 +142,7 @@ def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_p
     base = {"status": "listed", "qty": 5, "listed_ts": old, "cost": 9.5, "ship": 5, "title": "x", "upc": "u"}
     db.set_setting("restock_targets", [
         dict(base, sku="hot", kind="topseller", price=26.97, ceiling=29.97, comp=29.97, floor=17.07, start_price=26.97),
-        dict(base, sku="cold", kind="topseller", price=26.97, ceiling=29.97, comp=29.97, floor=26.5, start_price=26.97),
+        dict(base, sku="cold", kind="topseller", price=26.97, ceiling=29.97, comp=29.97, floor=25.5, start_price=26.97),
         dict(base, sku="oos", kind="restock", price=32.99, ceiling=32.99, floor=17.07, start_price=32.99)])
 
     class WM(FakeWM):
@@ -156,7 +156,7 @@ def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_p
 
     wm = WM()
     r = restock.autotune(db, wm, now=old + 8 * 86400)
-    assert wm.prices == {"hot": 27.97, "cold": 26.5} and r["repriced"] == 2   # cold stops at its minimum
+    assert wm.prices == {"hot": 27.97, "cold": 25.97} and r["repriced"] == 2
     t = {x["sku"]: x for x in db.get_setting("restock_targets")}
     assert t["hot"]["sold"] == 3 and t["oos"]["price"] == 32.99
     assert restock.autotune(db, wm, now=old + 9 * 86400)["repriced"] == 0     # once a week per listing
@@ -194,7 +194,7 @@ def test_pet_distributor_lists_whole_catalog_but_not_restricted_items(tmp_path):
     assert not ok and any("restricted" in w for w in why)
 
 
-def test_market_follows_competition_up_and_down_within_limits(tmp_path):
+def test_market_follows_competition_slowly_and_within_limits(tmp_path):
     db = _db(tmp_path)
     base = {"status": "listed", "qty": 5, "cost": 9.5, "ship": 5, "title": "x", "upc": "012345678905",
             "kind": "topseller", "floor": 22.95, "msrp_cap": 39.99, "bump": 0.0}
@@ -212,11 +212,34 @@ def test_market_follows_competition_up_and_down_within_limits(tmp_path):
         def set_price(self, sku, p):
             self.prices[sku] = p
 
-    io, wm = IO(), WM()
-    restock.market(db, wm, wio=io)
-    assert wm.prices["a"] == 31.99                     # they raised to 34.99: we climb, still $3 under
+    io, wm, day = IO(), WM(), 86400
+    t0 = 2_000_000.0
+    restock.market(db, wm, wio=io, now=t0)
+    assert wm.prices["a"] == 31.02                     # they raised to 34.99: we climb, at most 15% in one change
+    assert restock.market(db, wm, wio=io, now=t0 + 5400)["repriced"] == 0   # 90 min later: no second change today
+    restock.market(db, wm, wio=io, now=t0 + day + 1)
+    assert wm.prices["a"] == 31.99                     # next day: reaches $3 under them
+    io.shown = 34.50                                   # a 49-cent move: noise, ignored
+    assert restock.market(db, wm, wio=io, now=t0 + 2 * day + 2)["repriced"] == 0
     io.shown = 24.0
-    restock.market(db, wm, wio=io)
-    assert wm.prices["a"] == 22.95                     # they dropped hard: we stop at our minimum-profit floor
-    io.shown = 22.95                                   # the shown price is ours: competitor price stands
-    assert restock.market(db, wm, wio=io)["repriced"] == 0
+    restock.market(db, wm, wio=io, now=t0 + 3 * day + 3)
+    restock.market(db, wm, wio=io, now=t0 + 4 * day + 4)
+    assert wm.prices["a"] == 23.11                     # a big drop is followed over several days, 15% at a time
+    restock.market(db, wm, wio=io, now=t0 + 5 * day + 5)
+    assert wm.prices["a"] == 22.95                     # and stops at our minimum-profit floor
+
+
+def test_store_wide_daily_cap_on_price_changes(tmp_path):
+    db = _db(tmp_path)
+    db.set_setting("reprice_daily_max", 2)
+
+    class WM(FakeWM):
+        n = 0
+
+        def set_price(self, sku, p):
+            self.n += 1
+
+    wm, now = WM(), 3_000_000.0
+    for i in range(5):
+        restock._apply_price(db, wm, {"sku": str(i), "title": "x", "price": 30.0}, 27.0, now)
+    assert wm.n == 2
