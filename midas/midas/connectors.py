@@ -460,6 +460,12 @@ class Walmart(Connector):
         return _req("PUT", self.API + f"/inventory?sku={urllib.parse.quote(str(sku))}", self._h(),
                     {"sku": str(sku), "quantity": {"unit": "EACH", "amount": int(quantity)}})
 
+    def set_price(self, sku, price):
+        """Change one offer's price (PUT /price)."""
+        return _req("PUT", self.API + "/price", self._h(),
+                    {"sku": sku, "pricing": [{"currentPriceType": "BASE",
+                                              "currentPrice": {"currency": "USD", "amount": round(float(price), 2)}}]})
+
     def item_search(self, upc):
         """Walmart catalog by UPC: the live page, if any (Item Search returns published items only)."""
         r = _req("GET", self.API + f"/items/walmart/search?upc={urllib.parse.quote(str(upc))}", self._h())
@@ -485,7 +491,9 @@ class Walmart(Connector):
             amt = sum(float(c.get("chargeAmount", {}).get("amount", 0)) for l in lines
                       for c in ((l.get("charges") or {}).get("charge") or []) if c.get("chargeType") == "PRODUCT")
             title = (lines[0].get("item") or {}).get("productName", "") if lines else ""
-            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": len(lines) or 1})
+            skus = [(l.get("item") or {}).get("sku") for l in lines if (l.get("item") or {}).get("sku")]
+            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": len(lines) or 1,
+                        "skus": skus})
         return out
 
 

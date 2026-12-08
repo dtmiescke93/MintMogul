@@ -134,3 +134,29 @@ def test_in_stock_top_sellers_list_at_current_price_low_demand_skipped(tmp_path)
     assert not ok and any("demand" in w for w in why)
     ok, _, plan = restock.evaluate(item, dict(busy, reviews=12), db, SUP, hot={"012345678905"})
     assert ok and "high-demand" in plan["why"]
+
+
+def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_path):
+    db = _db(tmp_path)
+    old = 1_000_000.0
+    base = {"status": "listed", "qty": 5, "listed_ts": old, "cost": 9.5, "ship": 5, "title": "x", "upc": "u"}
+    db.set_setting("restock_targets", [
+        dict(base, sku="hot", kind="restock", price=30.0, ceiling=34.99, floor=17.07, start_price=30.0),
+        dict(base, sku="cold", kind="topseller", price=26.97, ceiling=29.97, floor=26.5, start_price=26.97),
+        dict(base, sku="oos", kind="restock", price=32.99, ceiling=32.99, floor=17.07, start_price=32.99)])
+
+    class WM(FakeWM):
+        prices = {}
+
+        def set_price(self, sku, p):
+            self.prices[sku] = p
+
+        def sales_since(self, ts):
+            return [{"skus": ["hot"]}, {"skus": ["hot"]}, {"skus": ["hot"]}]
+
+    wm = WM()
+    r = restock.autotune(db, wm, now=old + 8 * 86400)
+    assert wm.prices == {"hot": 31.0, "cold": 26.5} and r["repriced"] == 2   # cold stops at break-even
+    t = {x["sku"]: x for x in db.get_setting("restock_targets")}
+    assert t["hot"]["sold"] == 3 and t["oos"]["price"] == 32.99
+    assert restock.autotune(db, wm, now=old + 9 * 86400)["repriced"] == 0     # once a week per listing

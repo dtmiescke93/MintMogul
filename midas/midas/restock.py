@@ -26,6 +26,7 @@ Rules every target must pass:
     scan(db, ...)        -> new targets (queued), the best first
     tick(db, ...)        -> scan + list every queued target on Walmart (no cap; `restock_batch` > 0 caps)
     sync(db, ...)        -> keep listed offers' stock in line with the supplier; pull when the supplier runs low
+    autotune(db, wm)     -> weekly per listing, from real orders: +$1 if selling well, -$1 for an unsold top seller
 """
 import csv
 import io
@@ -36,6 +37,8 @@ REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan 
 MIN_PROFIT = 0.01           # any profit over the fees counts; higher-profit targets list first
 MIN_MARGIN = 0.0
 UNDERCUT = 3.0              # in-stock top sellers: this many dollars under the current price
+SELLING_WELL = 3            # sales in a week that earn a $1 price raise
+MAX_EXTRA_CUT = 3.0         # auto-repricing never goes more than this below the starting price
 MIN_REVIEWS = 200           # an in-stock page counts as a top seller with this many reviews...
 MIN_RATING = 4.0            # ...at this rating or better (or it's on Walmart's own high-demand list)
 MIN_STOCK = 10              # supplier units before we offer it
@@ -239,7 +242,9 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     if profit < MIN_PROFIT or margin < MIN_MARGIN:
         why.append(f"no profit after fees and shipping (${profit:.2f})")
     qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
-    plan = {"price": price, "qty": qty, "profit": profit, "margin": margin,
+    floor = round(-(-((item["cost"] + item["ship"] + MIN_PROFIT) / (1 - REFERRAL)) * 100 // 1) / 100, 2)
+    plan = {"price": price, "qty": qty, "profit": profit, "margin": margin, "ceiling": round(ceiling, 2),
+            "floor": floor, "start_price": price, "cost": item["cost"], "ship": item["ship"],
             "kind": kind, "why": reason}
     return not why, why, plan
 
@@ -349,4 +354,54 @@ def sync(db, wm=None, feeds=None):
             except Exception as e:  # noqa: BLE001
                 db.log("warn", "restock", f"stock update failed for {t['sku']}: {str(e)[:120]}")
     db.set_setting("restock_targets", q)
-    return {"synced": n}
+    tuned = autotune(db, wm)
+    return {"synced": n, "repriced": tuned.get("repriced", 0)}
+
+
+def autotune(db, wm, now=None):
+    """The bot adjusts prices on its own, once a week per listing, from real Walmart orders:
+      * selling well (>= SELLING_WELL sales that week): +$1, never above Walmart's price / MSRP (more profit);
+      * an in-stock top seller with no sales that week: -$1 to win the sale, never below the break-even floor and
+        never more than MAX_EXTRA_CUT below where it started.
+    Out-of-stock pages with no sales are left alone (no one is cheaper; a lower price wouldn't help)."""
+    now = now or time.time()
+    q = db.get_setting("restock_targets") or []
+    live = [t for t in q if t["status"] == "listed"]
+    if not live or not hasattr(wm, "set_price"):
+        return {"repriced": 0}
+    last = db.get_setting("restock_orders_ts") or (now - 7 * 86400)
+    try:
+        orders = wm.sales_since(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last))) \
+            if hasattr(wm, "sales_since") else []
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "restock", f"order read failed: {str(e)[:120]}")
+        orders = []
+    by_sku = {}
+    for o in orders or []:
+        for sku in o.get("skus") or []:
+            by_sku[sku] = by_sku.get(sku, 0) + 1
+    db.set_setting("restock_orders_ts", now)
+    n = 0
+    for t in live:
+        t["week_sales"] = t.get("week_sales", 0) + by_sku.get(t["sku"], 0)
+        t["sold"] = t.get("sold", 0) + by_sku.get(t["sku"], 0)
+        since = t.get("price_ts") or t.get("listed_ts") or now
+        if now - since < 7 * 86400:
+            continue
+        price, new = t["price"], t["price"]
+        if t["week_sales"] >= SELLING_WELL:
+            new = min(t.get("ceiling", price), round(price + 1, 2))
+        elif t["week_sales"] == 0 and t.get("kind") == "topseller":
+            new = max(t.get("floor", price), round(t.get("start_price", price) - MAX_EXTRA_CUT, 2), round(price - 1, 2))
+        t["price_ts"], t["week_sales"] = now, 0
+        if new != price:
+            try:
+                wm.set_price(t["sku"], new)
+                t["price"] = new
+                t["profit"] = round(new * (1 - REFERRAL) - t.get("cost", 0) - t.get("ship", 0), 2)
+                n += 1
+                db.log("info", "restock", f"repriced {t['title'][:40]} ${price:.2f} -> ${new:.2f}")
+            except Exception as e:  # noqa: BLE001
+                db.log("warn", "restock", f"price update failed for {t['sku']}: {str(e)[:120]}")
+    db.set_setting("restock_targets", q)
+    return {"repriced": n}
