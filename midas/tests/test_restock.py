@@ -126,7 +126,10 @@ def test_in_stock_top_sellers_list_at_current_price_low_demand_skipped(tmp_path)
             "ship": 5, "msrp": 34.99}
     busy = {"found": True, "in_stock": True, "price": 29.97, "msrp": 34.99, "reviews": 1500, "rating": 4.6}
     ok, why, plan = restock.evaluate(item, busy, db, SUP)
-    assert ok and plan["kind"] == "topseller" and plan["price"] == 29.97 and plan["profit"] > 0
+    assert ok and plan["kind"] == "topseller" and plan["price"] == 26.97 and plan["profit"] > 0   # $3 under
+    tight = dict(item, cost=20.0)   # $3 off would lose money: cut only as far as still profitable
+    ok, _, plan = restock.evaluate(tight, busy, db, SUP)
+    assert ok and 26.97 < plan["price"] <= 29.97 and plan["profit"] > 0
     ok, why, _ = restock.evaluate(item, dict(busy, reviews=12), db, SUP)
     assert not ok and any("demand" in w for w in why)
     ok, _, plan = restock.evaluate(item, dict(busy, reviews=12), db, SUP, hot={"012345678905"})

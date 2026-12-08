@@ -15,7 +15,8 @@ Rules every target must pass:
   * exact same product (UPC match), supplier has >= min_stock units, supplier allows Walmart and takes returns
     (Walmart requires a returns path), brand not on the gated list, profit after Walmart's referral fee and the
     supplier's shipping above $0 (highest profit lists first), price never above the item's MSRP / Walmart
-    reference price; an in-stock page also needs high demand and is priced at its current price.
+    reference price; an in-stock page also needs high demand and is priced $3 under the current price
+    (less if $3 leaves no profit).
   * Walmart only while it's switched on (sellsites); eBay and Amazon reuse the same matches once their seller
     connections are in.
 
@@ -34,6 +35,7 @@ import time
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
 MIN_PROFIT = 0.01           # any profit over the fees counts; higher-profit targets list first
 MIN_MARGIN = 0.0
+UNDERCUT = 3.0              # in-stock top sellers: this many dollars under the current price
 MIN_REVIEWS = 200           # an in-stock page counts as a top seller with this many reviews...
 MIN_RATING = 4.0            # ...at this rating or better (or it's on Walmart's own high-demand list)
 MIN_STOCK = 10              # supplier units before we offer it
@@ -224,9 +226,14 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append("no reference price (Walmart or MSRP)")
         return False, why, None
     # Out of stock: no one to undercut, so price at the ceiling (Walmart's own price / MSRP), never above, so
-    # Walmart's price-reasonableness check doesn't unpublish it. In stock: match the current price to compete for
-    # the Buy Box without starting a price war.
-    price = round(min(ceiling, wal.get("price") or ceiling) if kind == "topseller" else ceiling, 2)
+    # Walmart's price-reasonableness check doesn't unpublish it. In stock: `undercut` dollars (owner setting,
+    # default $3) below the current price to win sales; less if $3 would leave no profit, matching at worst.
+    price = round(ceiling, 2)
+    if kind == "topseller":
+        cur = min(ceiling, wal.get("price") or ceiling)
+        cut = float((db.get_setting("undercut") if db else None) or UNDERCUT)
+        floor = (item["cost"] + item["ship"] + MIN_PROFIT) / (1 - REFERRAL)   # lowest price that still profits
+        price = round(max(cur - cut, min(cur, -(-floor * 100 // 1) / 100)), 2)
     profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
     margin = round(profit / price, 3) if price else 0
     if profit < MIN_PROFIT or margin < MIN_MARGIN:
