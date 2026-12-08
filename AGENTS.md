@@ -74,5 +74,5 @@ Out-of-stock Walmart pages x US distributor stock, matched by UPC (check digit v
 supplier feeds (owner setting `suppliers`), walmart.io affiliate lookup (WALMART_IO_* secrets) for stock status,
 Walmart seller APIs for offer-by-match and inventory. A target needs supplier stock >= 10, Walmart allowed, supplier
 returns, an ungated brand (or `brand_approved`), price at or under Walmart's reference / MSRP, and >= $5 and 15%
-profit after the 15% referral fee and shipping. Daily scan + list (`restock_batch`, default 10); every 3 h the
+profit after the 15% referral fee and shipping. Scan + list 4x a day, every target that passes (no cap; `restock_batch` > 0 caps a run, `restock_scan_limit` lookups a run, default 1200, stops on HTTP 429); every 3 h the
 listed offers follow the supplier's stock and drop to 0 before it runs out. Never scrape Walmart.

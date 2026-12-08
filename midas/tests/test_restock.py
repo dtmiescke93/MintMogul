@@ -76,3 +76,45 @@ def test_sync_pulls_offer_when_supplier_runs_low(tmp_path):
     low = [dict(i, stock=4) if i["upc"] == "012345678905" else i for i in feed]
     assert restock.sync(db, wm=wm, feeds={"Kole": low})["synced"] == 1
     assert list(wm.inv.values()) == [0]
+
+
+def _many(n):
+    """n valid UPCs (GS1 check digit), all out of stock on Walmart and profitable."""
+    rows = []
+    for i in range(n):
+        body = f"{80000000000 + i:011d}"
+        odd = sum(int(d) for d in body[0::2]); even = sum(int(d) for d in body[1::2])
+        rows.append({"upc": body + str((10 - (odd * 3 + even) % 10) % 10), "title": f"Item {i}", "brand": "Acme",
+                     "cost": 9.5, "stock": 100, "ship": 5, "msrp": 34.99})
+    return rows
+
+
+class ManyIO(FakeIO):
+    def lookup(self, upc):
+        return {"found": True, "in_stock": False, "price": 32.99, "msrp": 34.99, "item_id": upc}
+
+
+def test_lists_every_target_no_daily_cap_and_owner_cap_still_works(tmp_path):
+    db = _db(tmp_path)
+    wm = FakeWM()
+    r = restock.tick(db, wm=wm, feeds={"Kole": _many(40)}, wio=ManyIO())
+    assert r["added"] == 40 and r["listed"] == 40 and len(wm.offers) == 40
+    (tmp_path / "b").mkdir()
+    db2 = _db(tmp_path / "b")
+    db2.set_setting("restock_batch", 5)
+    assert restock.tick(db2, wm=FakeWM(), feeds={"Kole": _many(12)}, wio=ManyIO())["listed"] == 5
+
+
+def test_walmart_slow_down_stops_and_keeps_rest_queued(tmp_path):
+    db = _db(tmp_path)
+
+    class Busy(FakeWM):
+        def offer_match(self, sku, gtin, price, quantity):
+            if len(self.offers) >= 3:
+                raise RuntimeError("HTTP 429 too many requests")
+            return super().offer_match(sku, gtin, price, quantity)
+
+    r = restock.tick(db, wm=Busy(), feeds={"Kole": _many(10)}, wio=ManyIO())
+    assert r["listed"] == 3
+    st = [t["status"] for t in db.get_setting("restock_targets")]
+    assert st.count("listed") == 3 and st.count("queued") == 7

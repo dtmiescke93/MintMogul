@@ -20,7 +20,7 @@ Rules every target must pass:
     load_feed(sup, get)  -> [{upc, title, brand, cost, stock, ship, supplier}]
     evaluate(item, wal)  -> (ok, reasons, plan) for one supplier item against Walmart's status
     scan(db, ...)        -> new targets (queued), the best first
-    tick(db, ...)        -> scan + list up to `restock_batch` targets on Walmart
+    tick(db, ...)        -> scan + list every queued target on Walmart (no cap; `restock_batch` > 0 caps)
     sync(db, ...)        -> keep listed offers' stock in line with the supplier; pull when the supplier runs low
 """
 import csv
@@ -32,6 +32,7 @@ REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan 
 MIN_PROFIT = 5.0
 MIN_MARGIN = 0.15
 MIN_STOCK = 10              # supplier units before we offer it
+QUEUE_MAX = 5000            # targets kept (queued + listed)
 MAX_OFFER_QTY = 10          # never show Walmart more than this (or the supplier's stock minus a buffer)
 BUFFER = 3
 
@@ -199,8 +200,11 @@ def evaluate(item, wal, db=None, sup=None):
     return not why, why, plan
 
 
-def scan(db, feeds=None, wio=None, limit=500):
-    """Every configured supplier's catalog against Walmart: new targets, best profit first."""
+def scan(db, feeds=None, wio=None, limit=None):
+    """Every configured supplier's catalog against Walmart: new targets, best profit first.
+
+    Checks up to `restock_scan_limit` items a run (default 1200; runs 4x a day, about Walmart's daily lookup
+    allowance) and stops early if Walmart says to slow down (HTTP 429)."""
     from . import sellsites
     if not sellsites.on("walmart", db):
         return {"skipped": "Walmart is on hold"}
@@ -211,8 +215,12 @@ def scan(db, feeds=None, wio=None, limit=500):
     feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
     q = db.get_setting("restock_targets") or []
     seen = {t["upc"] for t in q}
+    limit = int(limit or db.get_setting("restock_scan_limit") or 1200)
     checked = added = 0
+    throttled = False
     for name, items in feeds.items():
+        if throttled:
+            break
         for it in sorted(items, key=lambda x: -x["stock"]):
             if checked >= limit:
                 break
@@ -222,6 +230,10 @@ def scan(db, feeds=None, wio=None, limit=500):
             try:
                 wal = wio.lookup(it["upc"])
             except Exception as e:  # noqa: BLE001
+                if "429" in str(e):
+                    throttled = True
+                    db.log("info", "restock", "Walmart lookup limit reached; picking up the rest next run")
+                    break
                 db.log("warn", "restock", f"lookup failed for {it['upc']}: {str(e)[:120]}")
                 continue
             ok, why, plan = evaluate(it, wal, db, sups.get(name, {}))
@@ -230,13 +242,15 @@ def scan(db, feeds=None, wio=None, limit=500):
                 q.append({**it, "walmart_item_id": wal.get("item_id"), **plan, "status": "queued", "ts": time.time()})
                 added += 1
     q.sort(key=lambda t: (t["status"] != "queued", -t.get("profit", 0)))
-    db.set_setting("restock_targets", q[:500])
+    db.set_setting("restock_targets", q[:QUEUE_MAX])
     db.log("info", "restock", f"checked {checked} supplier items; {added} out-of-stock Walmart pages we can restock")
     return {"checked": checked, "added": added}
 
 
 def tick(db, wm=None, batch=None, **kw):
-    """Daily: scan, then list the best `restock_batch` queued targets on Walmart (offer by match + stock)."""
+    """Scan, then list every queued target on Walmart, best profit first (offer by match + stock).
+
+    No daily cap: everything that passed the checks goes up. Owner setting `restock_batch` (> 0) caps a run."""
     from . import connectors, sellsites
     if not sellsites.on("walmart", db):
         return {"skipped": "Walmart is on hold"}
@@ -244,10 +258,11 @@ def tick(db, wm=None, batch=None, **kw):
     if not (wm and wm.configured()):
         return {"skipped": "needs Walmart seller keys (WALMART_CLIENT_ID / WALMART_CLIENT_SECRET)"}
     res = scan(db, **kw)
-    batch = int(batch or db.get_setting("restock_batch") or 10)
+    batch = int(batch or db.get_setting("restock_batch") or 0)
     q = db.get_setting("restock_targets") or []
+    todo = [t for t in q if t["status"] == "queued"]
     listed = []
-    for t in [t for t in q if t["status"] == "queued"][:batch]:
+    for t in (todo[:batch] if batch > 0 else todo):
         sku = f"rs-{t['upc']}"
         try:
             r = wm.offer_match(sku, t["upc"], t["price"], t["qty"])
@@ -257,6 +272,9 @@ def tick(db, wm=None, batch=None, **kw):
             listed.append(t["title"][:40])
         except Exception as e:  # noqa: BLE001
             t.update(status="error", error=str(e)[:200])
+            if "429" in str(e):  # Walmart says slow down: the rest stay queued for the next run
+                t.update(status="queued")
+                break
     db.set_setting("restock_targets", q)
     if listed:
         db.log("info", "restock", f"listed {len(listed)} on Walmart: {'; '.join(listed)}")

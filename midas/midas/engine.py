@@ -238,7 +238,7 @@ class Engine:
             if self._due("brand_line", 21600):             # Northvale Coffee Co. / Candle Company: the whole line, every store; retries what a store refused
                 from . import brandline
                 g("brand_line", brandline.tick, db)
-            if self._due("restock_scan", 86400):           # Walmart out-of-stock pages x distributor stock -> offers
+            if self._due("restock_scan", 6 * 3600):        # 4x a day: Walmart out-of-stock pages x distributor stock -> offers
                 from . import restock
                 g("restock", restock.tick, db)
             if self._due("restock_sync", 3 * 3600):        # listed offers follow the supplier's stock (no oversell)
