@@ -76,7 +76,8 @@ Walmart seller APIs for offer-by-match and inventory. A target needs supplier st
 returns, an ungated brand (or `brand_approved`), priced at Walmart's reference / MSRP (never above, no undercut: the page is out of stock), and >= $5 profit
 after the 15% referral fee and shipping (>= $2.50 when demand is high, the supplier has 100+ units and Walmart is out or
 nearly out); highest profit lists first. In-stock pages are also joined when demand
-is high (Walmart's Assortment Growth recommendations, or >= 200 reviews at 4.0+ stars), priced $3 under the current price (owner setting `undercut`; less if $3 leaves no profit). Scan + list every 90 minutes, every target that passes (no cap; `restock_batch` > 0 caps a run, `restock_scan_limit` lookups a run, default 300, stops on HTTP 429); every 90 min the
+is high (Walmart's Assortment Growth recommendations, or >= 200 reviews at 4.0+ stars), priced $3 under the current price (owner setting `undercut`; a `list_all` supplier, default for a "pet" supplier,
+skips the demand check and lists its whole catalog; flea/tick pesticides and pet meds are skipped; less if $3 leaves no profit). Scan + list every 90 minutes, every target that passes (no cap; `restock_batch` > 0 caps a run, `restock_scan_limit` lookups a run, default 300, stops on HTTP 429); every 90 min the
 listed offers follow the supplier's stock and drop to 0 before it runs out, and once a week per listing the bot reprices itself
 from real orders (`autotune`): +$1 at 3+ sales a week (never above Walmart's price / MSRP), -$1 for an unsold in-stock
 top seller (never below its minimum-profit floor or $3 under its start price). Never scrape Walmart.

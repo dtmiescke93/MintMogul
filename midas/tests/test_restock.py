@@ -179,3 +179,16 @@ def test_five_dollar_minimum_or_250_for_scarce_high_demand(tmp_path):
     assert ok and plan["min_profit"] == 2.5                     # nearly out counts too
     ok, why, _ = restock.evaluate(dict(thin, cost=17.5, stock=150), dict(oos, reviews=10), db, SUP)
     assert not ok                                               # no demand: back to $5
+
+
+def test_pet_distributor_lists_whole_catalog_but_not_restricted_items(tmp_path):
+    db = _db(tmp_path)
+    pet = dict(SUP, name="Essential Pet Products")
+    item = {"upc": "012345678905", "title": "Orthopedic Dog Bed Large", "brand": "x", "cost": 15.0, "stock": 60,
+            "ship": 6, "msrp": 49.99}
+    quiet = {"found": True, "in_stock": True, "price": 44.99, "msrp": 49.99, "reviews": 3, "rating": 4.0}
+    assert not restock.evaluate(item, quiet, db, SUP)[0]          # other suppliers: low demand skipped
+    ok, _, plan = restock.evaluate(item, quiet, db, pet)
+    assert ok and plan["price"] == 41.99 and plan["profit"] >= 5   # pet catalog: listed, $3 under
+    ok, why, _ = restock.evaluate(dict(item, title="Flea and Tick Collar"), quiet, db, pet)
+    assert not ok and any("restricted" in w for w in why)

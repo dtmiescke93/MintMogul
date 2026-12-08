@@ -1,6 +1,8 @@
 """Restock finder: Walmart listings that are OUT OF STOCK, matched by UPC to distributor stock, offered by us.
 Also in-stock TOP SELLERS (Walmart's high-demand list, or many well-rated reviews): we join the page at its current
 price.
+A supplier marked `list_all` (default for any supplier with "pet" in its name, e.g. Essential Pet Products) lists its whole
+catalog wherever Walmart has the page, in stock or not, with the same $5 minimum and $3-under pricing.
 
 The owner's plan (2026-12-08): find out-of-stock items on Walmart, get the same product from a US distributor at
 wholesale, and put our offer on the existing Walmart page so shoppers can buy it again. 5-10 (or more) at a time.
@@ -37,6 +39,7 @@ import time
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
 MIN_PROFIT = 5.00           # every sale clears at least $5 after Walmart's fee, the item and shipping...
 MIN_PROFIT_SCARCE = 2.50    # ...or $2.50 when demand is high, the supplier has plenty, and Walmart is out or nearly out
+PET_RESTRICTED = ("flea", "tick", "pesticide", "dewormer", "medication", "prescription", " rx", "antibiotic")
 LARGE_STOCK = 100           # supplier units that count as "large inventory"
 MIN_MARGIN = 0.0
 UNDERCUT = 3.0              # in-stock top sellers: this many dollars under the current price
@@ -215,7 +218,10 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
     scarce = wal.get("found") and (not wal.get("in_stock") or wal.get("low_stock"))
     min_profit = MIN_PROFIT_SCARCE if (ok_d and scarce and item["stock"] >= LARGE_STOCK) else MIN_PROFIT
+    whole = bool(sup.get("list_all", "pet" in str(sup.get("name", "")).lower()))   # pet distributor: whole catalog
     if wal.get("found") and wal.get("in_stock"):
+        if whole and not ok_d:
+            ok_d, d_why = True, f"{sup.get('name')} catalog"
         if not ok_d:
             why.append(f"Walmart already has it in stock and {d_why}")
         kind, reason = "topseller", f"in stock but high demand: {d_why}"
@@ -227,6 +233,8 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append("supplier doesn't take returns (Walmart needs a returns path)")
     if brand and brand in GATED and brand not in approved:
         why.append(f"gated brand ({item['brand']}): needs brand approval")
+    if any(w in item["title"].lower() for w in PET_RESTRICTED):
+        why.append("restricted pet item (flea/tick pesticide or medication: needs Walmart approval)")
     ok_g, g_why = guardrails.check_product(item["title"], "", avenue="walmart_gap")
     if not ok_g:
         why.append(f"not allowed: {g_why}")
