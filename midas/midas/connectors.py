@@ -455,6 +455,16 @@ class Walmart(Connector):
     def feed_status(self, feed_id):
         return _req("GET", self.API + f"/feeds/{feed_id}?includeDetails=true", self._h())
 
+    def set_inventory(self, sku, quantity):
+        """How many we can sell right now (the supplier's stock, minus a buffer). 0 = not buyable."""
+        return _req("PUT", self.API + f"/inventory?sku={urllib.parse.quote(str(sku))}", self._h(),
+                    {"sku": str(sku), "quantity": {"unit": "EACH", "amount": int(quantity)}})
+
+    def item_search(self, upc):
+        """Walmart catalog by UPC: the live page, if any (Item Search returns published items only)."""
+        r = _req("GET", self.API + f"/items/walmart/search?upc={urllib.parse.quote(str(upc))}", self._h())
+        return (r.get("items") or [None])[0]
+
     def recommendations(self, limit=50):
         """Assortment Growth: Customer Favorites, new high-demand items and gaps in what's available."""
         r = _req("POST", self.API + "/growth/assortment/recommendations", self._h(),

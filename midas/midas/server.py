@@ -534,6 +534,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/hub/toplists": lambda: __import__("midas.toplists", fromlist=["x"]).summary(get_db()),
                 "/api/hub/programs": lambda: __import__("midas.hub", fromlist=["x"]).programs(get_db()),
                 "/api/hub/distributors": lambda: __import__("midas.hub", fromlist=["x"]).distributors(get_db()),
+                "/api/hub/restock": lambda: {"targets": (get_db().get_setting("restock_targets") or [])[:200],
+                                             "suppliers": [s.get("name") for s in (get_db().get_setting("suppliers") or [])]},
                 "/api/hub/product": lambda: __import__("midas.hub", fromlist=["x"]).product(
                     get_db(), q.get("key", ""), _days(q), q.get("view", "real") != "practice"),
                 "/api/overview": lambda: overview(),

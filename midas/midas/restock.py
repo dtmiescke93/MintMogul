@@ -1,0 +1,289 @@
+"""Restock finder: Walmart listings that are OUT OF STOCK, matched by UPC to distributor stock, offered by us.
+
+The owner's plan (2026-12-08): find out-of-stock items on Walmart, get the same product from a US distributor at
+wholesale, and put our offer on the existing Walmart page so shoppers can buy it again. 5-10 (or more) at a time.
+
+Official data only, never scraping:
+  * Supplier side: each distributor's own product feed (CSV or JSON: UPC, title, brand, wholesale cost, stock).
+  * Walmart side: the affiliate Product Lookup API (walmart.io, by UPC: "Available" / "Not available", price, MSRP)
+    and the seller Item Search API (is the page live at all).
+  * Listing: offer setup by match (MP_ITEM_MATCH) onto the existing page + inventory from the supplier's stock.
+
+Rules every target must pass:
+  * exact same product (UPC match), supplier has >= min_stock units, supplier allows Walmart and takes returns
+    (Walmart requires a returns path), brand not on the gated list, profit after Walmart's referral fee and the
+    supplier's shipping >= $5 and >= 15% of the price, price never above the item's MSRP / Walmart reference price.
+  * Walmart only while it's switched on (sellsites); eBay and Amazon reuse the same matches once their seller
+    connections are in.
+
+    suppliers(db)        -> configured supplier feeds (owner setting `suppliers`)
+    load_feed(sup, get)  -> [{upc, title, brand, cost, stock, ship, supplier}]
+    evaluate(item, wal)  -> (ok, reasons, plan) for one supplier item against Walmart's status
+    scan(db, ...)        -> new targets (queued), the best first
+    tick(db, ...)        -> scan + list up to `restock_batch` targets on Walmart
+    sync(db, ...)        -> keep listed offers' stock in line with the supplier; pull when the supplier runs low
+"""
+import csv
+import io
+import json
+import time
+
+REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
+MIN_PROFIT = 5.0
+MIN_MARGIN = 0.15
+MIN_STOCK = 10              # supplier units before we offer it
+MAX_OFFER_QTY = 10          # never show Walmart more than this (or the supplier's stock minus a buffer)
+BUFFER = 3
+
+# Brands that restrict resellers or often file IP complaints on Walmart / Amazon: skipped unless the owner has a
+# brand approval (owner setting `brand_approved`).
+GATED = {"apple", "nike", "adidas", "pantene", "samsung", "sony", "lego", "disney", "bose", "beats", "dyson", "yeti",
+         "stanley", "under armour", "north face", "the north face", "gucci", "louis vuitton", "rolex", "pandora",
+         "olaplex", "cerave", "neutrogena", "olay", "gillette", "oral-b", "crest", "colgate", "loreal", "l'oreal",
+         "maybelline", "nintendo", "playstation", "xbox", "microsoft", "hp", "canon", "nikon", "gopro", "fitbit",
+         "garmin", "ray-ban", "oakley", "hydro flask", "owala", "lululemon", "the ordinary", "mattel", "hasbro"}
+FIELD_ALIASES = {
+    "upc": ("upc", "upc_code", "gtin", "barcode", "ean", "UPC", "GTIN"),
+    "title": ("title", "name", "product_name", "item_name", "description", "Title", "Name"),
+    "brand": ("brand", "manufacturer", "brand_name", "Brand", "Manufacturer"),
+    "cost": ("cost", "wholesale", "wholesale_price", "price", "dropship_price", "your_price", "Cost", "Price"),
+    "stock": ("stock", "qty", "quantity", "inventory", "available", "qty_available", "Stock", "Quantity"),
+    "ship": ("ship", "shipping", "shipping_cost", "dropship_fee", "Shipping"),
+    "msrp": ("msrp", "map", "retail", "retail_price", "MSRP", "MAP"),
+}
+
+
+def _f(v, d=0.0):
+    try:
+        return float(str(v).replace("$", "").replace(",", "").strip() or d)
+    except (TypeError, ValueError):
+        return d
+
+
+def _pick(row, field):
+    low = {str(k).strip().lower(): v for k, v in row.items()}       # column names in any case
+    for k in FIELD_ALIASES[field]:
+        v = low.get(k.lower())
+        if v not in (None, ""):
+            return v
+    return None
+
+
+def _check_ok(d):
+    """GS1 check digit (UPC-A, EAN-13, GTIN-14): a typo'd or made-up code never matches a Walmart page."""
+    body, chk = d[:-1], int(d[-1])
+    total = sum(int(c) * (3 if i % 2 == 0 else 1) for i, c in enumerate(reversed(body)))
+    return (10 - total % 10) % 10 == chk
+
+
+def upc_norm(v):
+    d = "".join(ch for ch in str(v or "") if ch.isdigit())
+    if not 8 <= len(d) <= 14 or len(d.lstrip("0")) < 6 or not _check_ok(d):
+        return ""
+    return d.lstrip("0").zfill(12) if len(d.lstrip("0")) <= 12 else d.lstrip("0")
+
+
+def suppliers(db):
+    """Owner setting `suppliers`: [{name, feed_url, format: csv|json, auth_secret?, ship?, returns, marketplaces,
+    min_stock?, order_email?}]. Added once the owner has an approved distributor account."""
+    return [s for s in (db.get_setting("suppliers") or []) if s.get("feed_url")]
+
+
+def load_feed(sup, get=None):
+    """One supplier's catalog -> normalized items. `get(url, headers)` returns text (CSV) or a parsed list (JSON)."""
+    from . import config
+    h = {}
+    if sup.get("auth_secret"):
+        h["Authorization"] = f"Bearer {config.secret(sup['auth_secret'])}"
+    if get is None:
+        import urllib.request
+        from .connectors import _ctx
+
+        def get(url, headers):
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60, context=_ctx) as r:
+                return r.read().decode("utf-8", "replace")
+    raw = get(sup["feed_url"], h)
+    if isinstance(raw, str) and (sup.get("format") or "csv") == "csv":
+        rows = list(csv.DictReader(io.StringIO(raw)))
+    else:
+        rows = json.loads(raw) if isinstance(raw, str) else raw
+        if isinstance(rows, dict):
+            rows = rows.get("products") or rows.get("items") or rows.get("data") or []
+    out = []
+    for r in rows:
+        upc = upc_norm(_pick(r, "upc"))
+        if not upc:
+            continue
+        out.append({"upc": upc, "title": str(_pick(r, "title") or "")[:160], "brand": str(_pick(r, "brand") or ""),
+                    "cost": _f(_pick(r, "cost")), "stock": int(_f(_pick(r, "stock"))),
+                    "ship": _f(_pick(r, "ship"), sup.get("ship", 6.0)), "msrp": _f(_pick(r, "msrp")),
+                    "supplier": sup["name"]})
+    return out
+
+
+class WalmartIO:
+    """Walmart's affiliate Product Lookup API (walmart.io): stock status and price by UPC. Needs the owner's
+    walmart.io consumer id + private key (Walmart Creator / affiliate approval)."""
+    URL = "https://developer.api.walmart.com/api-proxy/service/affil/product/v2/items"
+
+    def configured(self):
+        from . import config
+        return bool(config.secret("WALMART_IO_CONSUMER_ID") and config.secret("WALMART_IO_PRIVATE_KEY"))
+
+    def _headers(self):
+        import base64
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from . import config
+        cid = config.secret("WALMART_IO_CONSUMER_ID")
+        ver = config.secret("WALMART_IO_KEY_VERSION") or "1"
+        ts = str(int(time.time() * 1000))
+        key = serialization.load_pem_private_key(config.secret("WALMART_IO_PRIVATE_KEY").replace("\\n", "\n").encode(), None)
+        sig = key.sign(f"{cid}\n{ts}\n{ver}\n".encode(), padding.PKCS1v15(), hashes.SHA256())
+        return {"WM_CONSUMER.ID": cid, "WM_CONSUMER.INTIMESTAMP": ts, "WM_SEC.KEY_VERSION": ver,
+                "WM_SEC.AUTH_SIGNATURE": base64.b64encode(sig).decode(), "Accept": "application/json"}
+
+    def lookup(self, upc, get=None):
+        """-> {found, in_stock, price, msrp, item_id, title} for one UPC."""
+        import urllib.parse
+        from . import config
+        from .connectors import _req
+        q = {"upc": upc}
+        if config.secret("WALMART_IO_PUBLISHER_ID"):
+            q["publisherId"] = config.secret("WALMART_IO_PUBLISHER_ID")
+        r = (get or (lambda u, h: _req("GET", u, h)))(self.URL + "?" + urllib.parse.urlencode(q), self._headers()) or {}
+        items = r.get("items") or []
+        if not items:
+            return {"found": False}
+        it = items[0]
+        return {"found": True, "in_stock": str(it.get("stock") or "").lower() == "available",
+                "price": _f(it.get("salePrice")), "msrp": _f(it.get("msrp")), "item_id": it.get("itemId"),
+                "title": it.get("name") or ""}
+
+
+def evaluate(item, wal, db=None, sup=None):
+    """One supplier item vs Walmart's page -> (ok, reasons, plan). plan: {price, qty, profit, margin, why}."""
+    from . import guardrails
+    why = []
+    sup = sup or {}
+    brand = (item.get("brand") or "").strip().lower()
+    approved = {b.lower() for b in ((db.get_setting("brand_approved") if db else None) or [])}
+    if not wal.get("found"):
+        why.append("not on Walmart (a new page needs full item setup; skipped here)")
+    elif wal.get("in_stock"):
+        why.append("Walmart already has it in stock")
+    if item["stock"] < int(sup.get("min_stock", MIN_STOCK)):
+        why.append(f"supplier has only {item['stock']} units")
+    if "walmart" not in [m.lower() for m in sup.get("marketplaces", ["walmart"])]:
+        why.append("supplier doesn't allow Walmart")
+    if not sup.get("returns", False):
+        why.append("supplier doesn't take returns (Walmart needs a returns path)")
+    if brand and brand in GATED and brand not in approved:
+        why.append(f"gated brand ({item['brand']}): needs brand approval")
+    ok_g, g_why = guardrails.check_product(item["title"], "", avenue="walmart_gap")
+    if not ok_g:
+        why.append(f"not allowed: {g_why}")
+    ref = max(wal.get("price") or 0, 0) or item.get("msrp") or 0
+    ceiling = min(x for x in (wal.get("msrp"), item.get("msrp"), ref) if x) if any((wal.get("msrp"), item.get("msrp"), ref)) else 0
+    if not ceiling:
+        why.append("no reference price (Walmart or MSRP)")
+        return False, why, None
+    price = round(ceiling - 0.01, 2) if ceiling > 1 else ceiling
+    profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
+    margin = round(profit / price, 3) if price else 0
+    if profit < MIN_PROFIT or margin < MIN_MARGIN:
+        why.append(f"profit ${profit:.2f} ({margin:.0%}) under ${MIN_PROFIT:.0f} / {MIN_MARGIN:.0%}")
+    qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
+    plan = {"price": price, "qty": qty, "profit": profit, "margin": margin,
+            "why": "Walmart page out of stock; supplier has it"}
+    return not why, why, plan
+
+
+def scan(db, feeds=None, wio=None, limit=500):
+    """Every configured supplier's catalog against Walmart: new targets, best profit first."""
+    from . import sellsites
+    if not sellsites.on("walmart", db):
+        return {"skipped": "Walmart is on hold"}
+    wio = wio or WalmartIO()
+    if not wio.configured():
+        return {"skipped": "needs walmart.io keys (WALMART_IO_CONSUMER_ID / WALMART_IO_PRIVATE_KEY)"}
+    sups = {s["name"]: s for s in suppliers(db)}
+    feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
+    q = db.get_setting("restock_targets") or []
+    seen = {t["upc"] for t in q}
+    checked = added = 0
+    for name, items in feeds.items():
+        for it in sorted(items, key=lambda x: -x["stock"]):
+            if checked >= limit:
+                break
+            if it["upc"] in seen or it["stock"] < MIN_STOCK:
+                continue
+            checked += 1
+            try:
+                wal = wio.lookup(it["upc"])
+            except Exception as e:  # noqa: BLE001
+                db.log("warn", "restock", f"lookup failed for {it['upc']}: {str(e)[:120]}")
+                continue
+            ok, why, plan = evaluate(it, wal, db, sups.get(name, {}))
+            seen.add(it["upc"])
+            if ok:
+                q.append({**it, "walmart_item_id": wal.get("item_id"), **plan, "status": "queued", "ts": time.time()})
+                added += 1
+    q.sort(key=lambda t: (t["status"] != "queued", -t.get("profit", 0)))
+    db.set_setting("restock_targets", q[:500])
+    db.log("info", "restock", f"checked {checked} supplier items; {added} out-of-stock Walmart pages we can restock")
+    return {"checked": checked, "added": added}
+
+
+def tick(db, wm=None, batch=None, **kw):
+    """Daily: scan, then list the best `restock_batch` queued targets on Walmart (offer by match + stock)."""
+    from . import connectors, sellsites
+    if not sellsites.on("walmart", db):
+        return {"skipped": "Walmart is on hold"}
+    wm = wm or connectors.get("walmart")
+    if not (wm and wm.configured()):
+        return {"skipped": "needs Walmart seller keys (WALMART_CLIENT_ID / WALMART_CLIENT_SECRET)"}
+    res = scan(db, **kw)
+    batch = int(batch or db.get_setting("restock_batch") or 10)
+    q = db.get_setting("restock_targets") or []
+    listed = []
+    for t in [t for t in q if t["status"] == "queued"][:batch]:
+        sku = f"rs-{t['upc']}"
+        try:
+            r = wm.offer_match(sku, t["upc"], t["price"], t["qty"])
+            if hasattr(wm, "set_inventory"):
+                wm.set_inventory(sku, t["qty"])
+            t.update(status="listed", sku=sku, feed_id=(r or {}).get("feed_id"), listed_ts=time.time())
+            listed.append(t["title"][:40])
+        except Exception as e:  # noqa: BLE001
+            t.update(status="error", error=str(e)[:200])
+    db.set_setting("restock_targets", q)
+    if listed:
+        db.log("info", "restock", f"listed {len(listed)} on Walmart: {'; '.join(listed)}")
+    return {**(res if isinstance(res, dict) else {}), "listed": len(listed)}
+
+
+def sync(db, wm=None, feeds=None):
+    """Every few hours: our listed offers follow the supplier's stock; below the minimum they go to 0 (no oversell)."""
+    from . import connectors
+    wm = wm or connectors.get("walmart")
+    q = db.get_setting("restock_targets") or []
+    live = [t for t in q if t["status"] == "listed"]
+    if not live or not (wm and wm.configured() and hasattr(wm, "set_inventory")):
+        return {"synced": 0}
+    sups = {s["name"]: s for s in suppliers(db)}
+    feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
+    stock = {i["upc"]: i for items in feeds.values() for i in items}
+    n = 0
+    for t in live:
+        it = stock.get(t["upc"])
+        qty = 0 if not it or it["stock"] < MIN_STOCK else max(0, min(MAX_OFFER_QTY, it["stock"] - BUFFER))
+        if qty != t.get("qty"):
+            try:
+                wm.set_inventory(t["sku"], qty)
+                t["qty"] = qty
+                n += 1
+            except Exception as e:  # noqa: BLE001
+                db.log("warn", "restock", f"stock update failed for {t['sku']}: {str(e)[:120]}")
+    db.set_setting("restock_targets", q)
+    return {"synced": n}
