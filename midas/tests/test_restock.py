@@ -118,3 +118,16 @@ def test_walmart_slow_down_stops_and_keeps_rest_queued(tmp_path):
     assert r["listed"] == 3
     st = [t["status"] for t in db.get_setting("restock_targets")]
     assert st.count("listed") == 3 and st.count("queued") == 7
+
+
+def test_in_stock_top_sellers_list_at_current_price_low_demand_skipped(tmp_path):
+    db = _db(tmp_path)
+    item = {"upc": "012345678905", "title": "Bamboo Cutting Board Set", "brand": "x", "cost": 9.5, "stock": 120,
+            "ship": 5, "msrp": 34.99}
+    busy = {"found": True, "in_stock": True, "price": 29.97, "msrp": 34.99, "reviews": 1500, "rating": 4.6}
+    ok, why, plan = restock.evaluate(item, busy, db, SUP)
+    assert ok and plan["kind"] == "topseller" and plan["price"] == 29.97 and plan["profit"] > 0
+    ok, why, _ = restock.evaluate(item, dict(busy, reviews=12), db, SUP)
+    assert not ok and any("demand" in w for w in why)
+    ok, _, plan = restock.evaluate(item, dict(busy, reviews=12), db, SUP, hot={"012345678905"})
+    assert ok and "high-demand" in plan["why"]

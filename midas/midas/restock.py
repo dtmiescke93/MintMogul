@@ -1,4 +1,6 @@
 """Restock finder: Walmart listings that are OUT OF STOCK, matched by UPC to distributor stock, offered by us.
+Also in-stock TOP SELLERS (Walmart's high-demand list, or many well-rated reviews): we join the page at its current
+price.
 
 The owner's plan (2026-12-08): find out-of-stock items on Walmart, get the same product from a US distributor at
 wholesale, and put our offer on the existing Walmart page so shoppers can buy it again. 5-10 (or more) at a time.
@@ -12,7 +14,8 @@ Official data only, never scraping:
 Rules every target must pass:
   * exact same product (UPC match), supplier has >= min_stock units, supplier allows Walmart and takes returns
     (Walmart requires a returns path), brand not on the gated list, profit after Walmart's referral fee and the
-    supplier's shipping >= $5 and >= 15% of the price, price never above the item's MSRP / Walmart reference price.
+    supplier's shipping above $0 (highest profit lists first), price never above the item's MSRP / Walmart
+    reference price; an in-stock page also needs high demand and is priced at its current price.
   * Walmart only while it's switched on (sellsites); eBay and Amazon reuse the same matches once their seller
     connections are in.
 
@@ -31,6 +34,8 @@ import time
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
 MIN_PROFIT = 0.01           # any profit over the fees counts; higher-profit targets list first
 MIN_MARGIN = 0.0
+MIN_REVIEWS = 200           # an in-stock page counts as a top seller with this many reviews...
+MIN_RATING = 4.0            # ...at this rating or better (or it's on Walmart's own high-demand list)
 MIN_STOCK = 10              # supplier units before we offer it
 QUEUE_MAX = 5000            # targets kept (queued + listed)
 MAX_OFFER_QTY = 10          # never show Walmart more than this (or the supplier's stock minus a buffer)
@@ -159,10 +164,35 @@ class WalmartIO:
         it = items[0]
         return {"found": True, "in_stock": str(it.get("stock") or "").lower() == "available",
                 "price": _f(it.get("salePrice")), "msrp": _f(it.get("msrp")), "item_id": it.get("itemId"),
-                "title": it.get("name") or ""}
+                "title": it.get("name") or "", "reviews": int(_f(it.get("numReviews"))),
+                "rating": _f(it.get("customerRating"))}
 
 
-def evaluate(item, wal, db=None, sup=None):
+def high_demand(wal, hot=()):
+    """In-stock pages worth joining: Walmart lists the item as a high-demand / Customer Favorite recommendation, or
+    shoppers buy it a lot (many reviews, well rated). -> (bool, reason)"""
+    if wal.get("upc") in hot or str(wal.get("item_id") or "") in hot:
+        return True, "Walmart's high-demand list"
+    if wal.get("reviews", 0) >= MIN_REVIEWS and wal.get("rating", 0) >= MIN_RATING:
+        return True, f"top seller ({wal['reviews']} reviews, {wal['rating']:.1f} stars)"
+    return False, f"not enough demand ({wal.get('reviews', 0)} reviews)"
+
+
+def _hot_set(wm):
+    """GTINs / item ids from Walmart's Assortment Growth recommendations (official high-demand list)."""
+    out = set()
+    try:
+        for r in (wm.recommendations(limit=500) if wm and hasattr(wm, "recommendations") else []) or []:
+            for k in ("gtin", "upc", "itemId", "item_id", "productId"):
+                v = r.get(k) if isinstance(r, dict) else None
+                if v:
+                    out.add(upc_norm(v) or str(v))
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def evaluate(item, wal, db=None, sup=None, hot=()):
     """One supplier item vs Walmart's page -> (ok, reasons, plan). plan: {price, qty, profit, margin, why}."""
     from . import guardrails
     why = []
@@ -171,8 +201,12 @@ def evaluate(item, wal, db=None, sup=None):
     approved = {b.lower() for b in ((db.get_setting("brand_approved") if db else None) or [])}
     if not wal.get("found"):
         why.append("not on Walmart (a new page needs full item setup; skipped here)")
-    elif wal.get("in_stock"):
-        why.append("Walmart already has it in stock")
+    kind, reason = "restock", "Walmart page out of stock; supplier has it"
+    if wal.get("found") and wal.get("in_stock"):
+        ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
+        if not ok_d:
+            why.append(f"Walmart already has it in stock and {d_why}")
+        kind, reason = "topseller", f"in stock but high demand: {d_why}"
     if item["stock"] < int(sup.get("min_stock", MIN_STOCK)):
         why.append(f"supplier has only {item['stock']} units")
     if "walmart" not in [m.lower() for m in sup.get("marketplaces", ["walmart"])]:
@@ -189,20 +223,21 @@ def evaluate(item, wal, db=None, sup=None):
     if not ceiling:
         why.append("no reference price (Walmart or MSRP)")
         return False, why, None
-    # The page is out of stock, so no one to undercut: price at the ceiling (Walmart's own price / MSRP), never above,
-    # so Walmart's price-reasonableness check doesn't unpublish it.
-    price = round(ceiling, 2)
+    # Out of stock: no one to undercut, so price at the ceiling (Walmart's own price / MSRP), never above, so
+    # Walmart's price-reasonableness check doesn't unpublish it. In stock: match the current price to compete for
+    # the Buy Box without starting a price war.
+    price = round(min(ceiling, wal.get("price") or ceiling) if kind == "topseller" else ceiling, 2)
     profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
     margin = round(profit / price, 3) if price else 0
     if profit < MIN_PROFIT or margin < MIN_MARGIN:
         why.append(f"no profit after fees and shipping (${profit:.2f})")
     qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
     plan = {"price": price, "qty": qty, "profit": profit, "margin": margin,
-            "why": "Walmart page out of stock; supplier has it"}
+            "kind": kind, "why": reason}
     return not why, why, plan
 
 
-def scan(db, feeds=None, wio=None, limit=None):
+def scan(db, feeds=None, wio=None, limit=None, wm=None):
     """Every configured supplier's catalog against Walmart: new targets, best profit first.
 
     Checks up to `restock_scan_limit` items a run (default 1200; runs 4x a day, about Walmart's daily lookup
@@ -215,6 +250,7 @@ def scan(db, feeds=None, wio=None, limit=None):
         return {"skipped": "needs walmart.io keys (WALMART_IO_CONSUMER_ID / WALMART_IO_PRIVATE_KEY)"}
     sups = {s["name"]: s for s in suppliers(db)}
     feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
+    hot = _hot_set(wm)
     q = db.get_setting("restock_targets") or []
     seen = {t["upc"] for t in q}
     limit = int(limit or db.get_setting("restock_scan_limit") or 1200)
@@ -238,14 +274,14 @@ def scan(db, feeds=None, wio=None, limit=None):
                     break
                 db.log("warn", "restock", f"lookup failed for {it['upc']}: {str(e)[:120]}")
                 continue
-            ok, why, plan = evaluate(it, wal, db, sups.get(name, {}))
+            ok, why, plan = evaluate(it, wal, db, sups.get(name, {}), hot)
             seen.add(it["upc"])
             if ok:
                 q.append({**it, "walmart_item_id": wal.get("item_id"), **plan, "status": "queued", "ts": time.time()})
                 added += 1
     q.sort(key=lambda t: (t["status"] != "queued", -t.get("profit", 0)))
     db.set_setting("restock_targets", q[:QUEUE_MAX])
-    db.log("info", "restock", f"checked {checked} supplier items; {added} out-of-stock Walmart pages we can restock")
+    db.log("info", "restock", f"checked {checked} supplier items; {added} to list (out-of-stock pages + in-stock top sellers)")
     return {"checked": checked, "added": added}
 
 
@@ -259,7 +295,7 @@ def tick(db, wm=None, batch=None, **kw):
     wm = wm or connectors.get("walmart")
     if not (wm and wm.configured()):
         return {"skipped": "needs Walmart seller keys (WALMART_CLIENT_ID / WALMART_CLIENT_SECRET)"}
-    res = scan(db, **kw)
+    res = scan(db, wm=wm, **kw)
     batch = int(batch or db.get_setting("restock_batch") or 0)
     q = db.get_setting("restock_targets") or []
     todo = [t for t in q if t["status"] == "queued"]
