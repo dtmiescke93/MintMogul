@@ -127,9 +127,9 @@ def test_in_stock_top_sellers_list_at_current_price_low_demand_skipped(tmp_path)
     busy = {"found": True, "in_stock": True, "price": 29.97, "msrp": 34.99, "reviews": 1500, "rating": 4.6}
     ok, why, plan = restock.evaluate(item, busy, db, SUP)
     assert ok and plan["kind"] == "topseller" and plan["price"] == 26.97 and plan["profit"] > 0   # $3 under
-    tight = dict(item, cost=20.0)   # $3 off would lose money: cut only as far as still profitable
+    tight = dict(item, cost=14.0)   # $3 off would break the $5 minimum: cut only as far as it holds
     ok, _, plan = restock.evaluate(tight, busy, db, SUP)
-    assert ok and 26.97 < plan["price"] <= 29.97 and plan["profit"] > 0
+    assert ok and 26.97 < plan["price"] <= 29.97 and plan["profit"] >= 5
     ok, why, _ = restock.evaluate(item, dict(busy, reviews=12), db, SUP)
     assert not ok and any("demand" in w for w in why)
     ok, _, plan = restock.evaluate(item, dict(busy, reviews=12), db, SUP, hot={"012345678905"})
@@ -160,3 +160,22 @@ def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_p
     t = {x["sku"]: x for x in db.get_setting("restock_targets")}
     assert t["hot"]["sold"] == 3 and t["oos"]["price"] == 32.99
     assert restock.autotune(db, wm, now=old + 9 * 86400)["repriced"] == 0     # once a week per listing
+
+
+def test_five_dollar_minimum_or_250_for_scarce_high_demand(tmp_path):
+    db = _db(tmp_path)
+    item = {"upc": "012345678905", "title": "Bamboo Cutting Board Set", "brand": "x", "cost": 15.0, "stock": 40,
+            "ship": 5, "msrp": 29.99}
+    oos = {"found": True, "in_stock": False, "price": 29.99, "msrp": 29.99, "reviews": 900, "rating": 4.5}
+    ok, why, _ = restock.evaluate(item, oos, db, SUP)          # $5.49 profit at 29.99: passes $5
+    assert ok
+    thin = dict(item)
+    ok, why, _ = restock.evaluate(dict(thin, cost=17.5), oos, db, SUP)
+    assert not ok and any("$5.00 minimum" in w for w in why)    # small supplier stock: $5 rule
+    ok, _, plan = restock.evaluate(dict(thin, cost=17.5, stock=150), oos, db, SUP)
+    assert ok and plan["min_profit"] == 2.5                     # high demand + 150 units + Walmart out
+    low = dict(oos, in_stock=True, low_stock=True, price=31.99)
+    ok, _, plan = restock.evaluate(dict(thin, cost=17.5, stock=150), low, db, SUP)
+    assert ok and plan["min_profit"] == 2.5                     # nearly out counts too
+    ok, why, _ = restock.evaluate(dict(thin, cost=17.5, stock=150), dict(oos, reviews=10), db, SUP)
+    assert not ok                                               # no demand: back to $5

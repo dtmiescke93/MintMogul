@@ -14,7 +14,8 @@ Official data only, never scraping:
 Rules every target must pass:
   * exact same product (UPC match), supplier has >= min_stock units, supplier allows Walmart and takes returns
     (Walmart requires a returns path), brand not on the gated list, profit after Walmart's referral fee and the
-    supplier's shipping above $0 (highest profit lists first), price never above the item's MSRP / Walmart
+    supplier's shipping >= $5, or >= $2.50 for a high-demand item the supplier has 100+ of while Walmart is
+    out or nearly out (highest profit lists first), price never above the item's MSRP / Walmart
     reference price; an in-stock page also needs high demand and is priced $3 under the current price
     (less if $3 leaves no profit).
   * Walmart only while it's switched on (sellsites); eBay and Amazon reuse the same matches once their seller
@@ -34,7 +35,9 @@ import json
 import time
 
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
-MIN_PROFIT = 0.01           # any profit over the fees counts; higher-profit targets list first
+MIN_PROFIT = 5.00           # every sale clears at least $5 after Walmart's fee, the item and shipping...
+MIN_PROFIT_SCARCE = 2.50    # ...or $2.50 when demand is high, the supplier has plenty, and Walmart is out or nearly out
+LARGE_STOCK = 100           # supplier units that count as "large inventory"
 MIN_MARGIN = 0.0
 UNDERCUT = 3.0              # in-stock top sellers: this many dollars under the current price
 SELLING_WELL = 3            # sales in a week that earn a $1 price raise
@@ -167,7 +170,9 @@ class WalmartIO:
         if not items:
             return {"found": False}
         it = items[0]
-        return {"found": True, "in_stock": str(it.get("stock") or "").lower() == "available",
+        st = str(it.get("stock") or "").strip().lower()
+        return {"found": True, "in_stock": st not in ("", "not available", "out of stock"),
+                "low_stock": st in ("limited supply", "last few items", "low stock", "limited"),
                 "price": _f(it.get("salePrice")), "msrp": _f(it.get("msrp")), "item_id": it.get("itemId"),
                 "title": it.get("name") or "", "reviews": int(_f(it.get("numReviews"))),
                 "rating": _f(it.get("customerRating"))}
@@ -207,8 +212,10 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     if not wal.get("found"):
         why.append("not on Walmart (a new page needs full item setup; skipped here)")
     kind, reason = "restock", "Walmart page out of stock; supplier has it"
+    ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
+    scarce = wal.get("found") and (not wal.get("in_stock") or wal.get("low_stock"))
+    min_profit = MIN_PROFIT_SCARCE if (ok_d and scarce and item["stock"] >= LARGE_STOCK) else MIN_PROFIT
     if wal.get("found") and wal.get("in_stock"):
-        ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
         if not ok_d:
             why.append(f"Walmart already has it in stock and {d_why}")
         kind, reason = "topseller", f"in stock but high demand: {d_why}"
@@ -235,16 +242,16 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     if kind == "topseller":
         cur = min(ceiling, wal.get("price") or ceiling)
         cut = float((db.get_setting("undercut") if db else None) or UNDERCUT)
-        floor = (item["cost"] + item["ship"] + MIN_PROFIT) / (1 - REFERRAL)   # lowest price that still profits
+        floor = (item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)   # lowest price that keeps the minimum
         price = round(max(cur - cut, min(cur, -(-floor * 100 // 1) / 100)), 2)
     profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
     margin = round(profit / price, 3) if price else 0
-    if profit < MIN_PROFIT or margin < MIN_MARGIN:
-        why.append(f"no profit after fees and shipping (${profit:.2f})")
+    if profit < min_profit or margin < MIN_MARGIN:
+        why.append(f"profit ${profit:.2f} under the ${min_profit:.2f} minimum")
     qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
-    floor = round(-(-((item["cost"] + item["ship"] + MIN_PROFIT) / (1 - REFERRAL)) * 100 // 1) / 100, 2)
+    floor = round(-(-((item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)) * 100 // 1) / 100, 2)
     plan = {"price": price, "qty": qty, "profit": profit, "margin": margin, "ceiling": round(ceiling, 2),
-            "floor": floor, "start_price": price, "cost": item["cost"], "ship": item["ship"],
+            "floor": floor, "min_profit": min_profit, "start_price": price, "cost": item["cost"], "ship": item["ship"],
             "kind": kind, "why": reason}
     return not why, why, plan
 
@@ -361,7 +368,7 @@ def sync(db, wm=None, feeds=None):
 def autotune(db, wm, now=None):
     """The bot adjusts prices on its own, once a week per listing, from real Walmart orders:
       * selling well (>= SELLING_WELL sales that week): +$1, never above Walmart's price / MSRP (more profit);
-      * an in-stock top seller with no sales that week: -$1 to win the sale, never below the break-even floor and
+      * an in-stock top seller with no sales that week: -$1 to win the sale, never below the $5 / $2.50 minimum-profit floor and
         never more than MAX_EXTRA_CUT below where it started.
     Out-of-stock pages with no sales are left alone (no one is cheaper; a lower price wouldn't help)."""
     now = now or time.time()
