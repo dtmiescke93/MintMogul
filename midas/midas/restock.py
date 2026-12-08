@@ -29,8 +29,8 @@ import json
 import time
 
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
-MIN_PROFIT = 5.0
-MIN_MARGIN = 0.15
+MIN_PROFIT = 0.01           # any profit over the fees counts; higher-profit targets list first
+MIN_MARGIN = 0.0
 MIN_STOCK = 10              # supplier units before we offer it
 QUEUE_MAX = 5000            # targets kept (queued + listed)
 MAX_OFFER_QTY = 10          # never show Walmart more than this (or the supplier's stock minus a buffer)
@@ -189,11 +189,13 @@ def evaluate(item, wal, db=None, sup=None):
     if not ceiling:
         why.append("no reference price (Walmart or MSRP)")
         return False, why, None
-    price = round(ceiling - 0.01, 2) if ceiling > 1 else ceiling
+    # The page is out of stock, so no one to undercut: price at the ceiling (Walmart's own price / MSRP), never above,
+    # so Walmart's price-reasonableness check doesn't unpublish it.
+    price = round(ceiling, 2)
     profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
     margin = round(profit / price, 3) if price else 0
     if profit < MIN_PROFIT or margin < MIN_MARGIN:
-        why.append(f"profit ${profit:.2f} ({margin:.0%}) under ${MIN_PROFIT:.0f} / {MIN_MARGIN:.0%}")
+        why.append(f"no profit after fees and shipping (${profit:.2f})")
     qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
     plan = {"price": price, "qty": qty, "profit": profit, "margin": margin,
             "why": "Walmart page out of stock; supplier has it"}
