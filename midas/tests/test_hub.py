@@ -58,7 +58,7 @@ def test_overview_keeps_real_and_practice_apart_and_lists_every_store(db):
     for must in ("Gumroad", "Amazon KDP", "Northvale store", "Amazon Associates", "eBay", "Etsy", "Walmart"):
         assert must in names                                     # every store shows, set up or not
     g = next(s for s in real["stores"] if s["store"] == "Gumroad")
-    assert g["status"] == "Live" and g["listings"] == 1 and g["orders"] == 2 and g["revenue"] == 15.98
+    assert g["status"] == "On hold" and g["listings"] == 1 and g["orders"] == 2 and g["revenue"] == 15.98  # owner's focus: 4 sites
     assert real["sales"][0]["store"] == "Gumroad"
     assert any("finished book" in n["title"] for n in real["needs"])  # Winter Fun is finished but not listed
     practice = hub.overview(db, 7, real=False)

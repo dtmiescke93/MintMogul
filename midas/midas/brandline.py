@@ -72,6 +72,8 @@ def _line():
     return out
 
 
+from . import sellsites  # noqa: E402
+
 LINE = _line()
 _BY_TITLE = {p["title"].lower(): p for p in LINE}
 
@@ -116,12 +118,12 @@ def _description(p):
     return f"{brand}. {body}"
 
 
-def _shops(get):
+def _shops(get, db=None):
     """Every Printify store on a marketplace that's on, one per marketplace (the Northvale-named one when there are two)."""
     pick = {}
     for x in get("https://api.printify.com/v1/shops.json") or []:
         ch = str(x.get("sales_channel") or "").lower()
-        if ch in ("", "disconnected"):
+        if ch in ("", "disconnected") or not sellsites.on(ch, db):   # held sites (TikTok, Pop-Up...) get nothing
             continue
         key = ch if ch != "custom_integration" else f"custom-{x['id']}"
         old = pick.get(key)
@@ -155,7 +157,7 @@ def tick(db, limit=len(LINE), make=None, shops=None):
         from .connectors import Printify, _req
         pf = Printify()
         h = {"Authorization": f"Bearer {config.secret('PRINTIFY_TOKEN')}"}
-        shops = shops if shops is not None else _shops(lambda u: _req("GET", u, h))
+        shops = shops if shops is not None else _shops(lambda u: _req("GET", u, h), db)
         make = make or pf.create_listing
     if not shops:
         return {"skipped": "no Printify store is connected to a marketplace"}

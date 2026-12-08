@@ -282,8 +282,9 @@ class Engine:
         if s["price_testing"]:
             g("pricing", self.price_tests)
         g("creatives", self.manage_creatives)
-        if not self.lab and (s["factory_enabled"] or s["video_ads"]):
-            g("studio", self.studio_cycle)
+        from . import sellsites
+        if not self.lab and (s["factory_enabled"] or s["video_ads"]) and sellsites.on("factory", db):
+            g("studio", self.studio_cycle)                   # on hold while the owner focuses on 4 marketplaces
         g("skills", self.run_skills)
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)

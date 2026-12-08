@@ -60,3 +60,10 @@ midas/midas/linkdrop.py): own listings become a book's Buy link or their own pro
 else's product goes to the commission lane and its quality bar. Amazon pages are never fetched; Gumroad and Printify
 are read through their APIs only. Background work runs at low CPU priority and the public server answers "busy" at once
 while MIDAS is stuck, so the site stays up.
+
+
+## Selling sites: the owner's focus (midas/sellsites.py)
+Walmart, Amazon, eBay and Etsy are ON. Every other selling site (Gumroad, Payhip, Lulu, Shopify, TikTok Shop, the
+Printify Pop-Up store, the direct storefront, the YouTube channel studio, the book/video factory) is ON HOLD: code,
+connections and data stay as a backup, but nothing is built, listed or published for them. `sellsites.on(site, db)`
+is the one check; the owner setting `sell_sites` (a list) overrides ON. Anything new that sells somewhere must ask it.

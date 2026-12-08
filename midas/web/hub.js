@@ -295,7 +295,7 @@ function wireToplists() {
 }
 async function programsPage() {
   const d = await api("api/hub/programs");
-  return d.sites.map(g => `<section class="card panel"><div class="panel-h"><div><h2>${esc(g.site)}</h2><div class="sub">${g.programs.filter(p => p.ready).length} of ${g.programs.length} worth joining now</div></div>${g.programs[0].link ? `<a class="btn sm" href="${esc(g.programs[0].link)}" target="_blank" rel="noopener">Open ${esc(g.site)}</a>` : ""}</div>
+  return d.sites.map(g => `<section class="card panel"><div class="panel-h"><div><h2>${esc(g.site)}</h2><div class="sub">${g.on_hold ? "On hold: kept for later" : `${g.programs.filter(p => p.ready).length} of ${g.programs.length} worth joining now`}</div></div>${g.programs[0].link ? `<a class="btn sm" href="${esc(g.programs[0].link)}" target="_blank" rel="noopener">Open ${esc(g.site)}</a>` : ""}</div>
     <div class="list">${g.programs.map(p => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(p.program)}</b><br><span class="muted" style="font-size:13px">${esc(p.what)} · ${esc(p.cost)}</span></span><span class="chip ${p.ready ? "live" : "none"}">${p.ready ? "Ready to join" : "Later"}</span></div>`).join("")}</div></section>`).join("");
 }
 async function distributorsPage() {

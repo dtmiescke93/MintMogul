@@ -181,8 +181,11 @@ def stores(db, days=7, real=True, money=None, tr=None):
         ("Northvale storefront (direct)", None, _storefront_status(),
          "Direct checkout for digital products and APIs (paid in USDC to your wallet)."),
     ]
+    from . import sellsites
     rows, seen = [], set()
     for name, listings, status, note in reg:
+        if sellsites.label(name, db):                    # kept for later, not selling now
+            status, note = "On hold", "Kept for later. Your focus: Walmart, Amazon, eBay and Etsy."
         m = money["stores"].get(name, {})
         c = None if name == "Northvale store" else clicks.get(CLICK_LABEL.get(name, name))
         rows.append({"store": name, "status": status, "live": status in ("Live", "Connected"), "listings": listings,
@@ -193,7 +196,7 @@ def stores(db, days=7, real=True, money=None, tr=None):
         if name not in seen:
             rows.append({"store": name, "status": "Live", "live": True, "listings": None, "clicks_in": clicks.get(name),
                          "visits": None, "orders": m["orders"], "revenue": round(m["revenue"], 2), "note": ""})
-    rows.sort(key=lambda r: (not r["live"], -r["revenue"]))
+    rows.sort(key=lambda r: (-r["revenue"], not r["live"]))   # money first, even from a site now on hold
     return rows
 
 
@@ -324,9 +327,11 @@ def programs(db):
         link = SIGNUP.get(r["program"]) or SIGNUP.get(r["site"])
         out.setdefault(r["site"], []).append({"program": r["program"], "what": r["what"], "cost": r["cost"],
                                               "ready": r["qualifies"], "how": r["how"], "link": link})
-    order = ["Amazon", "eBay", "Walmart", "Etsy", "TikTok", "Printify", "Gumroad"]
-    return {"sites": [{"site": k, "programs": v} for k, v in sorted(out.items(), key=lambda kv: (
-        order.index(kv[0]) if kv[0] in order else 99, kv[0]))]}
+    from . import sellsites
+    order = ["Walmart", "Amazon", "eBay", "Etsy", "TikTok", "Printify", "Gumroad"]
+    return {"sites": [{"site": k, "programs": v, "on_hold": bool(sellsites.label(k, db))}
+                      for k, v in sorted(out.items(), key=lambda kv: (bool(sellsites.label(kv[0], db)),
+                                                                      order.index(kv[0]) if kv[0] in order else 99, kv[0]))]}
 
 
 def distributors(db, limit=60):
