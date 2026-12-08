@@ -29,6 +29,7 @@ Rules every target must pass:
     scan(db, ...)        -> new targets (queued), the best first
     tick(db, ...)        -> scan + list every queued target on Walmart (no cap; `restock_batch` > 0 caps)
     sync(db, ...)        -> keep listed offers' stock in line with the supplier; pull when the supplier runs low
+    market(db, wm)       -> every 90 min: re-read each listed page's price; stay `undercut` under the competition
     autotune(db, wm)     -> weekly per listing, from real orders: +$1 if selling well, -$1 for an unsold top seller
 """
 import csv
@@ -260,6 +261,8 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     floor = round(-(-((item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)) * 100 // 1) / 100, 2)
     plan = {"price": price, "qty": qty, "profit": profit, "margin": margin, "ceiling": round(ceiling, 2),
             "floor": floor, "min_profit": min_profit, "start_price": price, "cost": item["cost"], "ship": item["ship"],
+            "msrp_cap": min([x for x in (wal.get("msrp"), item.get("msrp")) if x] or [0]) or None,
+            "comp": (wal.get("price") or None) if kind == "topseller" else None, "bump": 0.0,
             "kind": kind, "why": reason}
     return not why, why, plan
 
@@ -369,8 +372,66 @@ def sync(db, wm=None, feeds=None):
             except Exception as e:  # noqa: BLE001
                 db.log("warn", "restock", f"stock update failed for {t['sku']}: {str(e)[:120]}")
     db.set_setting("restock_targets", q)
+    m = market(db, wm)
     tuned = autotune(db, wm)
-    return {"synced": n, "repriced": tuned.get("repriced", 0)}
+    return {"synced": n, "repriced": m.get("repriced", 0) + tuned.get("repriced", 0)}
+
+
+def _cut(db):
+    return float((db.get_setting("undercut") if db else None) or UNDERCUT)
+
+
+def price_for(t, cut=UNDERCUT):
+    """A listing's price from the market + its own sales history (bump):
+    competitor on the page -> their price - cut + bump, never above their price or the MSRP;
+    no competitor (out of stock) -> Walmart's / MSRP price; never below the minimum-profit floor."""
+    cap = t.get("msrp_cap") or float("inf")
+    comp = t.get("comp")
+    ceiling = min(cap, comp) if comp else min(cap, t.get("ceiling") or t["price"])
+    bump = max(-MAX_EXTRA_CUT, min(cut, t.get("bump", 0.0)))
+    base = (comp - cut) if comp else ceiling
+    return round(max(t.get("floor", 0), min(ceiling, base + bump)), 2)
+
+
+def market(db, wm, wio=None, limit=None, now=None):
+    """Every 90 min: re-read each listed page's price from Walmart (oldest-checked first) so prices follow the market.
+    A price that isn't ours is the competition: we go `undercut` under it, climbing when they raise and following when
+    they drop (never under our minimum). When the shown price is ours we're the cheapest and can't see sellers above
+    us, so the last competitor price stands and weekly sales raises (autotune) do the climbing."""
+    now = now or time.time()
+    wio = wio or WalmartIO()
+    q = db.get_setting("restock_targets") or []
+    live = sorted([t for t in q if t["status"] == "listed"], key=lambda t: t.get("market_ts", 0))
+    if not live or not wio.configured() or not hasattr(wm, "set_price"):
+        return {"repriced": 0}
+    cut, n = _cut(db), 0
+    for t in live[:int(limit or db.get_setting("restock_scan_limit") or 300)]:
+        try:
+            wal = wio.lookup(t["upc"])
+        except Exception as e:  # noqa: BLE001
+            if "429" in str(e):
+                break
+            continue
+        t["market_ts"] = now
+        shown = wal.get("price") if wal.get("found") else None
+        if shown and wal.get("in_stock") and abs(shown - t["price"]) > 0.01:
+            t["comp"] = shown                     # someone else holds the page's price
+            if t.get("kind") == "restock":
+                t["kind"] = "topseller"           # out-of-stock page got a new seller: compete for it
+        if wal.get("msrp"):
+            t["msrp_cap"] = min(t.get("msrp_cap") or wal["msrp"], wal["msrp"])
+        new = price_for(t, cut)
+        if new != t["price"]:
+            try:
+                wm.set_price(t["sku"], new)
+                db.log("info", "restock", f"market price {t['title'][:40]} ${t['price']:.2f} -> ${new:.2f}")
+                t["price"] = new
+                t["profit"] = round(new * (1 - REFERRAL) - t.get("cost", 0) - t.get("ship", 0), 2)
+                n += 1
+            except Exception as e:  # noqa: BLE001
+                db.log("warn", "restock", f"price update failed for {t['sku']}: {str(e)[:120]}")
+    db.set_setting("restock_targets", q)
+    return {"repriced": n}
 
 
 def autotune(db, wm, now=None):
@@ -403,11 +464,12 @@ def autotune(db, wm, now=None):
         since = t.get("price_ts") or t.get("listed_ts") or now
         if now - since < 7 * 86400:
             continue
-        price, new = t["price"], t["price"]
+        price = t["price"]
         if t["week_sales"] >= SELLING_WELL:
-            new = min(t.get("ceiling", price), round(price + 1, 2))
+            t["bump"] = min(_cut(db), t.get("bump", 0.0) + 1)
         elif t["week_sales"] == 0 and t.get("kind") == "topseller":
-            new = max(t.get("floor", price), round(t.get("start_price", price) - MAX_EXTRA_CUT, 2), round(price - 1, 2))
+            t["bump"] = max(-MAX_EXTRA_CUT, t.get("bump", 0.0) - 1)
+        new = price_for(t, _cut(db)) if "floor" in t else price
         t["price_ts"], t["week_sales"] = now, 0
         if new != price:
             try:

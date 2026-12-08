@@ -141,8 +141,8 @@ def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_p
     old = 1_000_000.0
     base = {"status": "listed", "qty": 5, "listed_ts": old, "cost": 9.5, "ship": 5, "title": "x", "upc": "u"}
     db.set_setting("restock_targets", [
-        dict(base, sku="hot", kind="restock", price=30.0, ceiling=34.99, floor=17.07, start_price=30.0),
-        dict(base, sku="cold", kind="topseller", price=26.97, ceiling=29.97, floor=26.5, start_price=26.97),
+        dict(base, sku="hot", kind="topseller", price=26.97, ceiling=29.97, comp=29.97, floor=17.07, start_price=26.97),
+        dict(base, sku="cold", kind="topseller", price=26.97, ceiling=29.97, comp=29.97, floor=26.5, start_price=26.97),
         dict(base, sku="oos", kind="restock", price=32.99, ceiling=32.99, floor=17.07, start_price=32.99)])
 
     class WM(FakeWM):
@@ -156,7 +156,7 @@ def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_p
 
     wm = WM()
     r = restock.autotune(db, wm, now=old + 8 * 86400)
-    assert wm.prices == {"hot": 31.0, "cold": 26.5} and r["repriced"] == 2   # cold stops at break-even
+    assert wm.prices == {"hot": 27.97, "cold": 26.5} and r["repriced"] == 2   # cold stops at its minimum
     t = {x["sku"]: x for x in db.get_setting("restock_targets")}
     assert t["hot"]["sold"] == 3 and t["oos"]["price"] == 32.99
     assert restock.autotune(db, wm, now=old + 9 * 86400)["repriced"] == 0     # once a week per listing
@@ -192,3 +192,31 @@ def test_pet_distributor_lists_whole_catalog_but_not_restricted_items(tmp_path):
     assert ok and plan["price"] == 41.99 and plan["profit"] >= 5   # pet catalog: listed, $3 under
     ok, why, _ = restock.evaluate(dict(item, title="Flea and Tick Collar"), quiet, db, pet)
     assert not ok and any("restricted" in w for w in why)
+
+
+def test_market_follows_competition_up_and_down_within_limits(tmp_path):
+    db = _db(tmp_path)
+    base = {"status": "listed", "qty": 5, "cost": 9.5, "ship": 5, "title": "x", "upc": "012345678905",
+            "kind": "topseller", "floor": 22.95, "msrp_cap": 39.99, "bump": 0.0}
+    db.set_setting("restock_targets", [dict(base, sku="a", price=26.97, comp=29.97, ceiling=29.97)])
+
+    class IO(FakeIO):
+        shown = 34.99
+
+        def lookup(self, upc):
+            return {"found": True, "in_stock": True, "price": self.shown, "msrp": 39.99}
+
+    class WM(FakeWM):
+        prices = {}
+
+        def set_price(self, sku, p):
+            self.prices[sku] = p
+
+    io, wm = IO(), WM()
+    restock.market(db, wm, wio=io)
+    assert wm.prices["a"] == 31.99                     # they raised to 34.99: we climb, still $3 under
+    io.shown = 24.0
+    restock.market(db, wm, wio=io)
+    assert wm.prices["a"] == 22.95                     # they dropped hard: we stop at our minimum-profit floor
+    io.shown = 22.95                                   # the shown price is ours: competitor price stands
+    assert restock.market(db, wm, wio=io)["repriced"] == 0
