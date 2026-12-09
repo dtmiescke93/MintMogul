@@ -39,7 +39,7 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   out-of-stock pages at Walmart's price, in-stock top sellers $3 under; market-following + weekly sales tuning;
   anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,
   research picks, $15-$50, profit.
-- Research teams (midas/research_teams.py): midnight / 6 am / noon / 6 pm Central, one site per slot; official
+- Research teams (midas/research_teams.py): midnight / 6 am / noon / 6 pm Central, all four sites each time (~$0.25/day of Composio search); official
   APIs + any informative page (seller pages first, trusted data next; never Amazon/Walmart shopping pages, Google,
   YC, Crunchbase); kept in the brain (lessons, market intel, restock keywords). Dashboard: Research page.
 - Brand line (Northvale Coffee Co / Candle Company + mugs, tumblers, pet) via Printify; affiliate Top 10s on FB/IG/

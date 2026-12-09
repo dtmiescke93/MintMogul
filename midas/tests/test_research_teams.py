@@ -46,10 +46,10 @@ def test_untrusted_brain_output_is_ignored_when_not_json(tmp_path, monkeypatch):
     assert r["winning_products"] and r["edge"] == []
 
 
-def test_rotation_and_sites_without_keys_skip_safely(tmp_path, monkeypatch):
+def test_every_slot_runs_all_four_sites_and_missing_keys_skip_safely(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
-    seen = [rt.tick(db, search=lambda q: [], ebay=lambda q, limit=50: [])["channel"] for _ in range(4)]
-    assert seen == ["walmart", "amazon", "ebay", "etsy"]
+    r = rt.tick(db, search=lambda q: [], ebay=lambda q, limit=50: [])
+    assert [s["channel"] for s in r["sites"]] == ["walmart", "amazon", "ebay", "etsy"]
 
 
 def test_restock_lists_research_picks_after_walmart_picks():

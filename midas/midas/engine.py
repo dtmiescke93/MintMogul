@@ -245,7 +245,7 @@ class Engine:
                 from . import restock
                 g("restock_sync", restock.sync, db)
             from . import research_teams
-            if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: one site per slot
+            if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: all four sites
                 g("research_teams", research_teams.tick, db)
             if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
                 from . import scout_teams

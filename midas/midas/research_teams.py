@@ -1,4 +1,5 @@
-"""Research teams: one team per selling site (Walmart, Amazon, eBay, Etsy). Each run, one team:
+"""Research teams: one team per selling site (Walmart, Amazon, eBay, Etsy). At midnight, 6 am, noon and 6 pm Central
+every team runs:
 
   1. MARKET  reads the site's own official API for every focus niche: what sells, at what price, how many sellers,
              who the top sellers are (eBay Browse API, walmart.io Search, Etsy Open API / Keepa through bestsellers).
@@ -27,7 +28,7 @@ from . import config
 CHANNELS = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy"}
 FOCUS = ["aging in place home safety", "strength training equipment", "pet supplies", "replacement water filters",
          "portable power station", "robot vacuum accessories", "smart lighting", "kitchen meal prep"]
-SLOTS = (0, 6, 12, 18)            # owner: midnight, 6 am, noon, 6 pm Central, one site per slot, repeating
+SLOTS = (0, 6, 12, 18)            # owner: midnight, 6 am, noon, 6 pm Central; all four sites every slot
 # Any page with real information is read: news, data firms, seller guides, and each site's OWN seller pages
 # (Walmart Marketplace Learn, Sell on Amazon, eBay/Etsy seller centers). Never shopping pages of Amazon/Walmart
 # (their terms forbid bots there), never Google results, YC or Crunchbase (owner rule).
@@ -239,11 +240,13 @@ def matches(title, db=None, words=None):
 
 
 def tick(db, channel=None, **kw):
-    """One team per run, rotating Walmart -> Amazon -> eBay -> Etsy (one per slot: midnight, 6, noon, 6 Central)."""
-    order = list(CHANNELS)
-    ch = channel or order[int(db.get_setting("research_next") or 0) % len(order)]
+    """Every slot (midnight, 6 am, noon, 6 pm Central) all four teams run: Walmart, Amazon, eBay, Etsy."""
     if not channel:
-        db.set_setting("research_next", (order.index(ch) + 1) % len(order))
+        return {"sites": [run_site(db, ch, **kw) for ch in CHANNELS]}
+    return run_site(db, channel, **kw)
+
+
+def run_site(db, ch, **kw):
     mk = market(db, ch, ebay=kw.get("ebay"), wio=kw.get("wio"))
     pages = web(ch, search=kw.get("search"), db=db)
     rep = study(db, ch, mk, pages, ask=kw.get("ask"))

@@ -88,8 +88,8 @@ from real orders (`autotune`): +$1 at 3+ sales a week (never above Walmart's pri
 top seller (never below its minimum-profit floor or $3 under its start price). Never scrape Walmart.
 
 ## Research teams (midas/research_teams.py)
-One team per selling site (Walmart, Amazon, eBay, Etsy); one team runs per slot at midnight, 6 am, noon and 6 pm
-Central (`research_teams.due`), rotating, so each site is studied daily. MARKET: the site's official API per focus niche (setting `research_focus`; eBay Browse API with
+One team per selling site (Walmart, Amazon, eBay, Etsy); all four teams run at midnight, 6 am, noon and 6 pm Central
+(`research_teams.due`), so every site is studied 4 times a day. MARKET: the site's official API per focus niche (setting `research_focus`; eBay Browse API with
 seller names, walmart.io Search, Etsy / Keepa via bestsellers; Amazon has no product API until 3 Associates sales).
 WEB: Tavily search (own TAVILY_API_KEY, else TAVILY_SEARCH through the owner's Composio, ~$0.004/search; setting
 `research_web=off` stops it) reads any page with real information: the site's own seller pages first (OFFICIAL), then
