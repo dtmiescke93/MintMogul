@@ -328,6 +328,8 @@ async function researchPage() {
     return `<section class="card panel"><div class="panel-h"><h2>${names[k]}</h2><span class="muted">${ago(s.ts)} · ${(s.sources || []).length} pages</span></div>
     <b>Selling now</b><ul>${proven}</ul>${tr ? `<b>Trends</b><ul>${tr}</ul>` : ""}
     <b>Top sellers</b><ul>${top.length ? top.map(t => `<li>${esc(t.name)} <span class="muted">${t.runs} runs</span></li>`).join("") : L(s.top_sellers)}</ul>
+    ${(s.restock_leads || []).length ? `<b>Out of stock on Walmart, high demand</b><ul>${s.restock_leads.slice(0, 8).map(x => `<li>${esc(x.title)} <span class="muted">${num(x.reviews)} reviews · ${x.rating}★</span></li>`).join("")}</ul>` : ""}
+    ${Object.keys(s.lists || {}).length ? `<b>Store lists read</b><div class="sub muted">${Object.entries(s.lists).map(([k, v]) => `${esc(k)}: ${v.length}`).join(" · ")}</div>` : ""}
     <b>Their weak spots</b><ul>${L(s.weaknesses)}</ul><b>Our edge${s.council_moves ? " (council-checked)" : ""}</b><ul>${L(s.council_moves || s.edge)}</ul></section>`; }).join("");
 }
 const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };

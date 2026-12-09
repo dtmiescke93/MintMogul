@@ -103,4 +103,9 @@ paid Composio Tavily only if `research_budget_usd` > 0. POPULAR ONLY (owner): a 
 pages + site API demand) must reach `research_min_demand` (4); only popular products reach `research_popular`, the
 restock demand gate (`popular()`), cross-store, focus growth and lessons. Keeps: `research` table, market-intel signals, lessons in
 DATA/knowledge/research.jsonl (hq.learn adds them to every agent's prompts), `research_keywords` (restock rank right
-after Walmart's own picks). Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.
+after Walmart's own picks). Store lists (midas/demand_feeds.py, free, from our server): Amazon Best Sellers / Movers & Shakers / Most Wished
+For / Hot New Releases (8 categories), Walmart best sellers + search per niche with reviews, seller and STOCK STATUS
+(`restock_leads` = out of stock with 200+ reviews at 4.0+, also demand proof for restock), eBay "N sold" counts, Etsy
+Bestseller badges, Google Trends + Slickdeals. They count in the demand score (`on_lists`, +2 each, max +4) and fill
+Walmart's market rows when walmart.io keys are missing. Block/CAPTCHA pages return [] (never worked around).
+Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

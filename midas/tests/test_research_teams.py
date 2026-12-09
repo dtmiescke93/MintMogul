@@ -1,5 +1,6 @@
 import json
 
+from midas import demand_feeds as df
 from midas import research_teams as rt
 from midas import restock
 from midas.db import DB
@@ -11,6 +12,8 @@ def _db(tmp_path, monkeypatch):
     monkeypatch.setattr(rt, "google", lambda q, n=10, fetch=None: [])
     monkeypatch.setattr(rt, "bing", lambda q, n=10, fetch=None: [])
     monkeypatch.setattr(rt, "PAUSE", 0)
+    monkeypatch.setattr(df, "_get", lambda url, fetch=None: (fetch or (lambda u: (_ for _ in ()).throw(
+        RuntimeError("offline"))))(url))
     db = DB(str(tmp_path / "t.db"), quiet=True)
     db.set_setting("research_focus", ["shower chair", "resistance bands"])
     return db
@@ -186,3 +189,40 @@ def test_top_search_pages_google_and_bing_merged_in_rank_order():
     assert [x["url"] for x in merged] == ["https://www.marketplacepulse.com/a", "https://news.example/c",
                                          "https://shop.example/b"]
     assert rt.google("q", fetch=lambda u, h: "<html>Our systems have detected unusual traffic</html>") == []
+
+
+AMZ = ('<div id="gridItemRoot"><div data-asin="B0ABCDEF12"><img alt="Adjustable Dumbbell Set 25 lb" src="x"></div></div>'
+       '<div id="gridItemRoot"><div data-asin="B0ABCDEF13"><img alt="Grab Bar for Bathroom Shower" src="y"></div></div>')
+WAL = ('<script id="__NEXT_DATA__" type="application/json">' + json.dumps({"props": {"items": [
+    {"usItemId": "1", "name": "Shower Chair with Arms", "numberOfReviews": 3100, "averageRating": 4.6,
+     "availabilityStatusV2": {"value": "OUT_OF_STOCK"}, "sellerName": "VIVE", "price": 39.99},
+    {"usItemId": "2", "name": "Bath Mat", "numberOfReviews": 40, "averageRating": 4.1,
+     "availabilityStatusV2": {"value": "IN_STOCK"}, "sellerName": "Walmart.com", "price": 9.99}]}}) + "</script>")
+EBAY = ('<ul><li class="s-item s-item__pl-on-bottom"><div class="s-item__title"><span role="heading">Resistance '
+        'Bands Set 5 pack</span></div><span class="s-item__quantitySold">1,204 sold</span></li></ul>')
+
+
+def test_store_lists_parse_and_blocks_return_nothing():
+    a = df.amazon_list("movers-and-shakers", "sporting-goods", fetch=lambda u: AMZ)
+    assert [x["signal"] for x in a] == ["mover", "mover"] and a[0]["title"] == "Adjustable Dumbbell Set 25 lb"
+    w = df.walmart_page("https://www.walmart.com/search?q=x", "instock", fetch=lambda u: WAL, niche="shower chair")
+    assert w[0]["out_of_stock"] and w[0]["reviews"] == 3100 and w[0]["seller"] == "VIVE" and w[1]["signal"] == "instock"
+    assert df.restock_leads(w)[0]["title"] == "Shower Chair with Arms"       # empty shelf + proven demand
+    e = df.ebay(["resistance bands"], fetch=lambda u: EBAY)
+    assert e[0]["sold"] == 1204
+    assert df.amazon_list("bestsellers", "kitchen", fetch=lambda u: "<html>Robot Check: enter the captcha</html>") == []
+
+
+def test_store_lists_feed_demand_leads_and_walmart_market(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    lists = df.walmart_page("u", "instock", fetch=lambda u: WAL, niche="shower chair") + [
+        {"title": "Shower Chair with Arms and Back", "store": "amazon", "signal": "bestseller", "url": "a"}]
+    rep = {"winning_products": ["shower chair with arms"], "top_sellers": [], "tactics": [], "weaknesses": [],
+           "edge": []}
+    r = rt.run_site(db, "walmart", search=lambda q, domains=None: [], feeds=lambda ch: lists, ask=lambda p: rep,
+                    extract=lambda u, q="": {})
+    assert r["niches"] == 1                                    # Walmart market from its own pages (no walmart.io)
+    x = r["proven"][0]
+    assert x["on_lists"] >= 2 and x["popular"]                  # best-seller list + empty shelf with reviews
+    assert db.get_setting("restock_leads")[0]["reviews"] == 3100
+    assert rt.popular("VIVE Shower Chair with Arms, Padded", db)

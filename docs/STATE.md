@@ -42,7 +42,8 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   4.0+, Walmart high-demand list, or research-proven popular) — pet catalog included (owner 2026-12-09).
 - Research teams v2 (midas/research_teams.py): all four sites at midnight/6/noon/6 Central; APIs + any page (no
   site rules), niche drill-downs, full-text deep reads, council-checked edge moves, evidence/confidence, trends,
-  seller tracking, cross-store winners that grow the focus list. Free by default (searches + page reads on our Fly server); paid search only if research_budget_usd > 0. Only popular, high-demand products count. Dashboard:
+  seller tracking, cross-store winners that grow the focus list; store lists (Amazon best sellers/movers/wished/new,
+  Walmart best sellers + stock status -> restock_leads, eBay sold counts, Etsy bestsellers, Google Trends, Slickdeals). Free by default (searches + page reads on our Fly server); paid search only if research_budget_usd > 0. Only popular, high-demand products count. Dashboard:
   Research page.
 - Brand line (Northvale Coffee Co / Candle Company + mugs, tumblers, pet) via Printify; affiliate Top 10s on FB/IG/
   Pinterest.
