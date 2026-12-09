@@ -9,3 +9,5 @@ __pycache__/
 cycle.json
 
 data/
+
+graphify-out/

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo '=== Project memory (docs/STATE.md) ===' && cat docs/STATE.md && echo && echo '=== Recent sessions (docs/SESSION_LOG.md, newest last) ===' && tail -n 80 docs/SESSION_LOG.md 2>/dev/null; if [ -f graphify-out/GRAPH_REPORT.md ]; then echo; echo '=== Code map (graphify-out/GRAPH_REPORT.md, top) ==='; head -n 60 graphify-out/GRAPH_REPORT.md; fi; true"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo '=== Project memory (docs/STATE.md) ===' && cat docs/STATE.md && echo && echo '=== Recent sessions (docs/SESSION_LOG.md, newest last) ===' && tail -n 80 docs/SESSION_LOG.md 2>/dev/null; if [ -f docs/CODE_MAP.md ]; then echo; echo '=== Code map (docs/CODE_MAP.md, top; full graph: ops/graph_query.py) ==='; head -n 60 docs/CODE_MAP.md; fi; true"
           }
         ]
       }

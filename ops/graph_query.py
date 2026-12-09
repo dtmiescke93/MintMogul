@@ -4,7 +4,16 @@ import json
 import sys
 from pathlib import Path
 
-g = json.loads((Path(__file__).resolve().parent.parent / "graphify-out" / "graph.json").read_text())
+import subprocess
+
+root = Path(__file__).resolve().parent.parent
+local = root / "graphify-out" / "graph.json"
+if local.exists():
+    g = json.loads(local.read_text())
+else:      # the workflow publishes the full graph to the code-map branch
+    subprocess.run(["git", "-C", str(root), "fetch", "-q", "origin", "code-map"], check=False)
+    g = json.loads(subprocess.run(["git", "-C", str(root), "show", "origin/code-map:graph.json"], capture_output=True,
+                                  text=True, check=True).stdout)
 nodes = {n.get("id"): n for n in g.get("nodes", [])}
 edges = g.get("links") or g.get("edges") or []
 q, hops = (sys.argv[1] if len(sys.argv) > 1 else "").lower(), int(sys.argv[2]) if len(sys.argv) > 2 else 1

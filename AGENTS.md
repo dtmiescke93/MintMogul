@@ -169,4 +169,5 @@ fallback), GSAP 3.12.5 page arrival, tilt cards, living conic borders, aurora ba
   (`hub.brain`: stores, research winners, top sellers, cross-store winners, next winners, companies, products,
   distributors with fit verdicts, categories). Search, type filters, tap to fly + connections panel.
 - graphify (free, open source) maps the code: `.github/workflows/graphify.yml` runs `graphify extract . --code-only`
-  offline on every push and commits `graphify-out/` (GRAPH_REPORT.md shown at session start; `ops/graph_query.py`).
+  offline on every push: report -> docs/CODE_MAP.md (shown at session start), full graph.json/graph.html -> `code-map`
+  branch (force-replaced, no history growth); query with `ops/graph_query.py`.
