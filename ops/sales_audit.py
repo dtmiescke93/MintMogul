@@ -219,6 +219,22 @@ try:
 except Exception as e:  # noqa: BLE001
     print("  search check:", str(e)[:150])
 
+section("Store lists reachable from the server")
+try:
+    from midas import demand_feeds as _df
+    _df.PAUSE = 0.5
+    for _name, _fn in (("amazon movers", lambda: _df.amazon(cats=["kitchen"], kinds=["movers-and-shakers"])),
+                       ("walmart", lambda: _df.walmart(["shower chair"])), ("ebay sold", lambda: _df.ebay(["resistance bands"])),
+                       ("etsy", lambda: _df.etsy(["knit scarf"])), ("trends+deals", _df.trends)):
+        try:
+            _r = _fn()
+            print(f"  {_name}: {len(_r)} items", [x["title"][:50] for x in _r[:2]],
+                  f"oos={sum(1 for x in _r if x.get('out_of_stock'))}" if _name == "walmart" else "")
+        except Exception as e:  # noqa: BLE001
+            print(f"  {_name}: error {str(e)[:120]}")
+except Exception as e:  # noqa: BLE001
+    print("  lists check:", str(e)[:150])
+
 section("Public routes")
 base = "http://127.0.0.1:8080"
 for p in ("/", "/books/", "/candles/", "/midas/login", "/robots.txt"):
