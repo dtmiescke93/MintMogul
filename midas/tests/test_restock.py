@@ -243,3 +243,11 @@ def test_store_wide_daily_cap_on_price_changes(tmp_path):
     for i in range(5):
         restock._apply_price(db, wm, {"sku": str(i), "title": "x", "price": 30.0}, 27.0, now)
     assert wm.n == 2
+
+
+def test_rank_walmart_picks_then_sweet_spot_then_profit():
+    q = [{"status": "queued", "profit": 40, "sweet_spot": False},
+         {"status": "queued", "profit": 6, "sweet_spot": True},
+         {"status": "queued", "profit": 5, "walmart_pick": True},
+         {"status": "listed", "profit": 99, "walmart_pick": True}]
+    assert [t["profit"] for t in sorted(q, key=restock.rank)] == [5, 6, 40, 99]

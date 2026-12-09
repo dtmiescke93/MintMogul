@@ -43,6 +43,7 @@ MIN_PROFIT_SCARCE = 2.50    # ...or $2.50 when demand is high, the supplier has 
 PET_RESTRICTED = ("flea", "tick", "pesticide", "dewormer", "medication", "prescription", " rx", "antibiotic")
 LARGE_STOCK = 100           # supplier units that count as "large inventory"
 MIN_MARGIN = 0.0
+SWEET_LO, SWEET_HI = 15.0, 50.0   # price band listed first
 UNDERCUT = 3.0              # in-stock top sellers: this many dollars under the current price
 REPRICE_GAP = 86400         # anti-churn: one price change per listing per day at most
 MIN_PRICE_MOVE = 1.00       # ignore competitor moves under $1
@@ -267,8 +268,15 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
             "floor": floor, "min_profit": min_profit, "start_price": price, "cost": item["cost"], "ship": item["ship"],
             "msrp_cap": min([x for x in (wal.get("msrp"), item.get("msrp")) if x] or [0]) or None,
             "comp": (wal.get("price") or None) if kind == "topseller" else None, "bump": 0.0,
-            "kind": kind, "why": reason}
+            "kind": kind, "why": reason, "walmart_pick": d_why == "Walmart's high-demand list",
+            "sweet_spot": SWEET_LO <= price <= SWEET_HI}
     return not why, why, plan
+
+
+def rank(t):
+    """Listing order (strategy, 2026-12-08): queued first; Walmart's own high-demand picks (Assortment Growth /
+    Customer Favorites) first; then the $15-$50 sweet spot (sells steadily, fewer price wars); then highest profit."""
+    return (t.get("status") != "queued", not t.get("walmart_pick"), not t.get("sweet_spot"), -t.get("profit", 0))
 
 
 def scan(db, feeds=None, wio=None, limit=None, wm=None):
@@ -313,7 +321,7 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
             if ok:
                 q.append({**it, "walmart_item_id": wal.get("item_id"), **plan, "status": "queued", "ts": time.time()})
                 added += 1
-    q.sort(key=lambda t: (t["status"] != "queued", -t.get("profit", 0)))
+    q.sort(key=rank)
     db.set_setting("restock_targets", q[:QUEUE_MAX])
     db.log("info", "restock", f"checked {checked} supplier items; {added} to list (out-of-stock pages + in-stock top sellers)")
     return {"checked": checked, "added": added}

@@ -75,7 +75,8 @@ supplier feeds (owner setting `suppliers`), walmart.io affiliate lookup (WALMART
 Walmart seller APIs for offer-by-match and inventory. A target needs supplier stock >= 10, Walmart allowed, supplier
 returns, an ungated brand (or `brand_approved`), priced at Walmart's reference / MSRP (never above, no undercut: the page is out of stock), and >= $5 profit
 after the 15% referral fee and shipping (>= $2.50 when demand is high, the supplier has 100+ units and Walmart is out or
-nearly out); highest profit lists first. In-stock pages are also joined when demand
+nearly out); listing order: Walmart's own high-demand picks, then the
+$15-$50 sweet spot, then highest profit (`rank`). In-stock pages are also joined when demand
 is high (Walmart's Assortment Growth recommendations, or >= 200 reviews at 4.0+ stars), priced $3 under the current price (owner setting `undercut`; a `list_all` supplier, default for a "pet" supplier,
 skips the demand check and lists its whole catalog; flea/tick pesticides and pet meds are skipped; less if $3 leaves no profit). Scan + list every 90 minutes, every target that passes (no cap; `restock_batch` > 0 caps a run, `restock_scan_limit` lookups a run, default 300, stops on HTTP 429); every 90 min the
 listed offers follow the supplier's stock and drop to 0 before it runs out and re-read the page's price (`market`):
