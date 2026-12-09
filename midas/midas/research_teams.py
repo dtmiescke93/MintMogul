@@ -4,9 +4,9 @@ every team runs:
   1. MARKET  reads the site's own official API for every focus niche: what sells, at what price, how many sellers,
              who the top sellers are (eBay Browse API, walmart.io Search, Etsy Open API / Keepa through bestsellers).
              Amazon has no product API for us until 3 Associates sales, so its team uses the web step only.
-  2. WEB     searches the web (Tavily, own key or through the owner's Composio) for any page with real information:
-             the site's own seller pages first, then data firms and news, then seller guides. Never Amazon/Walmart
-             shopping pages (their terms forbid bots), Google results, YC or Crunchbase.
+  2. WEB     searches the web (Tavily, own key or through the owner's Composio) and reads any page with real
+             information, incl. the stores' own pages (best-seller lists, seller guides); official pages first, then
+             data firms and news, then everything else. No site rules (owner, 2026-12-09).
   3. STUDY   the free brain turns both into: winning products, who the top sellers are, what they do, where they're
              weak, and the edge we can take with our model (no inventory, US distributors, $3 under, 90-min stock sync).
   4. KEEP    the brain keeps it: market-intel signals (hunter, council, scouts see them), a lesson every agent gets in
@@ -29,11 +29,8 @@ CHANNELS = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "E
 FOCUS = ["aging in place home safety", "strength training equipment", "pet supplies", "replacement water filters",
          "portable power station", "robot vacuum accessories", "smart lighting", "kitchen meal prep"]
 SLOTS = (0, 6, 12, 18)            # owner: midnight, 6 am, noon, 6 pm Central; all four sites every slot
-# Any page with real information is read: news, data firms, seller guides, and each site's OWN seller pages
-# (Walmart Marketplace Learn, Sell on Amazon, eBay/Etsy seller centers). Never shopping pages of Amazon/Walmart
-# (their terms forbid bots there), never Google results, YC or Crunchbase (owner rule).
-BLOCKED = ("google.", "ycombinator.", "crunchbase.")
-SHOP_PAGES = re.compile(r"(^|\.)(amazon|walmart)\.com/(dp/|gp/|s\?|ip/|search|browse|cp/|stores/|b/|[^/]+/dp/)", re.I)
+# Owner (2026-12-09): any page may be read, no site rules. Pages come back through the search API (Tavily); the bot
+# itself never logs in anywhere, solves CAPTCHAs or gets around a site's blocks.
 OFFICIAL = {"walmart": ["marketplacelearn.walmart.com", "marketplace.walmart.com", "corporate.walmart.com"],
             "amazon": ["sell.amazon.com", "aboutamazon.com", "sellercentral.amazon.com"],
             "ebay": ["ebay.com", "community.ebay.com", "investors.ebayinc.com"],
@@ -52,8 +49,7 @@ def focus(db):
 def _tavily(query, n=6, domains=None):
     """Tavily web search: own TAVILY_API_KEY if set, else Tavily through the owner's Composio account
     (TAVILY_SEARCH, about $0.004 a search on the Composio wallet; setting research_web=off turns it off)."""
-    args = {"query": query, "max_results": n, "search_depth": "basic",
-            "exclude_domains": ["google.com", "ycombinator.com", "crunchbase.com"]}
+    args = {"query": query, "max_results": n, "search_depth": "basic"}
     if domains:
         args["include_domains"] = domains
     key = config.secret("TAVILY_API_KEY")
@@ -82,15 +78,7 @@ def due(db, now=None):
 
 
 def _usable(url):
-    """Seller/corporate pages of Amazon and Walmart are fine; their shopping site (www.amazon.com, www.walmart.com,
-    incl. best-seller lists) never is."""
-    u = (url or "").lower()
-    host = re.sub(r"^https?://", "", u).split("/")[0].split(":")[0]
-    if not u or any(b in u for b in BLOCKED) or SHOP_PAGES.search(u):
-        return False
-    if host.endswith(("amazon.com", "walmart.com")):
-        return any(host == d or host.endswith("." + d) for ch in ("walmart", "amazon") for d in OFFICIAL[ch])
-    return True
+    return bool(url)
 
 
 def web(ch, search=None, db=None):

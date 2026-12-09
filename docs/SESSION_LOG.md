@@ -21,3 +21,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
 - Deployed 4dc98f5 at 2026-12-09 13:10 UTC (research teams live; first run right after deploy, then midnight/6/noon/6 Central).
 - First research run (Walmart, 13:07 UTC): 16 sources (mostly Walmart seller pages), 8 winners, 8 edges. Fixed: www.walmart.com best-sellers page slipped through; now only Amazon/Walmart seller+corporate hosts are read.
 - Owner: all four research teams run every 6 h (midnight/6/noon/6 Central), not one site per slot.
+- Owner: research may read any page, no site rules (Amazon/Walmart store pages, Google etc. allowed via search API).

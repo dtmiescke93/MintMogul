@@ -27,10 +27,10 @@ def test_ebay_team_end_to_end_keeps_research_in_the_brain(tmp_path, monkeypatch)
     rep = {"winning_products": ["shower chair with arms"], "top_sellers": [{"name": "bigseller", "strategy": "bundles"}],
            "tactics": ["bundles"], "weaknesses": ["slow shipping"], "edge": ["ship from US distributors in 2 days"]}
     r = rt.tick(db, "ebay", ebay=fake_ebay, search=fake_search, ask=lambda p: rep)
-    assert r["niches"] == 2 and r["articles"] == 1                     # amazon.com page never read
+    assert r["niches"] == 2 and r["articles"] == 2                     # any page is read
     m = db.q("SELECT data FROM research WHERE channel='ebay'")
     data = json.loads(m[0]["data"])
-    assert data["market"][0]["sellers"][0] == "bigseller" and "amazon.com" not in json.dumps(data["sources"])
+    assert data["market"][0]["sellers"][0] == "bigseller"
     lesson = json.loads(rt.LESSONS.read_text().splitlines()[-1])
     assert lesson["id"] == "research-ebay" and "ship from US distributors" in lesson["tool"]["steps"][0]
     assert {"shower", "chair"} <= rt.keywords(db)
@@ -59,7 +59,7 @@ def test_restock_lists_research_picks_after_walmart_picks():
     assert [t["profit"] for t in sorted(q, key=restock.rank)] == [5, 6, 40]
 
 
-def test_reads_official_seller_pages_first_never_shopping_pages():
+def test_reads_any_page_official_seller_pages_first():
     def s(q, domains=None):
         return [{"url": "https://www.walmart.com/ip/123", "title": "shop", "content": "x"},
                 {"url": "https://www.amazon.com/Some-Thing/dp/B0X", "title": "shop", "content": "x"},
@@ -68,8 +68,8 @@ def test_reads_official_seller_pages_first_never_shopping_pages():
                 {"url": "https://www.marketplacepulse.com/articles/a", "title": "data", "content": "x"},
                 {"url": "https://marketplacelearn.walmart.com/guides/x", "title": "official", "content": "x"}]
     urls = [p["url"] for p in rt.web("walmart", search=s)]
-    assert urls[0].startswith("https://marketplacelearn.walmart.com") and "marketplacepulse" in urls[1]
-    assert not any("/ip/" in u or "/dp/" in u or "www.walmart.com" in u for u in urls)
+    assert urls[0].startswith("https://marketplacelearn.walmart.com") and any("marketplacepulse" in u for u in urls[:3])
+    assert any("/ip/" in u for u in urls) and any("best-sellers" in u for u in urls)
 
 
 def test_runs_at_midnight_6_noon_6_central_once_per_slot(tmp_path, monkeypatch):
