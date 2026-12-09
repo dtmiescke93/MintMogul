@@ -244,8 +244,8 @@ class Engine:
             if self._due("restock_sync", 90 * 60):         # listed offers follow the supplier's stock (no oversell)
                 from . import restock
                 g("restock_sync", restock.sync, db)
-            if self._due("research_teams", 6 * 3600):      # one site's research team per run: Walmart/Amazon/eBay/Etsy
-                from . import research_teams
+            from . import research_teams
+            if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: one site per slot
                 g("research_teams", research_teams.tick, db)
             if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
                 from . import scout_teams

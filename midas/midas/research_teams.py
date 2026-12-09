@@ -3,8 +3,9 @@
   1. MARKET  reads the site's own official API for every focus niche: what sells, at what price, how many sellers,
              who the top sellers are (eBay Browse API, walmart.io Search, Etsy Open API / Keepa through bestsellers).
              Amazon has no product API for us until 3 Associates sales, so its team uses the web step only.
-  2. WEB     searches the web (Tavily API) for articles and reports on best sellers and top-seller strategies on that
-             site. Amazon.com, Walmart.com, Google, YC and Crunchbase pages are never read (owner rule).
+  2. WEB     searches the web (Tavily, own key or through the owner's Composio) for any page with real information:
+             the site's own seller pages first, then data firms and news, then seller guides. Never Amazon/Walmart
+             shopping pages (their terms forbid bots), Google results, YC or Crunchbase.
   3. STUDY   the free brain turns both into: winning products, who the top sellers are, what they do, where they're
              weak, and the edge we can take with our model (no inventory, US distributors, $3 under, 90-min stock sync).
   4. KEEP    the brain keeps it: market-intel signals (hunter, council, scouts see them), a lesson every agent gets in
@@ -26,7 +27,19 @@ from . import config
 CHANNELS = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy"}
 FOCUS = ["aging in place home safety", "strength training equipment", "pet supplies", "replacement water filters",
          "portable power station", "robot vacuum accessories", "smart lighting", "kitchen meal prep"]
-BLOCKED = ("amazon.", "walmart.", "google.", "ycombinator.", "crunchbase.")
+SLOTS = (0, 6, 12, 18)            # owner: midnight, 6 am, noon, 6 pm Central, one site per slot, repeating
+# Any page with real information is read: news, data firms, seller guides, and each site's OWN seller pages
+# (Walmart Marketplace Learn, Sell on Amazon, eBay/Etsy seller centers). Never shopping pages of Amazon/Walmart
+# (their terms forbid bots there), never Google results, YC or Crunchbase (owner rule).
+BLOCKED = ("google.", "ycombinator.", "crunchbase.")
+SHOP_PAGES = re.compile(r"(^|\.)(amazon|walmart)\.com/(dp/|gp/|s\?|ip/|search|browse|cp/|stores/|b/|[^/]+/dp/)", re.I)
+OFFICIAL = {"walmart": ["marketplacelearn.walmart.com", "marketplace.walmart.com", "corporate.walmart.com"],
+            "amazon": ["sell.amazon.com", "aboutamazon.com", "sellercentral.amazon.com"],
+            "ebay": ["ebay.com", "community.ebay.com", "investors.ebayinc.com"],
+            "etsy": ["etsy.com", "community.etsy.com", "investors.etsy.com"]}
+TRUSTED = ("marketplacepulse", "digitalcommerce360", "emarketer", "circana", "nielseniq", "pymnts", "modernretail",
+           "retaildive", "reuters", "cnbc", "bloomberg", "wsj", "statista", "mckinsey", "americanpetproducts", "junglescout",
+           "helium10", "sellerapp", "marketplace", "seller")
 LESSONS = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "knowledge" / "research.jsonl"
 STOP = {"and", "for", "the", "with", "set", "pack", "best", "top", "new", "home", "products", "product"}
 
@@ -35,35 +48,69 @@ def focus(db):
     return db.get_setting("research_focus") or FOCUS
 
 
-def _tavily(query, n=6):
+def _tavily(query, n=6, domains=None):
+    """Tavily web search: own TAVILY_API_KEY if set, else Tavily through the owner's Composio account
+    (TAVILY_SEARCH, about $0.004 a search on the Composio wallet; setting research_web=off turns it off)."""
+    args = {"query": query, "max_results": n, "search_depth": "basic",
+            "exclude_domains": ["google.com", "ycombinator.com", "crunchbase.com"]}
+    if domains:
+        args["include_domains"] = domains
     key = config.secret("TAVILY_API_KEY")
-    if not key:
+    if key:
+        req = urllib.request.Request("https://api.tavily.com/search", data=json.dumps({"api_key": key, **args}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read()).get("results") or []
+    from . import gmail_composio
+    ok, data = gmail_composio.execute("TAVILY_SEARCH", args)
+    if not ok or not isinstance(data, dict):
         return []
-    body = {"api_key": key, "query": query, "max_results": n, "search_depth": "basic",
-            "exclude_domains": ["amazon.com", "walmart.com", "google.com", "ycombinator.com", "crunchbase.com"]}
-    req = urllib.request.Request("https://api.tavily.com/search", data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read()).get("results") or []
+    return (data.get("response_data") or data).get("results") or []
 
 
-def web(ch, search=None):
-    """Articles about what sells on this site and how its top sellers win. -> [{title, url, text}]"""
+def due(db, now=None):
+    """True once per slot: midnight, 6 am, noon and 6 pm Central (a missed slot runs at the next engine check)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    t = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Chicago"))
+    key = f"{t:%Y-%m-%d}-{max(h for h in SLOTS if h <= t.hour)}"
+    if db.get_setting("research_slot") == key:
+        return False
+    db.set_setting("research_slot", key)
+    return True
+
+
+def _usable(url):
+    u = (url or "").lower()
+    return bool(u) and not any(b in u for b in BLOCKED) and not SHOP_PAGES.search(u)
+
+
+def web(ch, search=None, db=None):
+    """Pages with real information on what sells on this site and how its top sellers win: the site's own seller
+    pages first, then trusted data/news, then other articles. -> [{title, url, text, official}]"""
+    if db is not None and str(db.get_setting("research_web") or "on").lower() == "off":
+        return []
     name, yr = CHANNELS[ch], time.strftime("%Y")
-    qs = [f"best selling products on {name} {yr}", f"top {name} sellers strategy {yr}",
-          f"how successful {name} sellers win more sales pricing listings"]
+    qs = [(f"{name} sellers best practices top categories {yr}", OFFICIAL[ch]),
+          (f"best selling products on {name} {yr}", None), (f"top {name} sellers strategy {yr}", None),
+          (f"how successful {name} sellers win more sales pricing listings", None)]
     out, seen = [], set()
-    for q in qs:
+    for q, dom in qs:
         try:
-            for r in (search or _tavily)(q):
-                url = r.get("url") or ""
-                if url in seen or any(b in url.lower() for b in BLOCKED):
-                    continue
-                seen.add(url)
-                out.append({"title": (r.get("title") or "")[:160], "url": url, "text": (r.get("content") or "")[:900]})
+            hits = search(q, domains=dom) if search else _tavily(q, domains=dom)
+        except TypeError:
+            hits = search(q)
         except Exception:
             continue
-    return out[:15]
+        for r in hits or []:
+            url = r.get("url") or ""
+            if url in seen or not _usable(url):
+                continue
+            seen.add(url)
+            out.append({"title": (r.get("title") or "")[:160], "url": url, "text": (r.get("content") or "")[:900],
+                        "official": any(d in url for d in OFFICIAL[ch])})
+    out.sort(key=lambda p: (not p["official"], not any(t in p["url"] for t in TRUSTED)))
+    return out[:16]
 
 
 def market(db, ch, ebay=None, wio=None):
@@ -185,13 +232,13 @@ def matches(title, db=None, words=None):
 
 
 def tick(db, channel=None, **kw):
-    """One team per run, rotating Walmart -> Amazon -> eBay -> Etsy (every 6 h, so each site daily)."""
+    """One team per run, rotating Walmart -> Amazon -> eBay -> Etsy (one per slot: midnight, 6, noon, 6 Central)."""
     order = list(CHANNELS)
     ch = channel or order[int(db.get_setting("research_next") or 0) % len(order)]
     if not channel:
         db.set_setting("research_next", (order.index(ch) + 1) % len(order))
     mk = market(db, ch, ebay=kw.get("ebay"), wio=kw.get("wio"))
-    pages = web(ch, search=kw.get("search"))
+    pages = web(ch, search=kw.get("search"), db=db)
     rep = study(db, ch, mk, pages, ask=kw.get("ask"))
     if mk or pages:
         remember(db, ch, mk, pages, rep)

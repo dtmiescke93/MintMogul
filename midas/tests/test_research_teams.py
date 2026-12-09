@@ -57,3 +57,23 @@ def test_restock_lists_research_picks_after_walmart_picks():
     q = [{"status": "queued", "profit": 40}, {"status": "queued", "profit": 6, "research_pick": True},
          {"status": "queued", "profit": 5, "walmart_pick": True}]
     assert [t["profit"] for t in sorted(q, key=restock.rank)] == [5, 6, 40]
+
+
+def test_reads_official_seller_pages_first_never_shopping_pages():
+    def s(q, domains=None):
+        return [{"url": "https://www.walmart.com/ip/123", "title": "shop", "content": "x"},
+                {"url": "https://www.amazon.com/Some-Thing/dp/B0X", "title": "shop", "content": "x"},
+                {"url": "https://randomblog.example/post", "title": "blog", "content": "x"},
+                {"url": "https://www.marketplacepulse.com/articles/a", "title": "data", "content": "x"},
+                {"url": "https://marketplacelearn.walmart.com/guides/x", "title": "official", "content": "x"}]
+    urls = [p["url"] for p in rt.web("walmart", search=s)]
+    assert urls[0].startswith("https://marketplacelearn.walmart.com") and "marketplacepulse" in urls[1]
+    assert not any("/ip/" in u or "/dp/" in u for u in urls)
+
+
+def test_runs_at_midnight_6_noon_6_central_once_per_slot(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    noon_ct = 1796839200          # 2026-12-09 12:00 CST
+    assert rt.due(db, noon_ct + 60) and not rt.due(db, noon_ct + 3 * 3600)    # once in the noon slot
+    assert rt.due(db, noon_ct + 6 * 3600 + 5)                                  # 6 pm slot
+    assert not rt.due(db, noon_ct + 11 * 3600) and rt.due(db, noon_ct + 12 * 3600 + 1)   # then midnight

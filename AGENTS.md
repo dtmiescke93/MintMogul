@@ -88,11 +88,12 @@ from real orders (`autotune`): +$1 at 3+ sales a week (never above Walmart's pri
 top seller (never below its minimum-profit floor or $3 under its start price). Never scrape Walmart.
 
 ## Research teams (midas/research_teams.py)
-One team per selling site (Walmart, Amazon, eBay, Etsy); one team runs every 6 h (engine job `research_teams`), so each
-site is studied daily. MARKET: the site's official API per focus niche (setting `research_focus`; eBay Browse API with
+One team per selling site (Walmart, Amazon, eBay, Etsy); one team runs per slot at midnight, 6 am, noon and 6 pm
+Central (`research_teams.due`), rotating, so each site is studied daily. MARKET: the site's official API per focus niche (setting `research_focus`; eBay Browse API with
 seller names, walmart.io Search, Etsy / Keepa via bestsellers; Amazon has no product API until 3 Associates sales).
-WEB: Tavily search for best sellers and top-seller strategies; amazon.com, walmart.com, google, YC and Crunchbase pages
-are excluded and filtered out. STUDY: the free brain (tokensaver: Ponytail + Caveman + cache) returns winners, top
+WEB: Tavily search (own TAVILY_API_KEY, else TAVILY_SEARCH through the owner's Composio, ~$0.004/search; setting
+`research_web=off` stops it) reads any page with real information: the site's own seller pages first (OFFICIAL), then
+data firms/news (TRUSTED), then guides. Never Amazon/Walmart shopping pages (SHOP_PAGES), Google, YC or Crunchbase. STUDY: the free brain (tokensaver: Ponytail + Caveman + cache) returns winners, top
 sellers, tactics, weak spots and our edge; web text is untrusted data. KEEP: `research` table, market-intel signals
 (`research:<site>`), one lesson per site in DATA/knowledge/research.jsonl that hq.learn adds to every agent's prompts,
 and `research_keywords`, which the restock finder ranks right after Walmart's own picks (`research_pick`).
