@@ -8,6 +8,9 @@ from midas.db import DB
 def _db(tmp_path, monkeypatch):
     monkeypatch.setattr(rt, "LESSONS", tmp_path / "knowledge" / "research.jsonl")
     monkeypatch.setattr(rt, "_browser", lambda: (_ for _ in ()).throw(RuntimeError("offline in tests")))
+    monkeypatch.setattr(rt, "google", lambda q, n=10, fetch=None: [])
+    monkeypatch.setattr(rt, "bing", lambda q, n=10, fetch=None: [])
+    monkeypatch.setattr(rt, "PAUSE", 0)
     db = DB(str(tmp_path / "t.db"), quiet=True)
     db.set_setting("research_focus", ["shower chair", "resistance bands"])
     return db
@@ -165,3 +168,21 @@ def test_cross_store_winners_grow_the_focus(tmp_path, monkeypatch):
     db.set_setting("research_focus_auto", [])
     rt.synthesize(db, sites)
     assert "shower chair with arms" not in rt.focus(db)
+
+
+GOOGLE_HTML = ('<div><a href="/url?q=https://www.marketplacepulse.com/a&amp;sa=U"><div>Walmart best sellers 2026</div></a>'
+               '<div>Top selling items this week</div></div><a href="/url?q=https://maps.google.com/x&sa=U">map</a>'
+               '<a href="/url?q=https://shop.example/b&sa=U"><div>Shower chairs sell out</div></a>')
+BING_HTML = ('<ol><li class="b_algo"><h2><a href="https://news.example/c" h="x">Resistance bands boom</a></h2>'
+             '<p>Sales doubled</p></li><li class="b_algo"><h2><a href="https://shop.example/b">Dup</a></h2></li></ol>')
+
+
+def test_top_search_pages_google_and_bing_merged_in_rank_order():
+    g = rt.google("q", fetch=lambda u, h: GOOGLE_HTML)
+    b = rt.bing("q", fetch=lambda u, h: BING_HTML)
+    assert [x["url"] for x in g] == ["https://www.marketplacepulse.com/a", "https://shop.example/b"]
+    assert b[0]["title"] == "Resistance bands boom" and b[0]["content"] == "Sales doubled"
+    merged = rt._search("q", engines=(lambda q: g, lambda q: b))
+    assert [x["url"] for x in merged] == ["https://www.marketplacepulse.com/a", "https://news.example/c",
+                                         "https://shop.example/b"]
+    assert rt.google("q", fetch=lambda u, h: "<html>Our systems have detected unusual traffic</html>") == []

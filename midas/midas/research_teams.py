@@ -19,8 +19,8 @@ every team runs:
              The best cross-store and rising winners join the focus list by themselves (self-expanding research).
   7. KEEP    the brain keeps it: market-intel signals (hunter, council, scouts), a lesson per site + a cross-store
              lesson every agent gets in its prompts (hq.learn), and keywords the Walmart restock finder lists first.
-Cost: free by default. Searches (DuckDuckGo / Mojeek / free-tier keys) and page reads (Obscura, Jina reader, direct)
-run on our own Fly server; paid Composio Tavily only if the owner sets research_budget_usd above $0.
+Cost: free by default. Searches use the TOP search pages (Google's and Bing's first page, merged in rank order;
+fallback DuckDuckGo / Mojeek) and page reads (Obscura, Jina reader, direct) run on our own Fly server; paid Composio Tavily only if the owner sets research_budget_usd above $0.
 Only POPULAR, HIGH-DEMAND products count: a demand score (backing pages + best-seller pages + the site's API) must
 reach research_min_demand (4); only those reach restock, the cross-store list, the focus list and the lessons.
 
@@ -141,10 +141,80 @@ def _browser():
     return browser
 
 
-def _search(q, domains=None, db=None):
-    """Free first, from our own server: Google grounding / Tavily free tier when keyed, else DuckDuckGo / Mojeek
-    (hq.browser.search). Paid Composio Tavily only when the owner set a daily budget."""
+GOOGLE_UA = {"User-Agent": "Lynx/2.9.0 libwww-FM/2.14", "Accept-Language": "en-US,en;q=0.9"}
+BING_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                         "Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
+PAUSE = 1.0
+BLOCKED_PAGE = re.compile(r"unusual traffic|/sorry/|captcha|are you a robot|verify you are human", re.I)
+
+
+def _fetch(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as r:          # noqa: S310 fixed search-engine hosts
+        return r.read(2_000_000).decode("utf-8", "replace")
+
+
+def _txt(h):
+    import html as _h
+    return re.sub(r"\s+", " ", _h.unescape(re.sub(r"(?s)<[^>]+>", " ", h or ""))).strip()
+
+
+def google(q, n=10, fetch=None):
+    """Google's top results (its plain-HTML page). A CAPTCHA / block page returns [] (never worked around)."""
+    import urllib.parse as up
+    page = (fetch or _fetch)("https://www.google.com/search?" + up.urlencode({"q": q, "num": n, "hl": "en", "gl": "us"}),
+                             GOOGLE_UA)
+    if BLOCKED_PAGE.search(page[:5000]) and "/url?q=" not in page:
+        return []
+    out, seen = [], set()
+    for m in re.finditer(r'(?s)<a href="/url\?q=(https?://[^&"]+)[^"]*"[^>]*>(.*?)</a>', page):
+        url = up.unquote(m.group(1))
+        if url in seen or "google." in url.split("/")[2]:
+            continue
+        seen.add(url)
+        title = _txt(m.group(2))
+        tail = page[m.end():m.end() + 1500]
+        out.append({"title": title[:160] or url, "url": url, "content": _txt(tail)[:400], "engine": "google"})
+    return out[:n]
+
+
+def bing(q, n=10, fetch=None):
+    """Bing's top results (b_algo blocks). A block page returns []."""
+    import urllib.parse as up
+    page = (fetch or _fetch)("https://www.bing.com/search?" + up.urlencode({"q": q, "count": n, "setlang": "en-US",
+                                                                              "cc": "US"}), BING_UA)
+    if BLOCKED_PAGE.search(page[:5000]) and "b_algo" not in page:
+        return []
+    out = []
+    for blk in re.findall(r'(?s)<li class="b_algo".*?</li>', page):
+        m = re.search(r'(?s)<h2[^>]*>\s*<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', blk)
+        if m:
+            p = re.search(r"(?s)<p[^>]*>(.*?)</p>", blk)
+            out.append({"title": _txt(m.group(2))[:160], "url": m.group(1).replace("&amp;", "&"),
+                        "content": _txt(p.group(1) if p else "")[:400], "engine": "bing"})
+    return out[:n]
+
+
+def _search(q, domains=None, db=None, engines=None):
+    """The TOP search pages: Google's and Bing's first page of results, merged in rank order (fetched from our own
+    Fly server, free). If both are empty: free-tier search keys / DuckDuckGo / Mojeek (hq.browser.search). Paid
+    Composio Tavily last, only within the owner's daily budget."""
     fq = q + (" (" + " OR ".join(f"site:{d}" for d in domains) + ")" if domains else "")
+    lists = []
+    for eng in (engines or (google, bing)):
+        try:
+            lists.append(eng(fq) or [])
+        except Exception:
+            lists.append([])
+        time.sleep(0 if engines else PAUSE)                  # gentle on the engines
+    merged, seen = [], set()
+    for i in range(max((len(x) for x in lists), default=0)):   # interleave: #1 Google, #1 Bing, #2 Google, ...
+        for lst in lists:
+            if i < len(lst) and lst[i]["url"] not in seen:
+                seen.add(lst[i]["url"])
+                merged.append(lst[i])
+    if merged:
+        return merged
     try:
         hits = _browser().search(fq, 8)
         if hits:

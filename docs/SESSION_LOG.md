@@ -24,3 +24,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
 - Owner: research may read any page, no site rules (Amazon/Walmart store pages, Google etc. allowed via search API).
 - Research v2 (owner: 'a million times more advanced'): deep reads, niche drill-downs, council edges, evidence, trends, seller tracking, cross-store winners + self-growing focus, $1/day budget.
 - Owner: only popular high-demand products (research demand score + restock demand gate, pet too). Research made free-first on Fly (DuckDuckGo/Mojeek search, Obscura/Jina reads); paid search off ($0 budget).
+- Owner: use the top search pages -> research searches Google + Bing first pages (merged, from Fly, free); fallback DDG/Mojeek.
