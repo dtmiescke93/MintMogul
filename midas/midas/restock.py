@@ -238,15 +238,16 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append("not on Walmart (a new page needs full item setup; skipped here)")
     kind, reason = "restock", "Walmart page out of stock; supplier has it"
     ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
+    if not ok_d and _research_popular(item["title"], db):
+        ok_d, d_why = True, "research: popular, high-demand product"
     scarce = wal.get("found") and (not wal.get("in_stock") or wal.get("low_stock"))
     min_profit = MIN_PROFIT_SCARCE if (ok_d and scarce and item["stock"] >= LARGE_STOCK) else MIN_PROFIT
-    whole = bool(sup.get("list_all", "pet" in str(sup.get("name", "")).lower()))   # pet distributor: whole catalog
+    if wal.get("found") and not ok_d:                    # owner: only popular, high-demand products, everywhere
+        why.append(f"not a popular high-demand product ({d_why})")
     if wal.get("found") and wal.get("in_stock"):
-        if whole and not ok_d:
-            ok_d, d_why = True, f"{sup.get('name')} catalog"
-        if not ok_d:
-            why.append(f"Walmart already has it in stock and {d_why}")
         kind, reason = "topseller", f"in stock but high demand: {d_why}"
+    elif ok_d:
+        reason = f"Walmart page out of stock, high demand ({d_why}); supplier has it"
     if item["stock"] < int(sup.get("min_stock", MIN_STOCK)):
         why.append(f"supplier has only {item['stock']} units")
     if "walmart" not in [m.lower() for m in sup.get("marketplaces", ["walmart"])]:
@@ -288,6 +289,14 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
             "research_pick": _research_hit(item["title"], db),
             "sweet_spot": SWEET_LO <= price <= SWEET_HI}
     return not why, why, plan
+
+
+def _research_popular(title, db):
+    try:
+        from . import research_teams
+        return research_teams.popular(title, db) if db else False
+    except Exception:
+        return False
 
 
 def _research_hit(title, db):

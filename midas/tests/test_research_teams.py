@@ -7,6 +7,7 @@ from midas.db import DB
 
 def _db(tmp_path, monkeypatch):
     monkeypatch.setattr(rt, "LESSONS", tmp_path / "knowledge" / "research.jsonl")
+    monkeypatch.setattr(rt, "_browser", lambda: (_ for _ in ()).throw(RuntimeError("offline in tests")))
     db = DB(str(tmp_path / "t.db"), quiet=True)
     db.set_setting("research_focus", ["shower chair", "resistance bands"])
     return db
@@ -34,7 +35,7 @@ def test_ebay_team_end_to_end_keeps_research_in_the_brain(tmp_path, monkeypatch)
     lesson = json.loads(rt.LESSONS.read_text().splitlines()[-1])
     assert lesson["id"] == "research-ebay" and "ship from US distributors" in lesson["tool"]["steps"][0]
     assert {"shower", "chair"} <= rt.keywords(db)
-    assert db.one("SELECT COUNT(*) c FROM intel_obs WHERE source LIKE 'research:ebay%'")["c"] >= 3
+    assert db.one("SELECT COUNT(*) c FROM intel_obs WHERE source LIKE 'research:ebay%'")["c"] >= 2
     rt.tick(db, "ebay", ebay=fake_ebay, search=fake_search, ask=lambda p: rep)        # rerun replaces, not piles up
     assert len(rt.LESSONS.read_text().splitlines()) == 1
     assert "ebay" in rt.brief(db)["sites"]
@@ -67,7 +68,7 @@ def test_reads_any_page_official_seller_pages_first():
                 {"url": "https://randomblog.example/post", "title": "blog", "content": "x"},
                 {"url": "https://www.marketplacepulse.com/articles/a", "title": "data", "content": "x"},
                 {"url": "https://marketplacelearn.walmart.com/guides/x", "title": "official", "content": "x"}]
-    urls = [p["url"] for p in rt.web("walmart", search=s)]
+    urls = [p["url"] for p in rt.web("walmart", search=s, extract=lambda u, q="": {})]
     assert urls[0].startswith("https://marketplacelearn.walmart.com") and any("marketplacepulse" in u for u in urls[:3])
     assert any("/ip/" in u for u in urls) and any("best-sellers" in u for u in urls)
 
@@ -103,8 +104,33 @@ def test_deep_read_budget_evidence_trends(tmp_path, monkeypatch):
     assert {t["state"] for t in r["trends"]} == {"new"}
     r2 = rt.run_site(db, "ebay", ebay=fake_ebay, search=_pages, extract=extract, ask=lambda p: rep)
     assert any(t["state"] == "steady" for t in r2["trends"])
-    db.set_setting("research_budget_usd", 0.0)                           # budget used up: no web calls at all
-    assert rt.web("ebay", search=_pages, db=db) == []
+    assert [x["product"] for x in r["proven"] if x["popular"]] == ["shower chair with arms"]   # only popular counts
+    assert rt.popular("Padded Shower Chair with Arms", db) and not rt.popular("Glow Yo-Yo", db)
+
+
+def test_free_first_and_never_paid_without_budget(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+
+    class FreeWeb:
+        def search(self, q, n):
+            return [{"title": "Best selling shower chairs", "url": "https://free.example/a", "snippet": "best seller"}]
+
+        def scan(self, urls, chars=4000):
+            return {u: "Full free text about shower chairs selling out. " * 20 for u in urls}
+    monkeypatch.setattr(rt, "_browser", lambda: FreeWeb())
+
+    def paid(*a, **k):
+        raise AssertionError("paid search used without a budget")
+    monkeypatch.setattr(rt, "_tavily", paid)
+    monkeypatch.setattr(rt, "_extract", paid)
+    pages = rt.web("ebay", db=db)
+    assert pages and pages[0]["deep"]                                     # found and read in full, for free
+
+    class NoWeb(FreeWeb):
+        def search(self, q, n):
+            return []
+    monkeypatch.setattr(rt, "_browser", lambda: NoWeb())
+    assert rt.web("ebay", db=db) == []                                    # free search empty + $0 budget: no paid call
 
 
 def test_council_moves_become_the_edge(tmp_path, monkeypatch):

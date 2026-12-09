@@ -96,7 +96,10 @@ pages (Tavily extract, full text); STUDY (free brain) then the COUNCIL (up to 3 
 drops fake reviews, counterfeits, hijacking) for edge moves; PROVE (evidence count per winner -> high/medium/low);
 TREND (new/rising/steady/fading vs the last 12 runs); sellers tracked over time (`research_sellers`). CROSS:
 products winning on 2+ stores -> `research_cross`, a cross-store lesson, restock keywords, and up to 6 auto focus
-niches (`research_focus_auto`; `research_focus_grow=off` stops it). Budget: `research_budget_usd` (default $1/day;
-search $0.004, 5-page read $0.004). Keeps: `research` table, market-intel signals, lessons in
+niches (`research_focus_auto`; `research_focus_grow=off` stops it). Cost: free by default: searches (hq.browser.search: free-tier
+keys, else DuckDuckGo/Mojeek) and page reads (hq.browser.scan: Obscura/Chrome/Jina/direct) run on our own Fly server;
+paid Composio Tavily only if `research_budget_usd` > 0. POPULAR ONLY (owner): a demand score (backing pages + best-seller
+pages + site API demand) must reach `research_min_demand` (4); only popular products reach `research_popular`, the
+restock demand gate (`popular()`), cross-store, focus growth and lessons. Keeps: `research` table, market-intel signals, lessons in
 DATA/knowledge/research.jsonl (hq.learn adds them to every agent's prompts), `research_keywords` (restock rank right
 after Walmart's own picks). Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

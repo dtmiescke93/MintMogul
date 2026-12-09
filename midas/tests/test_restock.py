@@ -17,9 +17,11 @@ class FakeIO:
         return True
 
     def lookup(self, upc):
-        return {"012345678905": {"found": True, "in_stock": False, "price": 32.99, "msrp": 34.99, "item_id": "111"},
-                "036000291452": {"found": True, "in_stock": False, "price": 22, "msrp": 24},
-                "099999999990": {"found": True, "in_stock": False, "price": 19.99, "msrp": 19.99}}.get(upc, {"found": False})
+        return {"012345678905": {"found": True, "in_stock": False, "price": 32.99, "msrp": 34.99, "item_id": "111",
+                                 "reviews": 900, "rating": 4.5},
+                "036000291452": {"found": True, "in_stock": False, "price": 22, "msrp": 24, "reviews": 900, "rating": 4.5},
+                "099999999990": {"found": True, "in_stock": False, "price": 19.99, "msrp": 19.99,
+                                 "reviews": 900, "rating": 4.5}}.get(upc, {"found": False})
 
 
 class FakeWM:
@@ -63,7 +65,7 @@ def test_held_walmart_or_missing_returns_blocks_everything(tmp_path):
     ok, why, _ = restock.evaluate(item, {"found": True, "in_stock": False, "price": 32.99}, db, dict(SUP, returns=False))
     assert not ok and any("returns" in w for w in why)
     ok, why, _ = restock.evaluate(item, {"found": True, "in_stock": True, "price": 32.99}, db, SUP)
-    assert not ok and any("in stock" in w for w in why)
+    assert not ok and any("high-demand" in w for w in why)
     db.set_setting("sell_sites", ["amazon", "ebay", "etsy"])
     assert "on hold" in restock.tick(db, wm=FakeWM(), feeds={}, wio=FakeIO())["skipped"]
 
@@ -91,7 +93,8 @@ def _many(n):
 
 class ManyIO(FakeIO):
     def lookup(self, upc):
-        return {"found": True, "in_stock": False, "price": 32.99, "msrp": 34.99, "item_id": upc}
+        return {"found": True, "in_stock": False, "price": 32.99, "msrp": 34.99, "item_id": upc, "reviews": 900,
+                "rating": 4.5}
 
 
 def test_lists_every_target_no_daily_cap_and_owner_cap_still_works(tmp_path):
@@ -181,16 +184,22 @@ def test_five_dollar_minimum_or_250_for_scarce_high_demand(tmp_path):
     assert not ok                                               # no demand: back to $5
 
 
-def test_pet_distributor_lists_whole_catalog_but_not_restricted_items(tmp_path):
+def test_only_popular_high_demand_products_even_pet_and_out_of_stock(tmp_path):
     db = _db(tmp_path)
     pet = dict(SUP, name="Essential Pet Products")
     item = {"upc": "012345678905", "title": "Orthopedic Dog Bed Large", "brand": "x", "cost": 15.0, "stock": 60,
             "ship": 6, "msrp": 49.99}
     quiet = {"found": True, "in_stock": True, "price": 44.99, "msrp": 49.99, "reviews": 3, "rating": 4.0}
-    assert not restock.evaluate(item, quiet, db, SUP)[0]          # other suppliers: low demand skipped
-    ok, _, plan = restock.evaluate(item, quiet, db, pet)
-    assert ok and plan["price"] == 41.99 and plan["profit"] >= 5   # pet catalog: listed, $3 under
-    ok, why, _ = restock.evaluate(dict(item, title="Flea and Tick Collar"), quiet, db, pet)
+    ok, why, _ = restock.evaluate(item, quiet, db, pet)
+    assert not ok and any("popular high-demand" in w for w in why)       # pet catalog too: demand required
+    oos_quiet = dict(quiet, in_stock=False)
+    assert not restock.evaluate(item, oos_quiet, db, pet)[0]              # out-of-stock page with no demand: skip
+    popular = dict(quiet, reviews=2400, rating=4.7)
+    ok, _, plan = restock.evaluate(item, popular, db, pet)
+    assert ok and plan["price"] == 41.99 and plan["profit"] >= 5
+    db.set_setting("research_popular", {"ebay": [["orthopedic", "dog", "bed"]]})   # research proved it's popular
+    assert restock.evaluate(item, oos_quiet, db, pet)[0]
+    ok, why, _ = restock.evaluate(dict(item, title="Flea and Tick Collar"), popular, db, pet)
     assert not ok and any("restricted" in w for w in why)
 
 

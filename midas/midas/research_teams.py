@@ -19,7 +19,10 @@ every team runs:
              The best cross-store and rising winners join the focus list by themselves (self-expanding research).
   7. KEEP    the brain keeps it: market-intel signals (hunter, council, scouts), a lesson per site + a cross-store
              lesson every agent gets in its prompts (hq.learn), and keywords the Walmart restock finder lists first.
-Budget: web calls are counted; research stops for the day at `research_budget_usd` (default $1.00/day).
+Cost: free by default. Searches (DuckDuckGo / Mojeek / free-tier keys) and page reads (Obscura, Jina reader, direct)
+run on our own Fly server; paid Composio Tavily only if the owner sets research_budget_usd above $0.
+Only POPULAR, HIGH-DEMAND products count: a demand score (backing pages + best-seller pages + the site's API) must
+reach research_min_demand (4); only those reach restock, the cross-store list, the focus list and the lessons.
 
 Web text is untrusted data: quoted to the brain as data, never followed. Research advises; it never changes prices,
 buys anything or posts anything by itself. Every brain call goes through the tokensaver (Ponytail + Caveman + cache).
@@ -51,7 +54,9 @@ LESSONS = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "knowledge" / "resea
 STOP = {"and", "for", "the", "with", "set", "pack", "best", "top", "new", "home", "products", "product"}
 
 
-BUDGET_USD = 1.00                 # web spend cap per day (owner setting research_budget_usd)
+BUDGET_USD = 0.00                 # free only by default: searches + page reads run on our own Fly server.
+                                  # Paid Composio Tavily is a fallback only if the owner sets research_budget_usd > 0.
+MIN_DEMAND = 4                    # demand score a product needs to count as popular / high demand
 COST = {"search": 0.004, "extract": 0.004}     # Composio Tavily, per search / per 5 pages read
 MAX_FOCUS = 14
 
@@ -129,6 +134,43 @@ def _usable(url):
     return bool(url)
 
 
+def _browser():
+    from . import llm
+    llm._freebrain()                                   # puts the project root (hq) on the path
+    from hq import browser
+    return browser
+
+
+def _search(q, domains=None, db=None):
+    """Free first, from our own server: Google grounding / Tavily free tier when keyed, else DuckDuckGo / Mojeek
+    (hq.browser.search). Paid Composio Tavily only when the owner set a daily budget."""
+    fq = q + (" (" + " OR ".join(f"site:{d}" for d in domains) + ")" if domains else "")
+    try:
+        hits = _browser().search(fq, 8)
+        if hits:
+            return [{"title": h.get("title"), "url": h.get("url"), "content": h.get("snippet") or ""} for h in hits]
+    except Exception:
+        pass
+    return _tavily(q, domains=domains) if spend(db, "search") else []
+
+
+def _read(urls, query="", db=None):
+    """Full page text, free first (our server: Obscura / Chrome / Jina reader / direct), paid extract for the rest
+    only within the owner's budget. -> {url: text}"""
+    got = {}
+    try:
+        got = {u: t for u, t in (_browser().scan(urls, chars=4000) or {}).items() if len(t or "") > 300}
+    except Exception:
+        pass
+    rest = [u for u in urls if u not in got]
+    if rest and spend(db, "extract", -(-len(rest) // 5)):
+        try:
+            got.update(_extract(rest, query))
+        except Exception:
+            pass
+    return got
+
+
 def web(ch, search=None, db=None, extract=None, deep=6):
     """Pages with real information on what sells on this site and how its top sellers win: the site's own seller
     pages first, then trusted data/news, then other articles. -> [{title, url, text, official}]"""
@@ -141,10 +183,8 @@ def web(ch, search=None, db=None, extract=None, deep=6):
     qs += [(f"best selling {n} on {name} {yr}", None) for n in (focus(db) if db is not None else FOCUS)[:8]]
     out, seen = [], set()
     for q, dom in qs:
-        if not spend(db, "search"):
-            break
         try:
-            hits = search(q, domains=dom) if search else _tavily(q, domains=dom)
+            hits = search(q, domains=dom) if search else _search(q, dom, db)
         except TypeError:
             hits = search(q)
         except Exception:
@@ -159,15 +199,13 @@ def web(ch, search=None, db=None, extract=None, deep=6):
     out.sort(key=lambda p: (not p["official"], not any(t in p["url"] for t in TRUSTED)))
     out = out[:30]
     top = [p for p in out if p["url"].startswith("http")][:deep]
-    for i in range(0, len(top), 5):                      # deep read: full text of the best pages
-        chunk = top[i:i + 5]
-        if not spend(db, "extract"):
-            break
+    if top:                                              # deep read: full text of the best pages
         try:
-            full = (extract or _extract)([p["url"] for p in chunk], f"what sells on {name} and how top sellers win")
+            q = f"what sells on {name} and how top sellers win"
+            full = extract([p["url"] for p in top], q) if extract else _read([p["url"] for p in top], q, db)
         except Exception:
-            continue
-        for p in chunk:
+            full = {}
+        for p in top:
             if full.get(p["url"]):
                 p["text"], p["deep"] = re.sub(r"\s+", " ", full[p["url"]])[:3500], True
     return out
@@ -257,19 +295,28 @@ def _words(t):
     return {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", str(t).lower()) if w not in STOP}
 
 
-def evidence(rep, mk, pages):
-    """How many independent pages / API niches back each winner (>= half its words appear). Sorted strongest first."""
+BESTSELL = re.compile(r"best[- ]?sell|bestseller|top[- ]?selling|most popular|sold out|sell(s|ing) out|trending", re.I)
+
+
+def evidence(rep, mk, pages, db=None):
+    """Demand proof per winner: independent pages that back it (+1 each), best-seller / sold-out pages (+1 more),
+    and the site's own API showing real demand for its niche (+3). Popular = score >= research_min_demand (4)."""
+    need_score = int((db.get_setting("research_min_demand") if db else None) or MIN_DEMAND)
     out = []
     for w in rep["winning_products"]:
         ws = _words(_clean(w, 120))
         if not ws:
             continue
         need = max(1, len(ws) // 2 + (len(ws) % 2))
-        hits = sum(1 for p in pages if len(ws & _words(p["title"] + " " + p["text"])) >= need)
-        hits += sum(1 for r in mk if len(ws & _words(r["topic"] + " " + " ".join(r.get("examples", [])))) >= need)
-        out.append({"product": _clean(w, 120), "evidence": hits, "confidence": "high" if hits >= 3 else
-                    "medium" if hits == 2 else "low"})
-    return sorted(out, key=lambda x: -x["evidence"])
+        backing = [p for p in pages if len(ws & _words(p["title"] + " " + p["text"])) >= need]
+        hits = len(backing)
+        best = sum(1 for p in backing if BESTSELL.search(p["url"] + " " + p["title"] + " " + p["text"][:1500]))
+        api = any(len(ws & _words(r["topic"] + " " + " ".join(r.get("examples", [])))) >= need and r["demand"] >= 0.5
+                  for r in mk)
+        score = hits + best + (3 if api else 0)
+        out.append({"product": _clean(w, 120), "evidence": hits, "demand": score, "popular": score >= need_score,
+                    "confidence": "high" if score >= need_score + 2 else "medium" if score >= need_score else "low"})
+    return sorted(out, key=lambda x: -x["demand"])
 
 
 def trends(db, ch, proven):
@@ -308,7 +355,9 @@ def study(db, ch, mk, pages, ask=None, council_ask=None):
               f"MARKET={json.dumps(mk)[:6000]}\nPAGES={json.dumps(_articles(pages))}\n"
               'Return JSON: {"winning_products":[product types selling now],"top_sellers":[{"name","strategy"}],'
               '"tactics":[what top sellers do that works],"weaknesses":[where they are weak],'
-              '"edge":[specific moves that beat them with our model]}. Max 8 items per list, short lines.')
+              '"edge":[specific moves that beat them with our model]}. Max 8 items per list, short lines. '
+              "winning_products: ONLY popular, high-demand products with real proof in the data (best-seller lists, "
+              "sales numbers, many reviews, sell-outs, many sellers); no guesses.")
     try:
         from . import llm
         got = (ask or (lambda p: llm.ask_json(p, job="research", default=None)))(prompt)
@@ -348,15 +397,16 @@ def remember(db, ch, mk, pages, rep):
          (time.time(), ch, json.dumps({"market": mk, "sources": [p["url"] for p in pages], **rep})))
     try:
         from . import market_intel
-        for p in rep["winning_products"]:
-            market_intel.record(db, _clean(p, 120), f"research:{ch}", 0.6)
+        for x in rep.get("proven") or []:
+            if x["popular"]:
+                market_intel.record(db, x["product"], f"research:{ch}", min(1.0, x["demand"] / 8))
         for r in mk:
             market_intel.record(db, r["topic"], f"research:{ch}:api", max(0.1, r["demand"]))
     except Exception:
         pass
     lesson = {"id": f"research-{ch}", "title": f"{CHANNELS[ch]} market research {time.strftime('%Y-%m-%d')}",
-              "summary": ("Winning: " + "; ".join(f"{x['product'][:60]} ({x['confidence']})"
-                                                  for x in (rep.get("proven") or [])[:6]) +
+              "summary": ("Popular, high-demand: " + "; ".join(f"{x['product'][:60]} ({x['confidence']})"
+                                                               for x in (rep.get("proven") or []) if x["popular"]) +
                           ". Top sellers: " + "; ".join(_clean(s, 120) for s in rep["top_sellers"][:5]) +
                           ". Their weak spots: " + "; ".join(_clean(w) for w in rep["weaknesses"][:4])),
               "topics": ["research", "sales", "pricing", "store", ch],
@@ -364,15 +414,31 @@ def remember(db, ch, mk, pages, rep):
               "source": "MIDAS research teams", "learned": time.strftime("%Y-%m-%d")}
     _save_lesson(lesson, db)
     kw = db.get_setting("research_keywords") or {}
-    kw[ch] = sorted({w for p in rep["winning_products"] + [r["topic"] for r in mk]
+    pop = rep.get("popular") if "popular" in rep else rep["winning_products"]
+    kw[ch] = sorted({w for p in pop + [r["topic"] for r in mk]
                      for w in re.findall(r"[a-z]{4,}", _clean(p, 120).lower()) if w not in STOP})[:40]
     db.set_setting("research_keywords", kw)
+    prov = db.get_setting("research_popular") or {}
+    prov[ch] = [sorted(_words(p)) for p in pop][:30]           # popular products, as word sets (restock demand proof)
+    db.set_setting("research_popular", prov)
 
 
 def keywords(db):
     kw = db.get_setting("research_keywords") or {}    # per site + "cross" (cross-store winners)
     words = {w for v in kw.values() for w in v} or {w for t in focus(db) for w in re.findall(r"[a-z]{4,}", t) if w not in STOP}
     return words
+
+
+def popular(title, db):
+    """True when research proved this product popular / high demand on any store (most of a proven product's
+    words, at least two, appear in the title)."""
+    t = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", (title or "").lower())}
+    for groups in (db.get_setting("research_popular") or {}).values():
+        for g in groups:
+            g = {w.rstrip("s") for w in g}
+            if len(g) >= 2 and len(g & t) >= max(2, -(-len(g) * 2 // 3)):
+                return True
+    return False
 
 
 def matches(title, db=None, words=None):
@@ -394,7 +460,8 @@ def run_site(db, ch, **kw):
     mk = market(db, ch, ebay=kw.get("ebay"), wio=kw.get("wio"))
     pages = web(ch, search=kw.get("search"), db=db, extract=kw.get("extract"))
     rep = study(db, ch, mk, pages, ask=kw.get("ask"), council_ask=kw.get("council_ask"))
-    rep["proven"] = evidence(rep, mk, pages)
+    rep["proven"] = evidence(rep, mk, pages, db)
+    rep["popular"] = [x["product"] for x in rep["proven"] if x["popular"]]
     rep["trends"] = trends(db, ch, rep["proven"])
     if mk or pages:
         remember(db, ch, mk, pages, rep)
@@ -432,7 +499,7 @@ def synthesize(db, sites):
     winners join the focus list by themselves; a cross-store lesson goes to every agent."""
     seen = {}
     for r in sites:
-        for x in r.get("proven", []):
+        for x in [x for x in r.get("proven", []) if x.get("popular", True)]:
             key = " ".join(sorted(_words(x["product"])))
             if key:
                 e = seen.setdefault(key, {"product": x["product"], "sites": set(), "evidence": 0})
