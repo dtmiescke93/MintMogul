@@ -161,6 +161,28 @@ try:
 except Exception as e:  # noqa: BLE001
     print("brand line:", e)
 
+section("AI brain + research teams")
+for k in ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "GEMINI_API_KEY", "GROQ_API_KEY", "TAVILY_API_KEY", "COMPOSIO_CONNECT_KEY",
+          "WALMART_IO_CONSUMER_ID", "ETSY_API_KEY", "KEEPA_KEY", "EBAY_CLIENT_ID"):
+    print(f"  {k}: {'set' if os.environ.get(k) else 'missing'}")
+try:
+    from midas import llm
+    txt, route = llm.chat([{"role": "user", "content": "Reply with the single word OK."}], max_tokens=5)[:2]
+    print("  brain test:", route, "->", str(txt)[:40])
+except Exception as e:  # noqa: BLE001
+    print("  brain test failed:", str(e)[:200])
+try:
+    con3 = sqlite3.connect("file:/data/midas/midas.db?mode=ro", uri=True, timeout=10)
+    con3.row_factory = sqlite3.Row
+    for r in con3.execute("SELECT channel, ts, data FROM research ORDER BY ts DESC LIMIT 4"):
+        d = json.loads(r["data"])
+        print(" ", r["channel"], time.strftime("%Y-%m-%d %H:%M", time.gmtime(r["ts"])), "niches", len(d.get("market", [])),
+              "sources", len(d.get("sources", [])), "winners", d.get("winning_products", [])[:3], "edge", len(d.get("edge", [])))
+    for r in con3.execute("SELECT level, message FROM events WHERE module='research' ORDER BY id DESC LIMIT 6"):
+        print(" ", r["level"], str(r["message"])[:250])
+except Exception as e:  # noqa: BLE001
+    print("  research:", str(e)[:200])
+
 section("Public routes")
 base = "http://127.0.0.1:8080"
 for p in ("/", "/books/", "/candles/", "/midas/login", "/robots.txt"):
