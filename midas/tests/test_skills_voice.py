@@ -55,25 +55,6 @@ def test_remotion_render_command(tmp_path):
     assert (tmp_path / "proj" / "src" / "Promo.tsx").read_text().count("useCurrentFrame") >= 2
 
 
-def test_hallmark_design_check(tmp_path):
-    from hq import playbooks
-    from midas import design_check
-    from midas.db import DB
-    assert playbooks.by_name("hallmark") and "hallmark" in playbooks.JOBS["design"]
-    db = DB(str(tmp_path / "m.db"))
-    seen = []
-
-    def ask(p):
-        seen.append(p)
-        return {"score": 42, "issues": [{"gate": "hero", "problem": "generic", "fix": "pick a macrostructure",
-                                         "severity": "high"}]}
-    r = design_check.run(db, ask=ask, force=True)
-    assert r["audited"] and all(x["score"] == 42 for x in r["audited"])
-    assert seen[0].startswith("hallmark audit")
-    assert design_check.latest(db)
-    assert any(t["kind"] == "design_fix" for t in db.get_setting("_human_tasks"))
-    assert design_check.run(db, ask=ask) == {"skipped": "ran this week"}
-
 
 def test_toolsense_learns_and_briefs(tmp_path):
     import random
@@ -544,30 +525,3 @@ def test_queue_pruning_keeps_the_best_ideas(tmp_path):
     assert "pruned" in db.one("SELECT reason FROM opportunities WHERE title='idea 0'")["reason"]
 
 
-def test_store_links_turn_a_finished_book_into_a_buyable_page(tmp_path):
-    """Owner pastes the Gumroad/Amazon link -> the book gets a store page with Buy buttons; junk links are refused."""
-    import json
-    from PIL import Image, ImageDraw
-    from midas import server, site
-    from midas.db import DB
-    db = DB(str(tmp_path / "s.db"))
-    book = tmp_path / "book"
-    book.mkdir()
-    Image.new("RGB", (1275, 1650), (250, 214, 140)).save(book / "cover_front.png")
-    for i in range(1, 4):
-        pg = Image.new("L", (1275, 1650), 255)
-        ImageDraw.Draw(pg).rectangle((200, 300, 1000, 1300), outline=0, width=12)
-        pg.save(book / f"page_{i:02d}.png")
-    db.insert("builds", build_id="b1", token="t1", kind="story_coloring", title="Farm Friends Coloring Book", pages=60,
-              dir=str(book), status="ready", videos="[]", listing=json.dumps({"amazon_kdp": {"list_price_usd": 7.99}}))
-    assert site.urls(db) == ["/books/"]                                        # no buy link yet -> no book page
-    assert "error" in server.save_store_links(db, "b1", shop_url="http://gumroad.com/x")          # not https
-    assert "error" in server.save_store_links(db, "b1", shop_url="https://evil.example/x")        # not a store
-    assert "error" in server.save_store_links(db, "nope", shop_url="https://x.gumroad.com/l/a")
-    r = server.save_store_links(db, "b1", shop_url="https://northvale.gumroad.com/l/farm")
-    assert r["ok"] and r["links"] == {"shop": "https://northvale.gumroad.com/l/farm"}
-    urls = site.urls(db)
-    assert len(urls) == 2
-    code, html = site.render(db, urls[1])
-    assert code == 200 and "/out/t1/shop" in html and "Get the printable PDF" in html     # counted Buy link
-    assert server.save_store_links(db, "b1")["ok"] and site.urls(db) == ["/books/"]   # clearing hides it again

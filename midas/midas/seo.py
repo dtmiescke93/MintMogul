@@ -22,7 +22,7 @@ def kdp_keywords(title, phrases, extra=()):
     slots, used = [], set(tw)
     for ph in list(phrases) + list(extra):
         ph = _clean(ph)
-        ok, _ = guardrails.check_product(ph, "", avenue="kdp_books")
+        ok, _ = guardrails.check_product(ph, "", avenue="digital_products")
         new = [w for w in ph.split() if w not in used and w not in STOP]
         if not ok or not new:
             continue

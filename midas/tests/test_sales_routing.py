@@ -12,11 +12,9 @@ from midas.db import DB
 @pytest.fixture()
 def db(tmp_path):
     db = DB(str(tmp_path / "s.db"), quiet=True)
-    pid = db.insert("products", name="kids coloring farm animals v2", avenue="kdp_books", price=9.99, status="testing")
-    db.insert("builds", build_id="b1", token="t1", kind="story_coloring", title="Farm Friends Coloring Book", pages=60,
-              dir="", status="ready", product_id=pid, videos="[]",
-              listing=json.dumps({"title": "Farm Friends: A Big Coloring Book for Kids 4-8"}))
-    server.save_store_links(db, "b1", shop_url="https://northvale.gumroad.com/l/farmfun")
+    pid = db.insert("products", name="Farm Friends Budget Planner", avenue="digital_products", price=9.99, status="testing",
+                    listing_url="https://northvale.gumroad.com/l/farmfun",
+                    data=json.dumps({"listing_title": "Farm Friends: A Big Budget Planner for Families"}))
     db.pid = pid
     return db
 
@@ -40,7 +38,7 @@ def test_gumroad_pages_through_every_sale():
 
 def test_gumroad_sale_lands_on_the_book_by_listing_title_and_link(db):
     n = sales_sync.sync_gumroad(db, [
-        {"id": "s1", "product_name": "Farm Friends: A Big Coloring Book for Kids 4-8", "price": 999, "quantity": 1},
+        {"id": "s1", "product_name": "Farm Friends: A Big Budget Planner for Families", "price": 999, "quantity": 1},
         {"id": "s2", "product_name": "Totally renamed on Gumroad", "product_permalink": "farmfun", "price": 999},
     ])
     rows = _real(db)
@@ -50,19 +48,19 @@ def test_gumroad_sale_lands_on_the_book_by_listing_title_and_link(db):
 
 
 def test_gumroad_never_double_books_and_skips_refunds_tests_disputes(db):
-    sales = [{"id": "s1", "product_name": "Farm Friends Coloring Book", "price": 500},
-             {"id": "r1", "product_name": "Farm Friends Coloring Book", "price": 500, "refunded": True},
-             {"id": "c1", "product_name": "Farm Friends Coloring Book", "price": 500, "chargedback": True},
-             {"id": "d1", "product_name": "Farm Friends Coloring Book", "price": 500, "disputed": True},
-             {"id": "t1", "product_name": "Farm Friends Coloring Book", "price": 500, "test": True}]
+    sales = [{"id": "s1", "product_name": "Farm Friends Budget Planner", "price": 500},
+             {"id": "r1", "product_name": "Farm Friends Budget Planner", "price": 500, "refunded": True},
+             {"id": "c1", "product_name": "Farm Friends Budget Planner", "price": 500, "chargedback": True},
+             {"id": "d1", "product_name": "Farm Friends Budget Planner", "price": 500, "disputed": True},
+             {"id": "t1", "product_name": "Farm Friends Budget Planner", "price": 500, "test": True}]
     assert sales_sync.sync_gumroad(db, sales) == 1
     assert sales_sync.sync_gumroad(db, sales) == 0              # the next sync sees the same sales: nothing new
     assert sum(r["amount"] for r in _real(db)) == 5.0
 
 
 def test_refund_after_booking_comes_back_out_once(db):
-    sales_sync.sync_gumroad(db, [{"id": "s1", "product_name": "Farm Friends Coloring Book", "price": 999}])
-    refunded = [{"id": "s1", "product_name": "Farm Friends Coloring Book", "price": 999, "refunded": True}]
+    sales_sync.sync_gumroad(db, [{"id": "s1", "product_name": "Farm Friends Budget Planner", "price": 999}])
+    refunded = [{"id": "s1", "product_name": "Farm Friends Budget Planner", "price": 999, "refunded": True}]
     sales_sync.sync_gumroad(db, refunded)
     sales_sync.sync_gumroad(db, refunded)
     assert [r["amount"] for r in _real(db)] == [9.99, -9.99]
@@ -89,7 +87,7 @@ def test_associates_report_and_hand_entries_go_to_the_right_place(db, tmp_path):
     from midas import commissions
     rep = b"Name,Earnings\nCrayola 64 Crayons,1.20\n"
     commissions.import_report(db, "amazon_associates", rep, "fee-earnings.csv")
-    sales_sync.record_sale(db, "Farm Friends Coloring Book", 4.0, 1, "kdp")
+    sales_sync.record_sale(db, "Farm Friends Budget Planner", 4.0, 1, "kdp")
     names = {s["store"]: s["revenue"] for s in hub.overview(db, 7)["sources"]}
     assert names["Amazon Associates"] == 1.2 and names["Amazon KDP"] == 4.0
 

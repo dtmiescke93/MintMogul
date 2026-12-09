@@ -174,24 +174,13 @@ async function detail(key) {
   if (i.error) { box.innerHTML = `<div class="empty">Not found.</div>`; return; }
   const it = (S._products || []).find(x => x.key === key) || {};
   const pic = it.image ? `<img src="${esc(it.image)}" alt="${esc(i.name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'pic-ph',textContent:${esc(JSON.stringify((i.name || "?").slice(0, 1)))}}))">` : `<div class="pic-ph">${esc((i.name || "?").slice(0, 1))}</div>`;
-  const isBook = key.startsWith("b:"), bid = key.slice(2);
-  const linkOf = s => (i.listed.find(l => l.store === s) || {}).url || "";
-  const shop = i.listed.find(l => !["Amazon", "Northvale store"].includes(l.store));
   box.innerHTML = `<div class="pd-top"><div class="pd-pic">${pic}</div><div><h2 style="font-size:17px">${esc(i.name)}</h2><div class="sub">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""} · ${esc(i.status)}</div>${it.about ? `<p class="pd-about">${esc(it.about)}</p>` : ""}${it.supplier ? `<div class="sub">Supplier: ${esc(it.supplier)}</div>` : ""}</div></div>
     <div class="minis" style="margin-top:14px"><div><b>${num(i.orders)}</b><span>orders</span></div><div><b>${money(i.revenue)}</b><span>revenue</span></div><div><b>${i.views ? pct(i.orders, i.views) : "—"}</b><span>buy rate</span></div></div>
     <h3>Where it's listed</h3>
     ${i.listed.map(l => `<div class="listing"><div class="h"><b>${esc(l.store)}</b><span class="st ${l.state === "live" ? "good" : "warn"}">${l.state === "live" ? "Live" : "Draft"}</span></div>
       <div class="muted" style="font-size:12.5px">${l.store === "Northvale store" ? num(i.views) + " visits · " + num(i.clicks) + " clicks out" : l.clicks != null ? num(l.clicks) + " clicks from your pages" : "This store doesn't share visit numbers"}</div>
       ${l.url ? `<a href="${esc(l.url.startsWith("/") ? l.url : l.url)}" target="_blank" rel="noopener">Open ↗</a>` : ""}</div>`).join("") || `<div class="muted" style="font-size:13.5px;margin-bottom:8px">Not listed on any store yet.</div>`}
-    ${isBook ? `<h3>Files to upload</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="files/${encodeURIComponent(bid)}/interior.pdf" target="_blank" rel="noopener">Interior PDF</a><a class="btn sm" href="files/${encodeURIComponent(bid)}/cover_front.png" target="_blank" rel="noopener">Cover image</a><a class="btn sm" href="files/${encodeURIComponent(bid)}/cover_kdp.pdf" target="_blank" rel="noopener">KDP cover</a></div>
-      <h3>Store links</h3><form class="form" id="links"><label class="sub" for="l-shop">Gumroad, Etsy or other shop link</label><input class="in" id="l-shop" type="url" placeholder="https://…gumroad.com/l/…" value="${esc(shop ? shop.url : "")}">
-      <label class="sub" for="l-amz">Amazon link</label><input class="in" id="l-amz" type="url" placeholder="https://www.amazon.com/dp/…" value="${esc(linkOf("Amazon"))}">
-      <button class="btn primary" type="submit">Save links</button></form>` : ""}
     <h3>Where its visitors come from</h3>${(i.sources || []).length ? bars(i.sources, "source", "visits", "", "") : `<div class="muted" style="font-size:13.5px">${i.page ? "No visits counted yet." : "Only counted for products with a page on your store."}</div>`}`;
-  const f = $("#links");
-  if (f) f.onsubmit = async e => { e.preventDefault();
-    const r = await api("api/studio", { action: "links", build_id: bid, shop_url: $("#l-shop").value.trim(), amazon_url: $("#l-amz").value.trim() });
-    toast(r.ok ? "Saved. The book's store page now has Buy buttons." : (r.error || "Couldn't save")); if (r.ok) { render(); } };
   if (window.innerWidth < 860) box.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 

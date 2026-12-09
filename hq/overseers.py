@@ -54,7 +54,7 @@ def collect(mdb, status=None):
                      "lines_selling": len([r for r in lines if r["revenue"] > 0])}
     s["books"] = {"builds_7d": int(_one(mdb, "SELECT COUNT(*) n FROM builds WHERE created>?", week).get("n") or 0)
                   if _has(mdb, "builds", "created") else None,
-                  "books_live": int(_one(mdb, "SELECT COUNT(*) n FROM products WHERE avenue='kdp_books' AND status!='killed'").get("n") or 0)}
+                  "digital_live": int(_one(mdb, "SELECT COUNT(*) n FROM products WHERE avenue IN ('digital_products','saas_micro_tools') AND status!='killed'").get("n") or 0)}
     try:
         from hq import markets
         mk = markets.status()
@@ -73,13 +73,6 @@ def collect(mdb, status=None):
                      "uploaded_total": len([i for i in q if i.get("status") in ("sent", "uploaded")]),
                      "made_7d": len([i for i in q if i.get("ts", 0) > week]), "audiences": prog}
     w = {}
-    try:
-        from midas import adteam
-        a = adteam.status(mdb)
-        w = {"budget_per_day": a.get("budget"), "active_ads": len(a.get("active_ads") or []), "spend": a.get("spend"),
-             "sales": a.get("sales")}
-    except Exception:
-        pass
     try:
         from midas import config
         share = float(config.get(mdb, "reinvest_pct"))

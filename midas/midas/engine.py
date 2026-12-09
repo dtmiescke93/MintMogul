@@ -207,8 +207,6 @@ class Engine:
         queued = db.one("SELECT COUNT(*) c FROM opportunities WHERE status IN ('queued','validating')")["c"]
         if self.cycle == 1 or self.cycle % max(1, s["scan_every_cycles"]) == 0 or queued < 8:
             g("hunter", scanner.hunt, db, None, self.offline, self.rng)
-        if not self.lab and (self.cycle == 1 or self.cycle % max(1, s.get("trend_every_cycles", 24)) == 0):
-            g("kid_trends", self.kid_trends)
         if not self.lab and not self.offline and (self.cycle == 1 or self.cycle % max(1, s.get("demand_every_cycles", 12)) == 0):
             g("demand", self.mine_demand)
         g("launcher", self.launch_batch)
@@ -244,14 +242,15 @@ class Engine:
             from . import research_teams
             if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: all four sites
                 g("research_teams", research_teams.tick, db)
+            if self._due("digital", 6 * 3600):            # digital products: software tools + printables, files ready
+                from . import digital
+                g("digital", digital.tick, db)
             if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
         if not self.lab and s["mode"] == "live":
             from . import flywheel
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
-            from . import site
-            g("site", site.ping_new, db)                     # new store pages -> search engines (IndexNow)
             from . import amplifier
             g("scheduled_posts", amplifier.publish_due, db)  # amplifier posts go out at their best hour
             if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
@@ -273,14 +272,9 @@ class Engine:
                 g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
                 from . import toolsense
                 g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
-                from . import design_check
-                g("design_check", design_check.run, db)       # weekly Hallmark audit of every public page
             if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)
-            if s.get("ads_structure", "team") == "team":
-                from . import adteam
-                g("adteam", adteam.run, db, self)            # marketing agents: one pooled campaign, daily
         g("market", self.run_market_day)
         g("decide", self.decide)
         g("allocate", self.allocate)
@@ -288,9 +282,6 @@ class Engine:
         if s["price_testing"]:
             g("pricing", self.price_tests)
         g("creatives", self.manage_creatives)
-        from . import sellsites
-        if not self.lab and (s["factory_enabled"] or s["video_ads"]) and sellsites.on("factory", db):
-            g("studio", self.studio_cycle)                   # on hold while the owner focuses on 4 marketplaces
         g("skills", self.run_skills)
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)
@@ -446,11 +437,8 @@ class Engine:
             b = Board(db)
             b.lab = self.lab
             market = b.market_for(dict(opp))
-            if market and market != "kdp_paperback":
+            if market:
                 b.record_publish(market, opp["title"])
-            if opp["avenue"] == "kdp_books":               # KDP has no upload API: schedule it for the owner
-                b.record_publish("kdp_paperback", opp["title"])
-                b.add_human_task("kdp_paperback", f"Upload to KDP on/after {jd(opp).get('kdp_slot') or 'this week'}: {opp['title']}")
         db.log("info", "launcher", f"launched #{pid} '{opp['title']}' [{opp['avenue']}] with {len(ads)} ads, channel={channel}")
         return pid
 
@@ -950,82 +938,6 @@ class Engine:
         from . import demand
         added, n = demand.run(self.db, rng=self.rng)
         self.db.log("info", "demand", f"demand miner: {n} real buyer search phrases, {added} new opportunities queued")
-
-    def kid_trends(self):
-        from .studio import trends
-        ranked = trends.radar(self.db)
-        n = trends.to_opportunities(self.db, ranked)
-        top = ", ".join(f"{r['theme']}{' (rising)' if r.get('rising') else ''}" for r in ranked[:5])
-        self.db.log("info", "trends", f"kids trend radar: {top} - {n} new story-book ideas queued")
-
-    # -------------------------------------------------------------- studio
-    def studio_cycle(self):
-        """Make the real product files and video ads (one build + one video per cycle to keep cycles quick)."""
-        from .studio import factory, manager, video
-        s = config.all_settings(self.db)
-        wallet = self.wallet(s)["available"] if s["funding_mode"] == "bootstrap" else None
-        if s["factory_enabled"]:
-            built = {r["product_id"] for r in self.db.q("SELECT product_id FROM builds WHERE product_id IS NOT NULL")}
-            for p in self.db.q("SELECT * FROM products WHERE status IN ('testing','winner','scaling') ORDER BY status!='winner', id DESC LIMIT 40"):
-                opp = self.db.one("SELECT data FROM opportunities WHERE id=?", (p["opportunity_id"],)) if p.get("opportunity_id") else None
-                od = jd(opp) if opp else {}
-                if od.get("derived_from") or od.get("bundle"):      # multiplier product: reuse the finished book's files
-                    if p["id"] not in built:
-                        src = self.db.one("SELECT * FROM builds WHERE build_id=?", (od.get("derived_from") or od["bundle"][0],))
-                        if src:
-                            self.db.insert("builds", build_id=f"{src['build_id']}-{od.get('format')}-{p['id']}", product_id=p["id"],
-                                           token=src["token"], kind=src["kind"], title=p["name"], pages=src["pages"], dir=src["dir"],
-                                           status="ready", listing=src["listing"], videos=src["videos"])
-                            built.add(p["id"])
-                    continue
-                kind = factory.kind_for(p["name"])
-                if not kind or p["id"] in built or p["avenue"] not in ("kdp_books", "digital_products", "print_on_demand"):
-                    continue
-                theme = factory.story_theme_for(p["name"]) if kind == "story_coloring" else manager._theme_from(p["name"], p.get("niche"))
-                opp = self.db.one("SELECT data FROM opportunities WHERE id=?", (p["opportunity_id"],)) if p.get("opportunity_id") else None
-                age = (jd(opp).get("age") if opp else None) or (2 if "toddler" in p["name"].lower() else 6)
-                if getattr(self, "_build_busy", False):      # one book at a time, in the background
-                    break
-                self._build_busy = True
-
-                def build_job(p=p, kind=kind, theme=theme, age=age):
-                    if not self.lab:
-                        selfheal.background(19)
-                    try:
-                        b = manager.build(self.db, kind, theme, p["name"][:80], 30 if kind != "abc_tracing" else 26, p["id"],
-                                          wallet=wallet, age=age)
-                        d = jd(p)
-                        d["build_id"] = b["build_id"]
-                        self.db.update("products", p["id"], data=d)
-                    except Exception as e:
-                        self.db.log("error", "studio", f"book build failed: {type(e).__name__}: {e}")
-                    finally:
-                        self._build_busy = False
-                if self.lab:                                  # tests: build inline so results are immediate
-                    build_job()
-                else:                                         # a book can take 30 min: never hold up the engine
-                    self._build_thread = threading.Thread(target=build_job, daemon=True, name="midas-build")
-                    self._build_thread.start()
-                break
-        if s["video_ads"] and video.ffmpeg_path() and not getattr(self, "_video_busy", False):
-            for b in self.db.q("SELECT b.build_id, b.product_id, b.videos FROM builds b JOIN products p ON p.id=b.product_id "
-                               "WHERE p.status IN ('testing','winner','scaling') ORDER BY p.status='winner' DESC, b.id DESC LIMIT 20"):
-                if json.loads(b["videos"] or "[]"):
-                    continue
-                self._video_busy = True     # render in the background so engine cycles stay fast
-
-                def job(bid=b["build_id"], pid=b["product_id"]):
-                    selfheal.background(19)
-                    try:
-                        manager.make_video(self.db, bid, product_id=pid, wallet=wallet)
-                    except Exception as e:
-                        self.db.log("error", "studio", f"video render failed: {e}")
-                    finally:
-                        self._video_busy = False
-                threading.Thread(target=job, daemon=True, name="midas-video").start()
-                break
-        if s["mode"] == "live":
-            manager.route_shopify_orders(self.db)
 
     # -------------------------------------------------------------- skills
     def run_skills(self):

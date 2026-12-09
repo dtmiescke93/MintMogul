@@ -23,21 +23,17 @@ def _norm(s):
 
 
 def _candidates(db):
-    """(name, product_id) pairs: product names, plus every build's title and listing title (books are sold under
-    the listing title, which is often not the internal product name)."""
+    """(name, product_id) pairs: product names plus the title each product is listed under on its store."""
     import json
-    out = [(p["name"], p["id"]) for p in db.q("SELECT id, name FROM products")]
-    try:
-        for b in db.q("SELECT product_id, title, listing FROM builds WHERE product_id IS NOT NULL"):
-            out.append((b["title"], b["product_id"]))
-            try:
-                lt = (json.loads(b["listing"] or "{}") or {}).get("title")
-            except (TypeError, ValueError):
-                lt = None
-            if lt:
-                out.append((lt, b["product_id"]))
-    except Exception:  # noqa: BLE001  (older databases without builds)
-        pass
+    out = []
+    for p in db.q("SELECT id, name, data FROM products"):
+        out.append((p["name"], p["id"]))
+        try:
+            lt = (json.loads(p["data"] or "{}") or {}).get("listing_title")
+        except (TypeError, ValueError):
+            lt = None
+        if lt:
+            out.append((lt, p["id"]))
     return out
 
 
@@ -47,19 +43,15 @@ def match_by_link(db, *needles):
     needles = [str(n).lower() for n in needles if n and len(str(n)) >= 3]
     if not needles:
         return None
-    try:
-        rows = db.q("SELECT product_id, listing FROM builds WHERE product_id IS NOT NULL")
-    except Exception:  # noqa: BLE001
-        return None
-    for b in rows:
+    for p in db.q("SELECT id, listing_url, data FROM products"):
         try:
-            links = (json.loads(b["listing"] or "{}") or {}).get("store_links") or {}
+            d = json.loads(p["data"] or "{}") or {}
         except (TypeError, ValueError):
-            continue
-        for url in links.values():
+            d = {}
+        for url in (p["listing_url"], d.get("shop_url"), d.get("gumroad_url"), d.get("payhip_url"), d.get("etsy_url")):
             u = str(url or "").lower().rstrip("/")
-            if u and any(u.endswith("/" + n) or u.endswith("/l/" + n) or f"/l/{n}?" in u for n in needles):
-                return b["product_id"]
+            if u and any(u.endswith("/" + n) or u.endswith("/l/" + n) or f"/l/{n}?" in u or u.endswith("/b/" + n) for n in needles):
+                return p["id"]
     return None
 
 

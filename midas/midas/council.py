@@ -137,8 +137,8 @@ def context_pack(db, chars=3000):
         from . import launch_calendar
         up = launch_calendar.upcoming(horizon=75)[:4]
         if up:
-            parts.append("Coming up (build before the POD/KDP deadlines): " + "; ".join(
-                f"{e['event']} in {e['days_away']}d (POD by {e['build_by']['print_on_demand']}, KDP by {e['build_by']['kdp_books']})"
+            parts.append("Coming up (build before the POD/digital deadlines): " + "; ".join(
+                f"{e['event']} in {e['days_away']}d (POD by {e['build_by']['print_on_demand']}, digital by {e['build_by']['digital_products']})"
                 for e in up))
     except Exception:
         pass
@@ -285,7 +285,7 @@ def _ad_ok(it, max_head=40, max_body=200):
         return False
     try:
         from . import guardrails
-        return guardrails.check_product(h, "", avenue="kdp_books")[0]
+        return guardrails.check_product(h, "", avenue="digital_products")[0]
     except Exception:
         return True
 

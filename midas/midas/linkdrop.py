@@ -1,16 +1,16 @@
 """Add a product by link: the owner pastes one link, MIDAS works out which store or program it belongs to and puts it
 in the right place.
 
-    your own listing (Gumroad, Amazon KDP, Etsy, Payhip, Lulu, TPT, eBay)
-        -> attached to the matching book as its Buy link (store page, click counts and sales tracking follow it);
-           no matching book -> added as its own product so its sales are counted
+    your own listing (Gumroad, Amazon, Etsy, Payhip, TPT, eBay)
+        -> attached to the matching product as its store link (click counts and sales tracking follow it);
+           no matching product -> added as its own product so its sales are counted
     someone else's product (Amazon, Walmart, eBay, TikTok Shop...)
         -> the commission lane (Amazon Associates, eBay Partner Network, Walmart Creator...), where it must pass the
            quality bar (US warehouse, good reviews, real commission, genuine) before anything promotes it
     a Printify product -> linked as merch (Printify's own API gives its title)
 
 Read-only toward the stores: nothing is listed, posted or bought anywhere. Amazon pages are never fetched (the title
-comes from the link itself, a matching book, or the owner); Gumroad and Printify are read only through their APIs.
+comes from the link itself, a matching product, or the owner); Gumroad and Printify are read only through their APIs.
 """
 import json
 import re
@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from . import config, sales_sync
 
-OWN_STORES = {"gumroad.com": "Gumroad", "etsy.com": "Etsy", "payhip.com": "Payhip", "lulu.com": "Lulu",
+OWN_STORES = {"gumroad.com": "Gumroad", "etsy.com": "Etsy", "payhip.com": "Payhip",
               "teacherspayteachers.com": "Teachers Pay Teachers"}
 AFFILIATE = {"walmart.com": ("Walmart", "walmart_creator"), "tiktok.com": ("TikTok Shop", "tiktok_shop_affiliate"),
              "target.com": ("Target", "target")}
@@ -112,11 +112,14 @@ def _printify_product(pid, get=None):
 
 
 def _books(db):
+    """Our own products a pasted listing link can belong to (name, title it's listed under, saved links)."""
     out = []
-    for b in db.q("SELECT build_id, title, listing, product_id FROM builds WHERE status='ready' OR status IS NULL"):
-        lst = json.loads(b["listing"] or "{}")
-        out.append({"build_id": b["build_id"], "title": b["title"], "listing_title": lst.get("title") or "",
-                    "links": lst.get("store_links") or {}, "product_id": b["product_id"]})
+    for p in db.q("SELECT id, name, listing_url, data FROM products WHERE status NOT IN ('killed','rejected') "
+                  "AND avenue != 'affiliate' ORDER BY id DESC LIMIT 500"):
+        d = json.loads(p["data"] or "{}")
+        links = {k: v for k, v in (("shop", d.get("shop_url") or ""), ("amazon", d.get("amazon_url") or "")) if v}
+        out.append({"product_id": p["id"], "title": p["name"], "listing_title": d.get("listing_title") or "",
+                    "links": links})
     return out
 
 
@@ -129,9 +132,9 @@ def _norm(s):
     return " ".join(w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in GENERIC)
 
 
-def match_book(db, title, ask=None, strict=False):
-    """The finished book this title is for: the same distinctive words first (generic words like 'coloring book for
-    kids' don't count); if none, the AI picks from the list (or says none). strict: for stores where the link may
+def match_product(db, title, ask=None, strict=False):
+    """Our product this title is for: the same distinctive words first (generic words like 'printable planner'
+    don't count); if none, the AI picks from the list (or says none). strict: for stores where the link may
     be someone else's product (Amazon, eBay), only a near-exact match counts without the AI."""
     books = _books(db)
     t = _norm(title)
@@ -157,8 +160,8 @@ def match_book(db, title, ask=None, strict=False):
             return None
     try:
         menu = "\n".join(f"{i}: {b['title']}" for i, b in enumerate(books[:80]))
-        r = ask(f"A store listing is titled: {title!r}. Which of these books is it the same book as? Reply JSON "
-                f"{{\"index\": <number or null>}}. Use null unless it is clearly the same book.\n{menu}") or {}
+        r = ask(f"A store listing is titled: {title!r}. Which of these products is it the same product as? Reply JSON "
+                f"{{\"index\": <number or null>}}. Use null unless it is clearly the same product.\n{menu}") or {}
         i = r.get("index") if isinstance(r, dict) else None
         return books[int(i)] if i is not None and 0 <= int(i) < len(books[:80]) else None
     except Exception:  # noqa: BLE001
@@ -166,12 +169,16 @@ def match_book(db, title, ask=None, strict=False):
 
 
 def _attach(db, book, slot, url):
-    from .server import save_store_links
+    """Save the store link on the product (shop or Amazon slot); its sales and clicks then land on it."""
     links = dict(book["links"])
     replaced = links.get(slot) if links.get(slot) and links.get(slot) != url else None
     links[slot] = url
-    r = save_store_links(db, book["build_id"], shop_url=links.get("shop", ""), amazon_url=links.get("amazon", ""))
-    return r, replaced
+    p = db.one("SELECT data FROM products WHERE id=?", (book["product_id"],))
+    d = json.loads((p or {}).get("data") or "{}")
+    d["shop_url"], d["amazon_url"] = links.get("shop", ""), links.get("amazon", "")
+    db.update("products", book["product_id"], data=d, listing_url=links.get("shop") or links.get("amazon") or "")
+    db.log("info", "linkdrop", f"store link saved for '{book['title'][:50]}'")
+    return {"ok": True, "links": links}, replaced
 
 
 def add(db, url, kind=None, title=None, price=None, screenshot=None, ask=None, get=None):
@@ -192,7 +199,7 @@ def add(db, url, kind=None, title=None, price=None, screenshot=None, ask=None, g
         info = _printify_product(c.get("id"), get) or {}
     title = (title or info.get("title") or c.get("title_hint") or "").strip()[:160]
     price = price if price not in (None, "") else info.get("price")
-    book = match_book(db, title, ask, strict=c["kind"] == "either") if title and c["store"] != "Printify" else None
+    book = match_product(db, title, ask, strict=c["kind"] == "either") if title and c["store"] != "Printify" else None
     mine = c["kind"] in ("own", "merch") or kind == "mine" or (c["kind"] == "either" and kind != "affiliate" and book)
     if kind == "affiliate" and c["kind"] in ("own", "merch"):
         return {"ok": False, "error": f"{c['store']} links are your own listings, not someone else's product"}
@@ -219,22 +226,22 @@ def add(db, url, kind=None, title=None, price=None, screenshot=None, ask=None, g
                 + ("" if net or c.get("network") not in ("amazon_associates", "ebay_partner_network") else
                    " Your commission ID for this program isn't set yet, so the link earns nothing until it is.")}
 
-    if book:                                         # own listing of a finished book: becomes its Buy link
+    if book:                                         # own listing of one of our products: becomes its store link
         r, replaced = _attach(db, book, c["slot"], url)
         if r.get("error"):
             return {"ok": False, "error": r["error"]}
         store = "Amazon KDP" if c["store"] == "Amazon" else c["store"]
-        return {"ok": True, "where": "book", "store": store, "book": book["title"], "build_id": book["build_id"],
+        return {"ok": True, "where": "product", "store": store, "product": book["title"], "product_id": book["product_id"],
                 "replaced": replaced,
-                "message": f"Linked to '{book['title']}' as its {store} listing. Its store page now has a Buy button "
-                           f"for it, and its clicks and sales are counted under {store}."
+                "message": f"Linked to '{book['title']}' as its {store} listing. Its clicks and sales are counted "
+                           f"under {store}."
                            + (f" (This replaced the earlier link {replaced}.)" if replaced else "")}
 
-    # own listing with no matching book: its own product, so sales and clicks have somewhere to land
+    # own listing with no matching product: a new product, so sales and clicks have somewhere to land
     if not title:
         return {"ok": False, "error": "couldn't tell what this product is called; add its title and paste the link again"}
     store = "Amazon KDP" if c["store"] == "Amazon" else c["store"]
-    avenue = {"Amazon KDP": "kdp_books", "Printify": "print_on_demand", "Etsy": "digital_products"}.get(store, "digital_products")
+    avenue = {"Printify": "print_on_demand", "Etsy": "digital_products"}.get(store, "digital_products")
     old = db.one("SELECT id FROM products WHERE listing_url=?", (url,))
     data = {"added_by_link": True, "store": store, ("amazon_url" if c["slot"] == "amazon" else "shop_url"): url}
     if c["store"] == "Printify" and c.get("id"):

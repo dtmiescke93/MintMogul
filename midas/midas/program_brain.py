@@ -44,7 +44,7 @@ DAY = 86400
 
 # type: lines it sells well, fee share, payout days, traction days, levers in order, risks to respect
 TYPES = {
-    "marketplace": {"lines": syndicate.PHYSICAL | {"kdp_books"}, "fee": 0.15, "payout": 14, "traction": 21,
+    "marketplace": {"lines": syndicate.PHYSICAL, "fee": 0.15, "payout": 14, "traction": 21,
                     "levers": ["cross_list", "variants", "price_test", "ads_from_profit", "deals"],
                     "risks": ["no duplicate listings", "category approvals", "keep late-shipment rate under 4%"]},
     "pod_network": {"lines": {"print_on_demand"}, "fee": 0.0, "payout": 7, "traction": 14,
@@ -62,12 +62,9 @@ TYPES = {
     "own_site": {"lines": set(avenues.AVENUES), "fee": 0.03, "payout": 3, "traction": 30,
                  "levers": ["seo_pages", "email", "bundle", "upsell"],
                  "risks": ["real policies and contact page"]},
-    "social_shop": {"lines": syndicate.PHYSICAL | syndicate.DIGITAL | {"kdp_books"}, "fee": 0.06, "payout": 10,
+    "social_shop": {"lines": syndicate.PHYSICAL | syndicate.DIGITAL, "fee": 0.06, "payout": 10,
                     "traction": 7, "levers": ["short_video", "content", "creator_samples", "live"],
                     "risks": ["disclosures on ads", "no misleading claims"]},
-    "book_platform": {"lines": {"kdp_books"}, "fee": 0.40, "payout": 60, "traction": 45,
-                      "levers": ["series", "editions", "a_plus_content", "cross_list"],
-                      "risks": ["AI-content disclosure", "no low-content spam", "own art only"]},
 }
 
 # A site name -> its type. Anything unknown falls back by keywords in classify().
@@ -77,13 +74,13 @@ SITE_TYPE = {
     "Facebook Marketplace (personal, with shipping)": "social_shop", "Pinterest catalog": "social_shop",
     "Google free listings": "own_site", "Shopify": "own_site", "Gumroad / Payhip": "digital_store",
     "Printify to eBay/Amazon/TikTok/Walmart": "pod_network", "Amazon Merch on Demand": "pod_network",
-    "Redbubble / TeePublic / Zazzle": "pod_network", "Barnes & Noble Press": "book_platform",
-    "Draft2Digital (Apple, Kobo, libraries)": "book_platform", "Teachers Pay Teachers": "digital_store",
+    "Redbubble / TeePublic / Zazzle": "pod_network",
+    "Teachers Pay Teachers": "digital_store",
     "Creative Fabrica / Creative Market": "digital_store",
 }
 KEYWORDS = [("affiliate", "affiliate_network"), ("associates", "affiliate_network"), ("partner", "affiliate_network"),
             ("skimlinks", "affiliate_network"), ("printify", "pod_network"), ("printful", "pod_network"),
-            ("merch", "pod_network"), ("kdp", "book_platform"), ("press", "book_platform"), ("gumroad", "digital_store"),
+            ("merch", "pod_network"), ("gumroad", "digital_store"),
             ("payhip", "digital_store"), ("cj ", "dropship_supplier"), ("dropship", "dropship_supplier"),
             ("tiktok", "social_shop"), ("facebook", "social_shop"), ("instagram", "social_shop"),
             ("pinterest", "social_shop"), ("shopify", "own_site"), ("site", "own_site")]

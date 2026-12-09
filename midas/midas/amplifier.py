@@ -248,10 +248,10 @@ SPIN = ["{n} - Bundle of 3", "{n} - Gift Set", "{n} - Mini Size", "{n} - XL Size
 
 def spinoffs(db, pid, now=None, per=3):
     """Variations of a proven winner, queued through the normal pipeline (guardrails, scoring, building).
-    Books already get sequels from the flywheel, so they're skipped here."""
+    """
     now = now or time.time()
     p = db.one("SELECT * FROM products WHERE id=?", (pid,))
-    if not p or p["avenue"] == "kdp_books":
+    if not p:
         return 0
     last = (db.get_setting("spinoff_last") or {}).get(str(pid), 0)
     if now - last < 14 * DAY:

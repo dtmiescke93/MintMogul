@@ -25,7 +25,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from .aiart import setting, _get
+from .media import setting, _get
 
 DATA = Path(os.environ.get("MIDAS_DATA", Path(__file__).resolve().parents[2] / "data"))
 QUOTA_FILE = DATA / "freemedia_quota.json"

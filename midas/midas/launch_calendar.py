@@ -11,7 +11,7 @@ Daily, the planner:
 """
 import datetime as dt
 
-LEAD_DAYS = {"print_on_demand": 21, "kdp_books": 42, "digital_products": 14, "factory_run": 70, "dropshipping": 21}
+LEAD_DAYS = {"print_on_demand": 21, "digital_products": 14, "factory_run": 70, "dropshipping": 21}
 
 
 def _nth_weekday(year, month, weekday, n):

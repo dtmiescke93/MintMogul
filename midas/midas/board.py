@@ -17,7 +17,7 @@ from . import config
 TIME_TO_CASH = {"dropshipping": 10, "lead_gen": 14, "freelance_gigs": 3, "ai_services": 5, "saas_micro_tools": 21,
                 "b2b_brokerage": 30, "printables_3d_audio": 2, "memberships_newsletters": 30, "service_arbitrage": 7,
                 "social_commerce_affiliate": 14, "digital_products": 1, "print_on_demand": 2, "stock_assets": 3, "prompts_and_ai_tools": 1,
-                "kdp_books": 5, "content_monetization": 30, "online_courses": 7, "affiliate": 21}
+                "content_monetization": 30, "online_courses": 7, "affiliate": 21}
 # Marketplace publishing quotas. KDP: 2 new titles per format per week, reset Sunday 00:00 UTC (KDP help,
 # reported Sep 2026). Others: self-imposed pacing so new shops don't look like spam.
 # Printify's shop is connected to Etsy, where every listing costs $0.20: the owner put Etsy on hold (0 a day)
@@ -56,9 +56,6 @@ def _period_start(kind, now=None):
 
 def price_floor(avenue, unit_cost=0.0, pages=0):
     """Lowest acceptable price: costs + fees + a real margin. Never sell below this."""
-    if avenue == "kdp_books":
-        print_cost = 1.0 + 0.012 * max(pages, 24)       # US paperback B&W estimate: fixed + per page
-        return round((print_cost + 1.0) / 0.6, 2)        # 60% royalty must leave >= $1 profit
     if avenue == "digital_products":
         return 2.99                                     # Etsy fees + payment fees still leave profit
     fee = 0.065 + 0.03                                  # marketplace + payment fees
@@ -108,22 +105,18 @@ class Board:
             if (same + 1) / (len(live) + 1) > cap:
                 return False, [f"theme '{th}' would exceed {int(cap * 100)}% of the catalog (fad risk)"], adj
         # 3. price floor
-        floor = price_floor(opp["avenue"], float(opp.get("est_cost") or 0), 68 if opp["avenue"] == "kdp_books" else 0)
+        floor = price_floor(opp["avenue"], float(opp.get("est_cost") or 0))
         if (opp.get("est_price") or 0) and opp["est_price"] < floor and opp["avenue"] != "affiliate":
             adj["est_price"] = floor
             reasons.append(f"price raised to floor ${floor}")
         # 4. publishing quota (where the product would be listed)
         market = self.market_for(opp)
         if market and not self.quota_ok(market):
-            if opp["avenue"] == "kdp_books":
-                reasons.append("KDP weekly quota full: book is built now, upload date scheduled")
-                adj["kdp_slot"] = self.next_kdp_slot()
-            else:
-                return False, [f"{market} daily publishing limit reached (spam protection) - retry tomorrow"], adj
+            return False, [f"{market} daily publishing limit reached (spam protection) - retry tomorrow"], adj
         return True, reasons, adj
 
     def market_for(self, opp):
-        return {"kdp_books": "kdp_paperback", "digital_products": "etsy", "print_on_demand": "printify"}.get(opp["avenue"])
+        return {"digital_products": "etsy", "print_on_demand": "printify"}.get(opp["avenue"])
 
     def used(self, market):
         kind, _ = QUOTAS[market]

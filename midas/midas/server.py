@@ -129,59 +129,6 @@ def growth_payload():
             "trends_ts": tr.get("ts"), "sources": src, "builds": packs, "board": board}
 
 
-def studio_payload():
-    from .studio import factory, fulfillment, higgsfield, manager, video
-    db = get_db()
-    builds = []
-    for r in db.q("SELECT * FROM builds ORDER BY id DESC LIMIT 60"):
-        lst = json.loads(r["listing"] or "{}")
-        builds.append({"build_id": r["build_id"], "title": r["title"], "kind": r["kind"], "pages": r["pages"], "ts": r["ts"],
-                       "product_id": r["product_id"], "files": manager.files(db, r["build_id"]),
-                       "videos": json.loads(r["videos"] or "[]"), "ai": lst.get("ai_content_disclosure", {}).get("images", ""),
-                       "price": (lst.get("amazon_kdp") or {}).get("list_price_usd"),
-                       "links": lst.get("store_links", {}),
-                       "platforms": [k for k in ("amazon_kdp", "lulu", "barnes_noble_press", "etsy_printable",
-                                                 "teachers_pay_teachers", "gumroad_payhip_shopify_digital", "shopify_print") if k in lst]})
-    return {"builds": builds, "kinds": {k: v["label"] for k, v in factory.KINDS.items()},
-            "themes": list(factory.artgen.THEMES) + ["dinosaurs", "unicorns", "farm animals", "ocean animals"],
-            "ffmpeg": bool(video.ffmpeg_path()), "higgsfield": higgsfield.available(), "lulu": fulfillment.configured(),
-            "lulu_sandbox": "sandbox" in fulfillment.base(),
-            "fulfillments": db.q("SELECT * FROM fulfillments ORDER BY id DESC LIMIT 30")}
-
-
-STORE_HOSTS = ("gumroad.com", "amazon.com", "amzn.to", "payhip.com", "etsy.com", "ebay.com", "lulu.com",
-               "teacherspayteachers.com", "barnesandnoble.com", "fourthwall.com", "myshopify.com")
-
-
-def save_store_links(db, build_id, shop_url="", amazon_url=""):
-    """Where a finished book is for sale. Only https links to known stores; empty clears it. -> {"ok"} or {"error"}"""
-    from urllib.parse import urlparse
-    row = db.one("SELECT * FROM builds WHERE build_id=?", (build_id or "",))
-    if not row:
-        return {"error": "book not found"}
-    links = {}
-    for k, u in (("shop", (shop_url or "").strip()), ("amazon", (amazon_url or "").strip())):
-        if not u:
-            continue
-        host = (urlparse(u).hostname or "").lower()
-        if urlparse(u).scheme != "https" or not any(host == h or host.endswith("." + h) for h in STORE_HOSTS):
-            return {"error": f"{k} link must be an https link to a store ({', '.join(STORE_HOSTS[:4])}...)"}
-        if k == "amazon" and "amazon." not in host and host != "amzn.to":
-            return {"error": "the Amazon link must be an amazon.com link"}
-        links[k] = u
-    lst = json.loads(row["listing"] or "{}")
-    lst["store_links"] = links
-    db.x("UPDATE builds SET listing=? WHERE build_id=?", (json.dumps(lst), build_id))
-    if row["product_id"]:
-        p = db.one("SELECT data FROM products WHERE id=?", (row["product_id"],))
-        if p:
-            d = json.loads(p["data"] or "{}")
-            d["shop_url"], d["amazon_url"] = links.get("shop", ""), links.get("amazon", "")
-            db.update("products", row["product_id"], data=d)
-    db.log("info", "studio", f"store links saved for '{row['title'][:50]}': {', '.join(links) or 'cleared'}")
-    return {"ok": True, "links": links}
-
-
 def programs_payload():
     rows = programs.status(get_db())
     return {"programs": rows, "summary": {"total": len(rows), "qualified": sum(1 for p in rows if p["qualifies"]), "owner_tasks_queued": sum(1 for p in rows if p["asked"])} }
@@ -408,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/deals/":            # public buyer sign-up page (owner shares the link in groups and posts)
-            from . import site, re_desk
+            from . import pages as site, re_desk
             cfg = re_desk._cfg(get_db())
             html = (f"<h1>{cfg['company']}: off-market deals</h1><p>Join our buyers list to get every off-market property "
                     "we put under contract, straight to your inbox.</p><form onsubmit=\"event.preventDefault();fetch('/api/buyers',"
@@ -420,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
                     "(unsubscribe any time)</label></p><p><button>Join</button></p></form>")
             return self._send(200, site._layout("Off-market deals", "Off-market property deals, emailed to buyers who ask for them.", html, "/deals/", theme="northvale").encode(), "text/html; charset=utf-8")
         if u.path.startswith("/sell"):     # public seller page, in the seller's language (worldwide, consent-based)
-            from . import site, re_desk, re_global
+            from . import pages as site, re_desk, re_global
             cfg = re_desk._cfg(get_db())
             lang = (parse_qs(u.query).get("lang") or ["en"])[0][:2].lower()
             lang = lang if _re.match(r"^[a-z]{2}$", lang) else "en"
@@ -437,56 +384,9 @@ class Handler(BaseHTTPRequestHandler):
                     f"<p style='font-size:.85em'>{L['disclose']}</p>")
             return self._send(200, site._layout(cfg["company"], L["intro"][:155], html, "/sell/", theme="northvale").encode(), "text/html; charset=utf-8")
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        if u.path.startswith(("/books", "/free")) or u.path in ("/sitemap.xml", "/robots.txt") or re.match(r"^/[0-9a-f]{32}\.txt$", u.path):
-            from . import site                       # public book store (print on demand; sales pictures only)
-            db = get_db()
-            if u.path == "/sitemap.xml":
-                return self._send(200, site.sitemap(db).encode(), "application/xml")
-            if u.path == "/robots.txt":
-                return self._send(200, site.robots().encode(), "text/plain")
-            if u.path.endswith(".txt"):
-                key = site.indexnow_key(db)
-                return self._send(200, key.encode(), "text/plain") if u.path == f"/{key}.txt" else self._send(404, {"error": "not found"})
-            r = site.render(db, u.path)
-            if r and r[0] == 301:
-                self.send_response(301)
-                self.send_header("Location", r[1])
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return None
-            if r:
-                if r[0] == 200:                          # count the visit (no cookies, no IPs; bots skipped)
-                    try:
-                        from . import traffic
-                        own = (urlparse(site._base()).hostname or "").lower()
-                        traffic.record_view(db, u.path, self.headers.get("Referer", ""), self.headers.get("User-Agent", ""),
-                                            q.get("utm_source", ""), own)
-                    except Exception:
-                        pass
-                return self._send(r[0], r[1].encode(), "text/html; charset=utf-8")
-        if u.path.startswith("/out/"):                # Buy button: count the click, then send the shopper to the store
-            from . import site, traffic
-            parts = u.path.strip("/").split("/")
-            if len(parts) == 3 and parts[2] in ("amazon", "shop"):
-                db = get_db()
-                b = next((x for x in site.books(db) if x["token"] == parts[1]), None)
-                url = (b or {}).get("buy", {}).get(parts[2])
-                if url:                                    # only a link the owner saved: never an open redirect
-                    if parts[2] == "amazon":
-                        from . import affiliate
-                        url = affiliate.tag_url(url)[0]
-                    try:
-                        traffic.record_out(db, f"/books/{b['slug']}", traffic.store_of(url), self.headers.get("User-Agent", ""))
-                    except Exception:
-                        pass
-                    self.send_response(302)
-                    self.send_header("Location", url)
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Referrer-Policy", "no-referrer-when-downgrade")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return None
-            return self._send(404, {"error": "not found"})
+        if u.path == "/robots.txt":
+            from . import pages
+            return self._send(200, pages.robots().encode(), "text/plain")
         if u.path in ("/ebay/connect", "/ebay/callback"):   # connect eBay from a phone (owner signs in on eBay)
             from . import ebay_oauth
             qs = parse_qs(u.query)
@@ -550,13 +450,11 @@ class Handler(BaseHTTPRequestHandler):
                                                 (q.get("session", "default"),)),
                 "/api/learnings": lambda: brain.summary(get_db()),
                 "/api/organic": lambda: organic_summary(),
-                "/api/studio": lambda: studio_payload(),
                 "/api/growth": lambda: growth_payload(),
                 "/api/alerts": lambda: get_db().q("SELECT * FROM alerts ORDER BY id DESC LIMIT 100"),
                 "/api/lab": lambda: {**lab.STATUS, "last": get_db().get_setting("_lab_last")},
                 "/api/jobs": lambda: {k: {kk: vv for kk, vv in v.items() if kk != "result"} | ({"result": v["result"]} if k == q.get("id") else {})
                                       for k, v in list(JOBS.items())[-20:]},
-                "/api/adteam": lambda: __import__("midas.adteam", fromlist=["status"]).status(db),
                 "/api/ledger": lambda: get_db().q("SELECT l.*, p.name FROM ledger l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id DESC LIMIT 300"),
             }.get(u.path)
             if not route:
@@ -732,16 +630,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, _login_page("That password didn't match. Try again.").encode(), "text/html; charset=utf-8")
         if u.path.startswith("/hook/"):
             return self._hook(u.path.split("/", 2)[2][:40])
-        if u.path in ("/books/join", "/free/join"):  # parent sign-up form on the public store
-            if not _rate_ok("join:" + self._ip(), 10):
-                return self._send(429, b"Slow down", "text/plain")
-            from . import site
-            n = int(self.headers.get("Content-Length") or 0)
-            form = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 4000)).decode("utf-8", "replace")).items()}
-            ok = site.join(get_db(), form)
-            msg = ("<h1>You're in!</h1><p>We'll email you when new books come out.</p>" if ok else
-                   "<h1>Almost!</h1><p>Please enter a valid email and tick the box.</p>") + "<p><a href='/books/'>Back to the books</a></p>"
-            return self._send(200 if ok else 400, site._layout("Thanks!", "", msg, "/books/").encode(), "text/html; charset=utf-8")
         if u.path == "/api/sellers":       # public: a seller anywhere asks to be contacted (consent required)
             if not _rate_ok("sellers:" + self._ip(), 10):
                 return self._send(429, {"error": "slow down"})
@@ -914,27 +802,6 @@ class Handler(BaseHTTPRequestHandler):
                     config.set(db, k, v)
             db.log("evolve", "lab", "owner applied Lab-tuned parameters")
             return {"ok": True}
-        if path == "/api/studio":
-            from .studio import manager
-            a = b.get("action")
-            if a == "build":
-                with e.lock:
-                    r = manager.build(db, b.get("kind", "toddler_coloring"), b.get("theme", "first words"), b.get("title") or None,
-                                      int(b.get("pages", 30)), b.get("product_id"), wallet=e.wallet()["available"]
-                                      if config.get(db, "funding_mode") == "bootstrap" else None)
-                return {"ok": True, "build_id": r["build_id"]}
-            if a == "video":
-                r = manager.make_video(db, b["build_id"], b.get("hooks"), tuple(b.get("ratios") or ("9:16", "1:1")),
-                                       wallet=e.wallet()["available"] if config.get(db, "funding_mode") == "bootstrap" else None)
-                return {"ok": any(v["status"] == "ready" for v in r), "videos": r}
-            if a == "fulfill":
-                return manager.fulfill(db, b["build_id"], b["order_ref"], b["address"], b.get("email", ""), b.get("shipping", "MAIL"))
-            if a == "delete":
-                manager.delete(db, b["build_id"])
-                return {"ok": True}
-            if a == "links":                         # owner pastes where the book is for sale -> store page gets Buy buttons
-                return save_store_links(db, b.get("build_id"), b.get("shop_url", ""), b.get("amazon_url", ""))
-            return {"error": "unknown action"}
         if path == "/api/hub/toplists":             # Top 10 lists: build one now, re-plan the week, switch a platform on/off
             from . import social_composio, toplists
             a = b.get("action")
@@ -1006,12 +873,6 @@ class Handler(BaseHTTPRequestHandler):
                     break
             db.set_setting("_human_tasks", tasks)
             return {"ok": True}
-        if path == "/api/adteam":
-            from . import adteam
-            if b.get("action") == "run":
-                with e.lock:
-                    return adteam.run(db, e, force=True)
-            return {"error": "unknown action"}
         if path == "/api/sale":            # owner-reported real sale, or a KDP/store report upload
             from . import sales_sync
             store = str(b.get("store") or "").strip().lower() or None
@@ -1028,22 +889,6 @@ class Handler(BaseHTTPRequestHandler):
                 ch = "commission:" + ch                    # affiliate money shows under its network, not as a store sale
             return sales_sync.record_sale(db, b.get("title"), b.get("amount", 0), b.get("qty", 1), ch,
                                           b.get("product_id"), note=str(b.get("note", ""))[:80])
-        if path == "/api/forge":
-            from .studio import forge, manager
-            a = b.get("action")
-            if a == "status":
-                return forge.engine_status(db)
-            if a == "import":          # phone upload: images as base64 (data URLs ok)
-                imgs = [base64.b64decode(str(x).split(",", 1)[-1]) for x in (b.get("images") or [])][:60]
-                if not imgs:
-                    return {"error": "no images"}
-                args = (b.get("theme") or "my pictures", b.get("title") or None, int(b.get("age", 6)), b.get("captions"))
-
-                def job():
-                    with e.lock:
-                        return manager.build_from_pictures(db, imgs, *args)
-                return {"ok": True, "job": _run_job("import", job), "check": "/api/jobs?id=<job>"}
-            return {"error": "unknown action"}
         if path == "/api/content":
             cid, a = int(b["id"]), b.get("action")
             if a == "posted":

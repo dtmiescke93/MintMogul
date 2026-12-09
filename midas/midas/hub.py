@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import config, earnings, site, traffic
+from . import config, earnings, traffic
 
 DAY = 86400
 NAMES = {"gumroad": "Gumroad", "etsy": "Etsy", "walmart": "Walmart", "ebay": "eBay", "amazon_kdp": "Amazon KDP",
@@ -103,7 +103,7 @@ def _money(db, days, real, offset=0):
 
 def _practice_store(r):
     av = (r["avenue"] or "").lower()
-    return {"kdp_books": "Amazon KDP", "digital_products": "Gumroad", "print_on_demand": "Etsy",
+    return {"digital_products": "Gumroad", "print_on_demand": "Etsy",
             "affiliate": "Amazon Associates"}.get(av, (r["channel"] or "Practice").replace("_", " ").title())
 
 
@@ -118,19 +118,6 @@ def _secret(k):
         return config.secret(k) or (config.owner_settings() or {}).get(k)
     except Exception:
         return config.secret(k)
-
-
-def _book_links(db):
-    """Every finished book with its saved store links (bought or not)."""
-    out = []
-    for b in db.q("SELECT build_id, token, title, listing, product_id, ts FROM builds WHERE status='ready' OR status IS NULL "
-                  "ORDER BY id DESC LIMIT 500"):
-        lst = json.loads(b["listing"] or "{}")
-        links = {k: v for k, v in (lst.get("store_links") or {}).items() if v}
-        out.append({"build_id": b["build_id"], "token": b["token"], "title": b["title"], "product_id": b["product_id"],
-                    "links": links, "slug": site.slug(b["title"]),
-                    "price": (lst.get("amazon_kdp") or {}).get("list_price_usd"), "ts": b["ts"]})
-    return out
 
 
 def _pod_kinds():
@@ -157,10 +144,9 @@ def _storefront_status():
 def stores(db, days=7, real=True, money=None, tr=None):
     money = money or _money(db, days, real)
     tr = tr or traffic.summary(db, days)
-    books = _book_links(db)
     clicks = {o["store"]: o["clicks"] for o in tr["out"]}
-    on = lambda name: sum(1 for b in books if any(traffic.store_of(u) == name for u in b["links"].values()))  # noqa: E731
-    live_pages = len(site.books(db))
+    on = lambda name: db.one("SELECT COUNT(*) c FROM products WHERE status NOT IN ('killed','rejected') AND "  # noqa: E731
+                             "(listing_url LIKE ? OR data LIKE ?)", (f"%{name.lower()}.%", f"%{name.lower()}.%"))["c"]
     aff = db.one("SELECT COUNT(*) c FROM products WHERE avenue='affiliate' AND status NOT IN ('killed','rejected')")["c"]
     amazon_seller = any(_secret(k) for k in ("AMAZON_SP_REFRESH_TOKEN", "SP_API_REFRESH_TOKEN", "AMAZON_SELLER_ID"))
     reg = [   # owner: only these four stores (everything else is on hold and not shown as a store)
@@ -193,18 +179,13 @@ def sources(db, days=7, real=True, money=None, tr=None):
     """Every place money can come from (incl. sites on hold): kept for sales routing and the full record."""
     money = money or _money(db, days, real)
     tr = tr or traffic.summary(db, days)
-    books = _book_links(db)
     clicks = {o["store"]: o["clicks"] for o in tr["out"]}
-    on = lambda name: sum(1 for b in books if any(traffic.store_of(u) == name for u in b["links"].values()))  # noqa: E731
-    live_pages = len(site.books(db))
+    on = lambda name: db.one("SELECT COUNT(*) c FROM products WHERE status NOT IN ('killed','rejected') AND "  # noqa: E731
+                             "(listing_url LIKE ? OR data LIKE ?)", (f"%{name.lower()}.%", f"%{name.lower()}.%"))["c"]
     aff = db.one("SELECT COUNT(*) c FROM products WHERE avenue='affiliate' AND status NOT IN ('killed','rejected')")["c"]
     reg = [
-        ("Amazon KDP", on("Amazon"), "Live" if on("Amazon") else "No books listed yet",
-         "Sales come in from your KDP sales report (Amazon shares no visit numbers)."),
         ("Gumroad", on("Gumroad"), "Live" if on("Gumroad") else ("Connected" if _secret("GUMROAD_TOKEN") else "Not set up"),
          "Sales sync automatically." if _secret("GUMROAD_TOKEN") else "Add GUMROAD_TOKEN so sales sync automatically."),
-        ("Northvale store", live_pages, "Live" if live_pages else "No books for sale yet",
-         "Your own pages. They send shoppers to the stores above."),
         ("Amazon Associates", aff, "Live" if _secret("AMAZON_ASSOC_TAG") else "Not set up",
          "Commission links on products from other brands."),
         ("eBay", 0, "Connected" if _secret("EBAY_REFRESH_TOKEN") else ("Ready to connect" if _secret("EBAY_CLIENT_ID")
@@ -256,10 +237,6 @@ def _series(money, days, real=True):
 def _needs(db):
     tasks = [t for t in (db.get_setting("_human_tasks") or []) if not t.get("done")]
     out = [{"title": t["title"], "minutes": t.get("minutes", 5), "kind": t.get("kind", "")} for t in tasks[-8:]][::-1]
-    unlisted = [b for b in _book_links(db) if not b["links"]]
-    if unlisted:
-        out.insert(0, {"title": f"List {len(unlisted)} finished book{'s' if len(unlisted) != 1 else ''} on a store "
-                                f"(Products → Not listed yet)", "minutes": 5 * len(unlisted), "kind": "list_books"})
     return out
 
 
@@ -300,7 +277,7 @@ def overview(db, days=7, real=True):
 
 
 def products(db, days=7, real=True):
-    """Every finished book and every launched product, with where it's listed and how it's doing."""
+    """Every launched product, with where it's listed and how it's doing."""
     tr = traffic.summary(db, days)
     since = _since(days)
     sim = 0 if real else 1
@@ -310,20 +287,6 @@ def products(db, days=7, real=True):
         m[0] += float(r["amount"] or 0)
         m[1] += _qty(r["note"]) if (r["amount"] or 0) > 0 else 0
     items, used = [], set()
-    for b in _book_links(db):
-        page = f"/books/{b['slug']}"
-        p = db.one("SELECT * FROM products WHERE id=?", (b["product_id"],)) if b["product_id"] else None
-        if p:
-            used.add(p["id"])
-        m = money.get(b["product_id"], [0.0, 0])
-        listed = [{"store": traffic.store_of(u), "state": "live", "url": u} for u in b["links"].values()]
-        if b["links"]:
-            listed.append({"store": "Northvale store", "state": "live", "url": page})
-        items.append({"key": f"b:{b['build_id']}", "name": b["title"], "type": "Book", "price": b["price"],
-                      "image": f"files/{b['build_id']}/cover_front.png",
-                      "listed": listed, "views": tr["page_views"].get(page, 0),
-                      "clicks": sum(tr["page_out"].get(page, {}).values()), "orders": m[1], "revenue": round(m[0], 2),
-                      "status": "Selling" if m[1] else ("Listed" if b["links"] else "Not listed yet"), "page": page})
     for p in db.q("SELECT * FROM products WHERE status NOT IN ('killed','rejected') ORDER BY id DESC LIMIT 300"):
         if p["id"] in used:
             continue

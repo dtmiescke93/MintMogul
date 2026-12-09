@@ -50,7 +50,7 @@ def _moving(y):
     for name, by_year in MOVING.items():
         if y in by_year:
             m, d = by_year[y]
-            out.append((name, dt.date(y, m, d), 45, themes[name], ["kdp_books", "digital_products", "print_on_demand"],
+            out.append((name, dt.date(y, m, d), 45, themes[name], ["digital_products", "print_on_demand"],
                         "Date approximate (lunar calendar). Faith storybooks and activity books."))
     return out
 
@@ -60,31 +60,31 @@ def events(y):
     thanks = _nth_weekday(y, 11, 3, 4)
     return [
         ("New Year", dt.date(y, 1, 1), 45, ["new year resolutions", "planner", "habit tracker", "goal setting"],
-         ["digital_products", "kdp_books", "online_courses", "prompts_and_ai_tools"], "Planners and self-improvement peak in late Dec-Jan."),
+         ["digital_products", "online_courses", "prompts_and_ai_tools"], "Planners and self-improvement peak in late Dec-Jan."),
         ("Valentine's Day", dt.date(y, 2, 14), 40, ["valentines", "love", "gift for her", "gift for him", "classroom valentines"],
-         ["print_on_demand", "digital_products", "kdp_books", "affiliate"], ""),
+         ["print_on_demand", "digital_products", "affiliate"], ""),
         ("Tax season", dt.date(y, 4, 15), 75, ["tax checklist", "budget spreadsheet", "receipt organizer"],
          ["digital_products", "saas_micro_tools", "affiliate"], ""),
-        ("St. Patrick's Day", dt.date(y, 3, 17), 30, ["st patricks", "lucky", "leprechaun"], ["print_on_demand", "digital_products", "kdp_books"], ""),
-        ("Easter", _easter(y), 42, ["easter", "easter basket", "spring", "bunny"], ["kdp_books", "digital_products", "print_on_demand", "affiliate"],
+        ("St. Patrick's Day", dt.date(y, 3, 17), 30, ["st patricks", "lucky", "leprechaun"], ["print_on_demand", "digital_products"], ""),
+        ("Easter", _easter(y), 42, ["easter", "easter basket", "spring", "bunny"], ["digital_products", "print_on_demand", "affiliate"],
          "Easter basket stuffers: kids' activity books sell well."),
-        ("Mother's Day", _nth_weekday(y, 5, 6, 2), 35, ["mothers day", "gift for mom", "mom"], ["print_on_demand", "digital_products", "affiliate", "kdp_books"], ""),
+        ("Mother's Day", _nth_weekday(y, 5, 6, 2), 35, ["mothers day", "gift for mom", "mom"], ["print_on_demand", "digital_products", "affiliate"], ""),
         ("Graduation", dt.date(y, 5, 25), 40, ["graduation", "class of", "grad gift"], ["print_on_demand", "digital_products", "affiliate"], ""),
         ("Father's Day", _nth_weekday(y, 6, 6, 3), 35, ["fathers day", "gift for dad", "dad"], ["print_on_demand", "affiliate", "digital_products"], ""),
         ("Summer break", dt.date(y, 6, 10), 40, ["summer activities", "road trip games", "summer reading", "camp"],
-         ["kdp_books", "digital_products", "affiliate"], "Screen-free kids' activities and travel games peak."),
+         ["digital_products", "affiliate"], "Screen-free kids' activities and travel games peak."),
         ("4th of July", dt.date(y, 7, 4), 30, ["4th of july", "patriotic", "fireworks", "bbq"], ["print_on_demand", "digital_products"], ""),
         ("Prime Day", dt.date(y, 7, 12), 21, ["prime day deals", "best deals"], ["affiliate", "social_commerce_affiliate"],
          "Amazon's July sale (exact dates vary): affiliate content and deal roundups."),
         ("Back to school", dt.date(y, 8, 15), 50, ["back to school", "teacher", "classroom", "school supplies", "homeschool"],
-         ["digital_products", "kdp_books", "affiliate", "print_on_demand", "online_courses"], "Teachers buy printables and classroom decor in July-Aug."),
+         ["digital_products", "affiliate", "print_on_demand", "online_courses"], "Teachers buy printables and classroom decor in July-Aug."),
         ("Halloween", dt.date(y, 10, 31), 70, ["halloween", "costume", "spooky", "pumpkin"],
-         ["kdp_books", "digital_products", "print_on_demand", "affiliate", "content_monetization"], "Second biggest season; start in August."),
-        ("Thanksgiving", thanks, 35, ["thanksgiving", "gratitude", "fall"], ["digital_products", "kdp_books", "print_on_demand"], ""),
+         ["digital_products", "print_on_demand", "affiliate", "content_monetization"], "Second biggest season; start in August."),
+        ("Thanksgiving", thanks, 35, ["thanksgiving", "gratitude", "fall"], ["digital_products", "print_on_demand"], ""),
         ("Black Friday / Cyber Monday", thanks + dt.timedelta(days=4), 49, ["black friday deals", "cyber monday", "gift guide"],
          ["affiliate", "social_commerce_affiliate", "digital_products", "saas_micro_tools", "online_courses"], "Biggest affiliate week of the year."),
         ("Christmas", dt.date(y, 12, 25), 90, ["christmas", "stocking stuffers", "gift for", "advent", "elf", "winter"],
-         ["kdp_books", "print_on_demand", "digital_products", "affiliate", "dropshipping", "content_monetization"],
+         ["print_on_demand", "digital_products", "affiliate", "dropshipping", "content_monetization"],
          "KDP print + shipping: list by early November; last ship dates mid-December."),
     ] + _moving(y)
 

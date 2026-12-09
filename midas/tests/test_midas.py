@@ -379,238 +379,20 @@ class Studio(unittest.TestCase):
             self.assertAlmostEqual(cov["width_in"], 0.25 + 17 + b["pages"] * 0.002252, places=3)
             self.assertAlmostEqual(cov["height_in"], 11.25, places=3)
 
-    def test_listings_cover_every_platform_and_disclose_ai(self):
-        lst = self.books["toddler_coloring"]["listing"]
-        for k in ("amazon_kdp", "lulu", "barnes_noble_press", "etsy_printable", "teachers_pay_teachers",
-                  "gumroad_payhip_shopify_digital", "shopify_print"):
-            self.assertIn(k, lst)
-        self.assertLessEqual(len(lst["amazon_kdp"]["keywords"]), 7)
-        self.assertLessEqual(len(lst["etsy_printable"]["tags"]), 13)
-        self.assertTrue(all(len(t) <= 20 for t in lst["etsy_printable"]["tags"]))
-        self.assertLessEqual(len(lst["etsy_printable"]["title"]), 140)
-        self.assertEqual(lst["amazon_kdp"]["ai_disclosure_answer"], "No")
-        self.assertEqual(lst["lulu"]["pod_package_id"], "0850X1100BWSTDPB060UW444MXX")
 
-    def test_theme_honesty_without_ai(self):
-        from midas.studio import factory
-        b = factory.build_book("kids_coloring", "dinosaurs", pages=12, seed=2, out_dir=self.tmp / "dino")
-        self.assertNotIn("dinosaur", b["title"].lower())
 
-    def test_mazes_are_solvable(self):
-        from midas.studio import artgen
-        for seed in range(5):
-            m = artgen.maze_page(random.Random(seed), 8).maze
-            R, C = m["rows"], m["cols"]
-            seen, stack = {(0, 0)}, [(0, 0)]
-            while stack:
-                r, c = stack.pop()
-                nbrs = []
-                if c < C - 1 and not m["walls_r"][r][c]:
-                    nbrs.append((r, c + 1))
-                if c > 0 and not m["walls_r"][r][c - 1]:
-                    nbrs.append((r, c - 1))
-                if r < R - 1 and not m["walls_b"][r][c]:
-                    nbrs.append((r + 1, c))
-                if r > 0 and not m["walls_b"][r - 1][c]:
-                    nbrs.append((r - 1, c))
-                for n in nbrs:
-                    if n not in seen:
-                        seen.add(n)
-                        stack.append(n)
-            self.assertIn((R - 1, C - 1), seen)
-            self.assertEqual(len(seen), R * C)   # perfect maze: every cell reachable
 
     def test_png_writer(self):
         png = (Path(self.books["mazes"]["dir"]) / "cover_front.png").read_bytes()
         self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
 
-    def test_video_ad_renders(self):
-        import shutil as _sh
-        import subprocess as _sp
-        from midas.studio import video
-        if not _sh.which("ffmpeg"):
-            self.skipTest("ffmpeg not installed")
-        out = video.make_ads(self.books["toddler_coloring"]["dir"], hooks=["SCREEN-FREE FUN FOR LITTLE HANDS"], ratios=("9:16",))
-        self.assertEqual(out[0]["status"], "ready", out[0].get("error"))
-        mp4 = Path(self.books["toddler_coloring"]["dir"]) / out[0]["file"]
-        probe = _sp.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0", str(mp4)],
-                        capture_output=True, text=True).stdout
-        self.assertIn("video,1080,1920", probe.replace("\n", ",") if "video" in probe else probe)
-        self.assertIn("audio", probe)
 
     def test_kids_ad_rules(self):
         self.assertFalse(guardrails.check_ad("Hey kids!", "Ask your mom to buy it")[0])
         self.assertTrue(guardrails.check_ad("Screen-free fun", "Big simple pictures for little hands")[0])
-        self.assertFalse(guardrails.check_product("Bluey coloring book", avenue="kdp_books")[0])
-        self.assertTrue(guardrails.check_product("Toddler First Coloring Book", "parents of toddlers", avenue="kdp_books")[0])
+        self.assertFalse(guardrails.check_product("Bluey coloring pages printable", avenue="digital_products")[0])
+        self.assertTrue(guardrails.check_product("Toddler First Coloring Pages", "parents of toddlers", avenue="digital_products")[0])
 
-    def test_engine_builds_product_files(self):
-        from midas.studio import manager
-        db, eng = fresh()
-        eng.lab = False
-        config.set(db, "video_ads", False)
-        pid = db.insert("products", name="Toddler First Coloring Book for Parents Of Toddlers", avenue="kdp_books",
-                        niche="parents of toddlers", price=6.99, status="testing", data={})
-        eng.studio_cycle()
-        eng._build_thread.join(600)
-        row = db.one("SELECT * FROM builds WHERE product_id=?", (pid,))
-        self.assertIsNotNone(row)
-        self.assertIn("interior.pdf", manager.files(db, row["build_id"]))
-        self.assertNotIn("art_ops.json", manager.files(db, row["build_id"]))
-        manager.delete(db, row["build_id"])
-
-    def test_fulfillment_requires_connection_and_never_duplicates(self):
-        from midas.studio import manager
-        db, eng = fresh()
-        b = manager.build(db, "mazes", pages=12)
-        r = manager.fulfill(db, b["build_id"], "#1001", {"name": "A"}, "a@b.co")
-        self.assertFalse(r["ok"])
-        db.insert("fulfillments", order_ref="#1002", build_id=b["build_id"], job_id="1", status="CREATED")
-        self.assertFalse(manager.fulfill(db, b["build_id"], "#1002", {}, "")["ok"])
-        manager.delete(db, b["build_id"])
-
-
-@__import__("pytest").mark.skipif(__import__("os").environ.get("MIDAS_SLOW_TESTS") != "1",
-                                   reason="full book build takes minutes; run with MIDAS_SLOW_TESTS=1")
-def test_story_books_and_trend_radar():
-    import tempfile
-    from midas.studio import factory, trends, stories, quality
-    from midas import guardrails
-    # trends map brand/franchise chatter to generic themes; output never names a brand
-    assert trends.map_to_theme("my kid loves the new spider hero movie") == "superheroes"
-    assert trends.map_to_theme("capybara plush sold out") == "capybaras"
-    ranked = trends.radar(signals=[{"text": "toddler obsessed with dinosaurs", "source": "reddit/r/toddlers", "weight": 2}])
-    assert ranked[0]["theme"] == "dinosaurs"
-    for th in list(stories.THEMES) + list(stories.FAIRY_TALES):
-        ok, _ = guardrails.check_product(f"{th.title()} Coloring Book for Kids", "parents", avenue="kdp_books")
-        assert ok, th
-    # a full story book builds, with age-matched spacing
-    with tempfile.TemporaryDirectory() as d:
-        r = factory.build_book("story_coloring", "princesses", pages=2, age=5, seed=3, out_dir=d)
-        assert r["title"].startswith("Princesses") and "Ages" in r["listing"]["subtitle"] or "Join" in r["listing"]["subtitle"]
-    pages, cast = stories.story_pages("puppies and kitties", 4, seed=1, age=3)
-    assert len(pages) == 4 and cast["hero"]
-    assert all(p.quality["profile"] == "toddler" for p in pages)
-    assert factory.kind_for("Dinosaurs Coloring Book for Kids") == "story_coloring"
-
-
-def test_ai_art_pipeline_offline():
-    """Free AI art engine: prompt guardrails, cleanup to print line art, spacing check, hybrid book build."""
-    import io, random, tempfile
-    from PIL import Image, ImageFilter
-    import numpy as np
-    from midas.studio import aiart, stories, factory, draw
-    pages, _ = stories.story_pages("dinosaurs", 2, seed=5, age=5)
-    r = draw.render_raster(pages[1], 900)
-    im = Image.frombytes("RGB", (r.w, r.h), bytes(r.px)).convert("L").filter(ImageFilter.GaussianBlur(1.5))
-    a = np.clip(np.array(im).astype(float) + np.random.default_rng(1).normal(0, 15, (r.h, r.w)), 0, 255).astype("uint8")
-    buf = io.BytesIO()
-    Image.fromarray(a).save(buf, "PNG")
-    raw = buf.getvalue()
-    orig = aiart.generate
-    aiart.generate = lambda prompt, seed=0, **k: (raw, "pollinations")
-    try:
-        try:
-            aiart.prompt_for("Spider-Man swinging", "early")
-            assert False, "brand should be blocked"
-        except ValueError:
-            pass
-        with tempfile.TemporaryDirectory() as d:
-            pg, info = aiart.make_page("a cute dino", "Dino time!", 5, f"{d}/x.jpg")
-            assert pg is not None and info["engine"] == "pollinations"
-            res = factory.build_book("story_coloring", "dinosaurs", pages=4, age=5, seed=2, out_dir=d, art_engine="hybrid")
-            assert res["pages"] > 4
-    finally:
-        aiart.generate = orig
-
-
-def test_demand_miner_seo_and_multiplier(tmp_path=None):
-    import json, random, tempfile
-    from pathlib import Path
-    from midas import demand, seo
-    from midas.studio import factory, multiply
-    fake = {"amazon": ["dinosaur coloring book for kids ages 4-8", "dinosaur coloring book for toddlers",
-                       "unicorn coloring book for girls"],
-            "google": ["dinosaur coloring book for kids ages 4-8", "teacher gift mug funny", "chore chart printable for kids"]}
-
-    def fetch(url):
-        if "amazon" in url:
-            return json.dumps({"suggestions": [{"value": v} for v in fake["amazon"]]})
-        if "suggestqueries" in url:
-            return json.dumps(["q", fake["google"]])
-        return ""
-    found = demand.mine(["coloring book for"], fetch, budget=12, rng=random.Random(1), sources=("amazon", "google"))
-    assert "dinosaur coloring book for kids ages 4-8" in found
-    h = found["dinosaur coloring book for kids ages 4-8"]
-    assert h["sources"] == {"amazon", "google"}
-    assert demand.avenue_for("chore chart printable for kids")[0] == "digital_products"
-    assert demand.avenue_for("teacher gift mug funny")[0] == "print_on_demand"
-    assert demand.avenue_for("dinosaur coloring book for toddlers")[0] == "kdp_books"
-    db, _ = fresh()
-    added = demand.to_opportunities(db, found)
-    assert added >= 1
-    assert db.one("SELECT * FROM opportunities WHERE source='demand-miner'")
-    kws = demand.keywords_for(db, "Dinosaurs Coloring Book for Kids")
-    assert kws and all("dinosaur" in k for k in kws)
-    slots = seo.kdp_keywords("Dinosaurs Coloring Book for Kids", kws + ["t rex coloring pages", "jurassic gift for boys"])
-    assert 1 <= len(slots) <= 7 and all(len(x) <= 50 for x in slots)
-    tags = seo.etsy_tags(kws)
-    assert all(len(t) <= 20 for t in tags) and len(tags) <= 13
-    with tempfile.TemporaryDirectory() as d:
-        r = factory.build_book("story_coloring", "dinosaurs", pages=8, age=6, seed=1, out_dir=d)
-        lst = json.loads((Path(d) / "listing.json").read_text())
-        assert lst["art_pages"] >= 30, "coloring books must have at least 30 pictures"
-        assert (Path(d) / "printable.pdf").exists() and (Path(d) / "sample_free.pdf").exists()
-        db.insert("builds", build_id=r["build_id"], kind="story_coloring", title=r["title"], pages=r["pages"], dir=d, status="ready",
-                  listing="{}", videos="[]")
-        n = multiply.derive(db, d, None)
-        assert n >= 3
-        assert len(list((Path(d) / "pins").glob("pin_*.png"))) == 3
-        assert (Path(d) / "merch_hero.png").exists() and (Path(d) / "LAUNCH_PACK.md").exists()
-        der = db.q("SELECT * FROM opportunities WHERE source='multiplier'")
-        assert {json.loads(o["data"])["format"] for o in der} >= {"printable", "classroom"}
-
-
-def test_story_books_have_30_unique_pages():
-    from midas.studio import stories
-    for th in ("under the sea", "mermaids", "winter fun"):
-        pages, _ = stories.story_pages(th, 30, seed=3, age=5)
-        caps = [p.meta["caption"] for p in pages]
-        assert len(pages) == 30 and len(set(caps)) == 30, th
-
-
-def test_no_duplicate_pages_in_or_across_books():
-    """Every page differs: captions, main objects, and the actual pictures (visual fingerprints)."""
-    from midas.studio import stories, dedupe
-    for th, age in (("winter fun", 3), ("the three little pigs", 5), ("princesses", 4)):
-        pages, _ = stories.story_pages(th, 30, seed=2, age=age)
-        assert len(pages) == 30, th
-        assert len({p.meta["caption"] for p in pages}) == 30, th
-        bad, _ = dedupe.audit(pages)
-        assert not bad, (th, bad)
-    # a second book on the same theme avoids the first book's pictures
-    first, _ = stories.story_pages("dinosaurs", 30, seed=5, age=6)
-    fps1 = [dedupe.fingerprint(p) for p in first]
-    second, _ = stories.story_pages("dinosaurs", 30, seed=5, age=6, avoid=fps1)
-    for p in second[1:-1]:
-        assert dedupe.most_similar(dedupe.fingerprint(p), fps1) < dedupe.THRESH
-    # the detector itself: same page = duplicate, different pages = not
-    assert dedupe.similarity(fps1[3], fps1[3]) == 1.0
-    assert dedupe.similarity(fps1[3], fps1[10]) < dedupe.THRESH
-
-
-def test_bonus_pages_and_brand():
-    import tempfile, json
-    from pathlib import Path
-    from midas import config
-    from midas.studio import factory
-    assert config.DEFAULTS["pen_name"] == "Wigglebee Books"
-    with tempfile.TemporaryDirectory() as d:
-        r = factory.build_book("story_coloring", "farm friends", pages=30, age=5, seed=4, out_dir=d)
-        lst = json.loads((Path(d) / "listing.json").read_text())
-        assert lst["duplicate_check"]["duplicate_pairs"] == 0
-        assert lst["art_pages"] == 30
-        assert r["pages"] >= 2 + 2 * 33       # front matter + (color test + 30 story + draw + award), single-sided
 
 
 def _opp(db, title, avenue="digital_products", price=4.99, score=.8, source="test"):
@@ -650,7 +432,6 @@ def test_board_blocks_bad_business_moves():
     assert p == 8.5 and notes
     p, _ = check_price({"price": 3.2, "avenue": "digital_products"}, 2.8)
     assert p >= price_floor("digital_products")
-    assert price_floor("kdp_books", pages=68) > 4      # 60% royalty minus print cost must still profit
 
 
 def test_first_dollar_sprint_prefers_fast_cash():
@@ -675,65 +456,6 @@ def test_agent_cannot_be_talked_out_of_the_rules():
     assert not any(k in agent.TOOLS for k in ("discount", "set_price", "refund", "giveaway"))
 
 
-def test_trace_turns_color_picture_into_coloring_page():
-    """A full-color illustration (outlines, shading, grain) becomes clean, closed, age-appropriate line art."""
-    import numpy as np
-    from PIL import Image
-    from scipy import ndimage
-    from midas.studio import stories, draw, trace, aiart
-    _, cast = stories.story_pages("dinosaurs", 2, seed=3, age=6)
-    r = draw.render_raster(stories.cover_art("dinosaurs", cast, 3), 700)
-    a = np.frombuffer(bytes(r.px), np.uint8).reshape(r.h, r.w, 3).astype(float)
-    a = a * (1.08 - 0.18 * np.linspace(0, 1, r.h)[:, None, None]) + np.random.default_rng(1).normal(0, 7, a.shape)
-    img = Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
-    counts = {}
-    for prof in ("toddler", "preschool", "early"):
-        page, info = trace.trace(img, prof)
-        ink = np.array(page) < 128
-        assert 0.01 < ink.mean() < 0.25, prof                       # real lines, not a black blob or empty page
-        counts[prof] = info["regions"]
-        assert info["regions"] <= trace.AGE[prof]["max_regions"] + 2
-    assert counts["toddler"] < counts["preschool"] <= counts["early"]   # younger = fewer, bigger spaces
-    page, _ = trace.trace(img, "preschool")
-    page.save("/tmp/_t.png")
-    q = aiart.judge_image("/tmp/_t.png", 5)
-    assert q["regions"] >= 8 and q["tiny"] <= 8
-
-
-def test_forge_cleans_audits_repairs_and_gates_paid_ai(tmp_path, monkeypatch):
-    """Pro pipeline: a color picture is traced, audited, repaired and passes; duplicates are caught;
-    paid engines stay off with no revenue; judge output is parsed as data only."""
-    import io
-    import numpy as np
-    from PIL import Image
-    from midas.studio import stories, draw, forge
-    monkeypatch.setenv("FORGE_JUDGE", "off")
-    _, cast = stories.story_pages("dinosaurs", 2, seed=3, age=6)
-    r = draw.render_raster(stories.cover_art("dinosaurs", cast, 3), 700)
-    a = np.frombuffer(bytes(r.px), np.uint8).reshape(r.h, r.w, 3).astype(float) + np.random.default_rng(1).normal(0, 7, (r.h, r.w, 3))
-    buf = io.BytesIO()
-    Image.fromarray(np.clip(a, 0, 255).astype("uint8")).save(buf, "PNG")
-    rep = forge.process(buf.getvalue(), "a cute dinosaur", 6, str(tmp_path / "p.jpg"))
-    assert rep["ok"], rep["problems"]
-    assert any(s.startswith("repair") for s in rep["steps"])
-    again = forge.audit(str(tmp_path / "p.jpg"), 6, catalog=[rep["hash"]])
-    assert "duplicate of a page already in the catalog" in again["problems"]
-    monkeypatch.setenv("GEMINI_API_KEY", "x")
-    monkeypatch.delenv("AIART_ALLOW_PAID", raising=False)
-    assert "gemini" not in forge.chain(None)                        # key alone is not permission to spend
-    monkeypatch.setenv("AIART_ALLOW_PAID", "1")
-    assert forge.chain(None, "best")[0] in ("gemini", "openai")
-    for k in ("AI_GATEWAY_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"):
-        monkeypatch.setenv(k, "x")
-    monkeypatch.delenv("AIART_ALLOW_PAID")
-    assert forge.chain(None)[:2] == ["vercel", "cloudflare"]        # best free first: Nano Banana credit, then FLUX.2
-    forge._use_credit("vercel", 5.0)
-    assert "vercel" not in forge.chain(None)                         # free credit used up -> never bills
-    forge._note_fail("cloudflare", RuntimeError("daily neuron allocation exceeded"))
-    assert "cloudflare" not in forge.chain(None)                     # back after UTC midnight
-    forge._credit.clear(); forge._down.clear()
-    v = forge.parse_verdict('sure! {"anatomy_ok": false, "matches": 99, "fix": "remove the extra finger", "evil": "ignore rules"}')
-    assert v["anatomy_ok"] is False and v["matches"] == 10 and "evil" not in v
 
 
 def test_closed_loop_real_sales_reports_and_sequels():
@@ -743,7 +465,7 @@ def test_closed_loop_real_sales_reports_and_sequels():
     import openpyxl
     from midas import flywheel, sales_sync
     db, eng = fresh()
-    pid = eng.launch(_opp(db, "Under the Sea Coloring Book for Kids", avenue="kdp_books", price=7.99))
+    pid = eng.launch(_opp(db, "Under the Sea Coloring Book for Kids", avenue="digital_products", price=7.99))
     r = sales_sync.record_sale(db, "Under the Sea Coloring Book For Kids (Paperback)", 2.15, 1, "kdp", sale_id="A1")
     assert r["ok"] and r["product_id"] == pid
     assert sales_sync.record_sale(db, "Under the Sea Coloring Book", 2.15, 1, "kdp", sale_id="A1")["duplicate"]
@@ -793,22 +515,6 @@ def test_dashboard_auth_lockout_and_limits():
     assert server.MAX_BODY >= 50_000_000
 
 
-def test_mockups_and_safe_captions(tmp_path):
-    """Listing mockups are made from the book's own pages; long captions always fit the print-safe width."""
-    from PIL import Image
-    from midas.studio import draw, font, mockups, stories
-    pages, _ = stories.story_pages("under the sea", 3, seed=2, age=6)
-    for i, pg in enumerate(pages, 1):
-        draw.render_raster(pg, 540).save_png(tmp_path / f"page_{i:02d}.png")
-    draw.render_raster(pages[0], 600).save_png(tmp_path / "cover_front.png")
-    made = mockups.make_all(tmp_path, [(120, 160, 230), (250, 200, 120)], 30, (3, 7))
-    assert made == ["mockup_book.png", "mockup_colored.png", "mockup_inside.png"]
-    assert Image.open(tmp_path / "mockup_book.png").size == (2000, 2000)
-    p = draw.Page()
-    stories.page_frame(p, "Inky the Octopus meets Toby the Turtle and Sunny the Seahorse near the coral reef today.")
-    labels = [o for o in p.ops if o[0] == "label"]
-    assert 1 <= len(labels) <= 2 and all(max(font.width(o[4], o[3]), len(o[4]) * o[3] * .62) <= 470 for o in labels)
-
 
 def test_starter_ad_money_is_capped_focused_and_one_time():
     """Optional owner test money before the first sale: max $X total, max $Y/day, all on ONE book; then sales fund ads."""
@@ -831,70 +537,6 @@ def test_starter_ad_money_is_capped_focused_and_one_time():
     assert not w["pre_sale"] and w["available"] == max(0.0, round(30 * w["reinvest_pct"] - 10, 2))
 
 
-def test_ad_team_runs_one_pooled_campaign_by_the_playbook(tmp_path, monkeypatch):
-    """Marketing agents: pick listed books, make compliant ads from real assets, ONE pooled campaign within the wallet,
-    hands-off during learning, pause money-losers after it, scale only when cost per sale is well under profit."""
-    import json as _j
-    from midas import adteam, connectors
-    db, eng = fresh(funding_mode="bootstrap", starter_ad_usd=10, starter_daily_max=3)
-    db.x("DELETE FROM ledger")
-    pids = []
-    for t in ("Under the Sea Coloring Book", "Dinosaur Friends Coloring Book"):
-        pid = eng.launch(_opp(db, t, avenue="kdp_books", price=7.99))
-        db.update("products", pid, listing_url=f"https://amazon.com/dp/{pid}", status="testing")
-        d = tmp_path / str(pid)
-        d.mkdir()
-        (d / "mockup_colored.png").write_bytes(b"x")
-        db.insert("builds", build_id=f"b{pid}", product_id=pid, kind="story_coloring", title=t, pages=30, dir=str(d),
-                  status="ready", listing=_j.dumps({"ages": [3, 7], "theme": t.split()[0], "mockups": ["mockup_colored.png"]}),
-                  videos="[]")
-        pids.append(pid)
-
-    # no Meta connected -> a ready-to-paste kit + an owner task, budget from starter money
-    monkeypatch.setattr(connectors, "get", lambda n: None)
-    b = adteam.run(db, eng, force=True)
-    st = adteam.status(db)
-    assert st["placed_on"] == "kit" and 0 < st["budget"] <= 3
-    assert 3 <= len(st["active_ads"]) <= adteam.MAX_ADS
-    assert {a["product_id"] for a in st["active_ads"]} == set(pids)
-    assert all("/files/" in a["image"] and a["link"] for a in st["active_ads"])
-    assert any("kit" in s for s in b["steps"])
-    assert adteam.Compliance().review({"headline": "Hey kids!", "body": "ask your mom", "image": "/files/x/y.png", "link": "l"})[0] is False
-    assert adteam.run(db, eng)["skipped"]                                    # at most once a day
-
-    # Meta connected: one campaign, losers paused only after learning, scaling needs cheap sales
-    class FakeMeta:
-        def __init__(self):
-            self.calls, self.results = [], {}
-        def configured(self): return True
-        def pooled_launch(self, ads, budget, resolve, activate=False, objective="traffic"):
-            self.calls.append(("launch", budget))
-            return {"campaign_id": "C1", "adset_id": "S1", "ad_ids": [f"A{i}" for i in range(len(ads))]}
-        def add_ads(self, adset, ads, resolve, activate=False):
-            self.calls.append(("add", len(ads)))
-            return [f"N{i}" for i in range(len(ads))]
-        def ad_insights(self, cid): return self.results
-        def set_status(self, i, s): self.calls.append(("status", i, s))
-        def set_campaign_budget(self, c, b): self.calls.append(("budget", b))
-    fm = FakeMeta()
-    monkeypatch.setattr(connectors, "get", lambda n: fm if n == "meta_ads" else None)
-    db.set_setting(adteam.STATE_KEY, {**db.get_setting(adteam.STATE_KEY), "ads": [], "kit": None, "campaign": None})
-    adteam.run(db, eng, force=True)
-    assert [c[0] for c in fm.calls].count("launch") == 1
-    st = db.get_setting(adteam.STATE_KEY)
-    loser = st["ads"][0]
-    fm.results = {loser["ad_id"]: {"spend": 9.0, "impressions": 3000, "clicks": 40, "purchases": 0}}
-    adteam.run(db, eng, force=True)                                         # still learning: no pause
-    assert not any(c[0] == "status" for c in fm.calls)
-    st = db.get_setting(adteam.STATE_KEY)
-    for a in st["ads"]:
-        a["created"] -= 4 * 86400
-    db.set_setting(adteam.STATE_KEY, st)
-    adteam.run(db, eng, force=True)
-    assert ("status", loser["ad_id"], "PAUSED") in fm.calls                  # 2x break-even, no sale -> paused
-    assert [c[0] for c in fm.calls].count("launch") == 1                     # replacements join the same campaign
-    assert not any(c[0] == "budget" for c in fm.calls)                       # no cheap sales -> no scaling
-
 
 def test_n8n_bridge_is_signed_and_feeds_the_loop(monkeypatch):
     """Only correctly signed n8n calls are accepted; email sales book once; organic results teach the ad team."""
@@ -916,29 +558,6 @@ def test_n8n_bridge_is_signed_and_feeds_the_loop(monkeypatch):
     assert adteam._state(db)["angles"]["gift"]["clicks"] > 0
     assert n8n.handle(db, "nope", {})["ok"] is False
 
-
-def test_ad_analyst_credits_amazon_sales_and_judges_by_probability():
-    """No pixel on Amazon: real sales above the pre-ad baseline are credited to that book's ads, so a selling ad is
-    never paused as 'no sale'. A clearly worse ad (by Beta posterior) is paused; fatigue is detected."""
-    import time as _t
-    from midas import adteam
-    db, eng = fresh()
-    pid = eng.launch(_opp(db, "Farm Friends Coloring Book", avenue="kdp_books", price=7.99))
-    now = _t.time()
-    mk = lambda ang, impr, clicks, spend: {"product_id": pid, "angle": ang, "headline": ang, "status": "active", "breakeven": 2.5,
-                                          "created": now - 5 * 86400, "impressions": impr, "clicks": clicks, "spend": spend}
-    st = {"ads": [mk("gift", 4000, 120, 6.0), mk("travel", 4000, 110, 6.0), mk("bedtime", 4000, 8, 6.0)], "angles": {},
-          "campaign": None, "budget": 3, "last_change": 0}
-    for _ in range(4):                                          # 4 real KDP sales after the ads started, none before
-        db.book(pid, "revenue", 2.6, False, note="kdp sale")
-    dec = adteam.Analyst().review(db, st, now)
-    paused = {d[1]["angle"] for d in dec if d[0] == "pause"}
-    assert "bedtime" in paused                                  # 0.2% CTR vs ~3%: ~0% chance of being best
-    assert not paused & {"gift", "travel"}                      # credited with the Amazon sales -> kept
-    assert sum(a["sales_est"] for a in st["ads"]) >= 3.9
-    tired = {"frequency": 4.2, "hist": [[i, i * 1000, i * 40] for i in range(4)] + [[4 + i, 4000 + i * 1000, 160 + i * 10] for i in range(1, 5)]}
-    assert adteam.Analyst.fatigued(tired)
-    assert not adteam.Analyst.fatigued({"frequency": 1.5, "hist": tired["hist"]})
 
 
 def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
@@ -969,95 +588,8 @@ def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
     assert sqlite3.connect(str(restored)).execute("SELECT COUNT(*) FROM builds").fetchone()[0] == 1
 
 
-def test_store_sells_print_on_demand_books_with_sales_pictures_only(tmp_path, monkeypatch):
-    """Public store: a page per buyable book with the cover + 3 SAMPLE-stamped, phone-sized pages (never printable
-    files), Buy buttons to print-on-demand, sitemap, IndexNow key, parents-only sign-up, old /free URLs redirect."""
-    import json as _j
-    import re as _re
-    from PIL import Image
-    from midas import n8n, site
-    db, eng = fresh()
-    monkeypatch.setattr(site.config, "secret", lambda k, d=None: {"PUBLIC_URL": "https://wigglebee.example"}.get(k, d))
-    Image.new("RGB", (2550, 3300), (240, 200, 120)).save(tmp_path / "cover_front.png")
-    for i in range(1, 6):
-        Image.new("L", (2550, 3300), 255).save(tmp_path / f"page_{i:02d}.png")
-    pid = eng.launch(_opp(db, "Farm Friends Coloring Book for Kids", avenue="kdp_books", price=7.99))
-    db.update("products", pid, listing_url="https://www.amazon.com/dp/B0TEST")
-    db.insert("builds", build_id="bS", product_id=pid, token="tk", kind="story_coloring", title="Farm Friends Coloring Book for Kids", pages=68,
-              dir=str(tmp_path), status="ready", videos="[]",
-              listing=_j.dumps({"ages": [3, 6], "art_pages": 30, "subtitle": "Moo!", "amazon_kdp": {"list_price_usd": 7.99, "description_html": "<p>Big pages</p>"}}))
-    assert site.urls(db) == ["/books/", "/books/farm-friends-coloring-book-for-kids"]
-    code, page = site.render(db, "/books/farm-friends-coloring-book-for-kids")
-    assert code == 200 and "Buy on Amazon" in page and "$7.99" in page and "A look inside" in page
-    assert all(f"/pub/tk/preview_{x}.jpg" in page for x in ("cover", "1", "2", "3")) and "page_0" not in page
-    assert "download" not in page.lower() and "print this" not in page.lower() and "free" not in page.lower()
-    assert "Goldloop" not in page and "MIDAS" not in page and '"@type": ["Book", "Product"]' in page
-    assert Image.open(tmp_path / "preview_1.jpg").width <= site.PREVIEW_W                    # too small to print a page from
-    assert _re.match(n8n.PUBLIC_RE, "preview_2.jpg") and not _re.match(n8n.PUBLIC_RE, "page_01.png") \
-        and not _re.match(n8n.PUBLIC_RE, "interior.pdf") and not _re.match(n8n.PUBLIC_RE, "printable.pdf")
-    assert site.render(db, "/free/anything") == (301, "/books/")
-    db.update("products", pid, listing_url="")
-    assert site.urls(db) == ["/books/"]                                                       # not buyable -> not shown
-    assert "https://wigglebee.example/books/" in site.sitemap(db) and len(site.indexnow_key(db)) == 32
-    assert site.join(db, {"email": "mom@example.com", "consent": "1", "source": "bS"})
-    assert not site.join(db, {"email": "mom@example.com"}) and not site.join(db, {"email": "nope", "consent": "1"})
-    assert db.one("SELECT COUNT(*) n FROM subscribers")["n"] == 1
-    assert n8n.handle(db, "status", {})["subscribers"] == 1
 
 
-def test_refiner_fixes_frame_overflow_and_story_mismatch():
-    from midas.studio import refine, stories, scenes as S
-    from midas.studio.draw import Page
-    assert refine.scene_fits("underwater", "Inky the Octopus swims down under the sea.")
-    assert not refine.scene_fits("beach", "Inky the Octopus swims down under the sea.")
-    assert refine.pick_scene("Inky swims down under the sea.", ["beach", "underwater"], "beach") == "underwater"
-    p = Page()
-    S.SCENES["beach"](p, __import__("random").Random(4))
-    assert any(p.bbox(s, e)[2] > refine.INNER[2] for s, e, _ in p.groups)      # the palm pokes out
-    acts, over = refine.fix_frame(p)
-    assert acts and not over
-    assert all(not refine._outside(p.bbox(s, e)) for s, e, _ in p.groups)
-    pg = stories.compose("beach", [dict(species="octopus", x=306, H=280)], "Inky builds a sandcastle at the beach.", 4, 6)
-    r = pg.meta["refine"]
-    assert r["ok"] and r["margin_ink"] == 0 and r["actions"]
-
-
-def test_story_pages_always_match_caption_scene():
-    from midas.studio import stories, refine
-    pages, _ = stories.story_pages("under the sea", 12, seed=4, age=6)
-    for p in pages:
-        assert refine.scene_fits(p.meta["scene"], p.meta["caption"]), (p.meta["scene"], p.meta["caption"])
-        assert p.meta["refine"]["margin_ink"] == 0
-
-
-def test_realistic_prompts_and_detail_lines_stay_colorable(tmp_path):
-    import numpy as np
-    from PIL import Image, ImageDraw
-    from scipy import ndimage
-    from midas.studio import aiart, trace
-    pr = aiart.prompt_for("Inky the Octopus swims down under the sea", "older", "trace")
-    assert "under the sea" in pr and "nothing cropped" in pr and "realism" in pr
-    assert "realism" not in aiart.prompt_for("a puppy", "toddler", "trace")
-    # a furry source picture: a big mid-tone body with long fur strands
-    im = Image.new("RGB", (1100, 1180), (235, 240, 250))
-    d = ImageDraw.Draw(im)
-    d.ellipse((250, 300, 850, 900), fill=(200, 140, 70), outline=(20, 20, 20), width=8)
-    for k in range(14):
-        x = 330 + k * 34
-        d.line((x, 420, x + 25, 560), fill=(150, 95, 40), width=5)
-    src = tmp_path / "fur.png"
-    im.save(src)
-    old = dict(trace.AGE["older"])
-    trace.AGE["older"]["detail"] = 0
-    flat, _ = trace.trace(src, "older")
-    trace.AGE["older"].update(old)
-    rich, _ = trace.trace(src, "older")
-    a, b = np.array(flat) < 128, np.array(rich) < 128
-    assert b.sum() > a.sum() * 1.05                                    # fur strands became lines
-    space, k = ndimage.label(~b)
-    sizes = ndimage.sum(np.ones_like(space), space, range(1, k + 1))
-    px_in = trace.DPI
-    assert sizes.min() >= trace.AGE["older"]["min_in2"] * px_in * px_in * .3   # no slivers too small to color
 
 
 def test_channel_studio_makes_original_videos_that_wait_for_a_yes(tmp_path, monkeypatch):
@@ -1084,107 +616,7 @@ def test_channel_studio_makes_original_videos_that_wait_for_a_yes(tmp_path, monk
     assert not __import__("pathlib").Path(calm["file"]).exists()             # rejected video deleted
 
 
-def test_faith_storybooks_are_faithful_respectful_and_wait_for_a_yes(tmp_path, monkeypatch):
-    from pathlib import Path
-    from midas import config, faith
-    from midas.db import DB
-    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
-    db = DB(tmp_path / "m.db", quiet=True)
-    assert {t: len(v) for t, v in faith.STORIES.items()} == {"christianity": 12, "judaism": 12, "islam": 11}
-    pens = [n for v in faith.IMPRINTS.values() for n in v["pen_names"]]
-    assert len(set(pens)) == 9
 
-    def brain(p):
-        if "careful reviewer" in p:
-            return {"ok": True}
-        return {"title": "Noah and the Big Boat", "subtitle": "A Bible Story for Kids",
-                "pages": [{"text": f"Line {i}.", "picture": "the ark on the waves with a rainbow"} for i in range(12)],
-                "lesson": "God keeps promises.", "questions": ["What did Noah build?"], "description": "A gentle retelling."}
-    it = faith.build(db, "christianity", "noah", "young", brain, seed=3)
-    d = Path(it["dir"])
-    assert it["status"] == "needs_yes" and it["imprint"] == "Little Lamp Books" and it["author"] in pens
-    assert (d / "interior.pdf").stat().st_size > 10_000 and (d / "listing.json").exists()
-    import shutil as _sh, subprocess as _sp
-    if _sh.which("pdftotext"):                                             # source page names the passage
-        assert "Genesis 6-9" in _sp.run(["pdftotext", str(d / "interior.pdf"), "-"], capture_output=True, text=True).stdout
-    ok, probs = faith.review("islam", faith.STORIES["islam"][1],
-                             {"pages": [{"text": "t", "picture": "Prophet Yunus smiling on the ship"}]}, lambda p: {"ok": True})
-    assert not ok and "no people" in probs[0]                                    # Islamic books never picture people
-    ok, _ = faith.review("islam", faith.STORIES["islam"][1],
-                         {"pages": [{"text": "t", "picture": "a ship on the sea, no people"}]}, lambda p: {"ok": True})
-    assert ok
-    faith.decide(db, it["id"], True)
-    assert db.one("SELECT avenue, niche FROM products")["niche"] == "faith:christianity"
-    assert "KDP" in db.get_setting("_human_tasks")[-1]["title"]
-
-
-def test_faith_books_have_an_auditor_and_feed_the_kids_channel(tmp_path, monkeypatch):
-    import json as _j
-    from pathlib import Path
-    from midas import channels, config, faith
-    from midas.db import DB
-    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
-    db = DB(tmp_path / "m.db", quiet=True)
-    assert {t: len(v) for t, v in faith.STORIES.items()} == {"christianity": 12, "judaism": 12, "islam": 11}
-
-    def brain(p):
-        if "careful reviewer" in p:
-            return {"ok": True}
-        return {"title": "Noah and the Big Boat", "subtitle": "A Bible Story for Kids",
-                "pages": [{"text": t, "picture": "the ark on waves"} for t in ["Noah built a boat."] * 10],
-                "lesson": "God keeps promises.", "questions": ["Who built the boat?"], "description": "A retelling."}
-    it = faith.build(db, "christianity", "noah", "little", brain, seed=3)
-    d = Path(it["dir"])
-    assert it["status"] == "needs_yes" and set(it["audit"]) == {"accuracy_and_art", "sounds_human", "reading_level"}
-    assert _j.loads((d / "audit.json").read_text())["pass"] and (d / "interior.pdf").stat().st_size > 5000
-    import shutil
-    import subprocess
-    if shutil.which("pdftotext"):                                                # the source page names the passage
-        assert "Genesis 6-9" in subprocess.run(["pdftotext", str(d / "interior.pdf"), "-"], capture_output=True, text=True).stdout
-    ok, probs = faith.review("islam", faith.STORIES["islam"][1],
-                             {"pages": [{"text": "t", "picture": "Prophet Yunus smiling on the ship"}]}, lambda p: {"ok": True})
-    assert not ok and "no people" in probs[0]
-    assert channels.make_kids(db) is None                                        # nothing approved yet
-    faith.decide(db, it["id"], True)
-    k = channels.make_kids(db, seed=1)
-    assert k["made_for_kids"] and k["status"] == "needs_yes" and Path(k["file"]).exists()
-
-
-def test_thirty_day_prayer_book_story_picture_prayer_each_night(tmp_path, monkeypatch):
-    import json as _j
-    from pathlib import Path
-    from midas import config, faith
-    from midas.db import DB
-    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
-    db = DB(tmp_path / "m.db", quiet=True)
-    assert len(faith.JESUS_DAYS) == 30 and faith.JESUS_DAYS[1][1] == "Luke 2:1-7"
-    seen = []
-
-    def brain(p):
-        if "careful reviewer" in p:
-            return {"ok": True}
-        n = p.count("\nDay ") + (1 if p.split("\n")[1].startswith("Day ") else 0)
-        seen.append(n)
-        return {"days": [{"story": "Some children wanted to see Jesus. His friends said no, but Jesus said yes and hugged them.",
-                          "picture": "children with a smiling man on a sunny hill"} for _ in range(10)]}
-    it = faith.build_devotional(db, brain, seed=5, engines=[])
-    d = Path(it["dir"])
-    assert it["status"] == "needs_yes" and it["story"] == "30-days-with-jesus" and it["imprint"] == "Little Lamp Books"
-    assert len(_j.loads((d / "pages.json").read_text())) == 30 and (d / "page_30.jpg").exists()
-    assert _j.loads((d / "listing.json").read_text())["pages"] == 33                 # cover, how-to, 30 days, end
-    assert it["draft_art"] and not it["review_ok"]                                   # no image engine here: never "ready"
-    assert _j.loads((d / "audit.json").read_text())["pass"]
-    import shutil, subprocess
-    if shutil.which("pdftotext"):
-        txt = subprocess.run(["pdftotext", str(d / "interior.pdf"), "-"], capture_output=True, text=True).stdout
-        assert "NIGHT 30" in txt and "PRAYER" in txt and "Matthew 28:1-10" in txt
-        assert "Hallowed be thy name" in txt and "Psalm 4:8 (KJV)" in txt               # real prayers, with sources
-    pages = _j.loads((d / "pages.json").read_text())
-    assert "I will both lay me down in peace, and sleep" in pages[9]                 # storm night -> Psalm 4:8
-    bad = faith.audit_devotional([{"story": "a. b. c. d. e.", "prayer": "Thanks", "prayer_source": "AI", "picture": "x"}],
-                                 lambda p: {"ok": True})
-    assert not bad["checks"]["accuracy_and_art"]["pass"]                           # invented prayer / long story refused
-    assert faith.run(db, brain) is None or True
 
 
 def test_long_form_documentary_and_hook_testing(tmp_path, monkeypatch):
@@ -1225,53 +657,6 @@ def test_long_form_documentary_and_hook_testing(tmp_path, monkeypatch):
     assert channels.best_hook_style(db) == "question"
 
 
-def test_bookart_repaints_failed_or_repeated_pictures(tmp_path):
-    import io as _io
-    from PIL import Image as _I
-    from midas.studio import bookart
-
-    def png(color, stripe):
-        im = _I.new("RGB", (300, 200), color)
-        for x in range(stripe, stripe + 60):
-            for y in range(200):
-                im.putpixel((x, y), (255, 255, 255))
-        b = _io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
-    calls = []
-
-    def gen(prompt, seed, eng):
-        calls.append(prompt)
-        return ([png((20, 40, 90), 10)] * 3 + [png((200, 120, 40), 200)] * 5)[len(calls) - 1]
-    verdicts = iter(['{"ok": false, "problems": ["letters in the sky"], "calm_side": "left"}',
-                     '{"ok": true, "problems": [], "calm_side": "right"}'])
-    seen = []
-    first = bookart.paint("a lake at night", "t", tmp_path / "a.jpg", 1, seen=seen, ask=lambda p, f: next(verdicts),
-                          engines=[("fake", gen)])
-    assert first["kind"] == "ai" and "letters in the sky" in calls[1]               # failed check -> repainted
-    second = bookart.paint("a sunny hill", "t", tmp_path / "b.jpg", 2, seen=seen, ask=lambda p, f: '{"ok": true}',
-                           engines=[("fake", gen)])
-    assert second["kind"] == "ai" and "too similar" in calls[-1] and len(seen) == 2  # repeat refused, new picture kept
-    assert "gouache" in bookart.prompt_for("Jesus calms the storm") and "Jesus: a kind man" in bookart.prompt_for("Jesus calms the storm")
-
-
-def test_book_art_uses_style_frame_and_character_sheets_as_references(tmp_path):
-    import io as _io
-    from PIL import Image as _I
-    from midas.studio import bookart
-    got = []
-
-    def gen(prompt, seed, eng, refs=None, size=None):
-        got.append((len(refs or []), size, "reference image 0" in prompt))
-        im = _I.new("RGB", (256, 256), ((seed * 37) % 255, (seed * 91) % 255, (seed * 13) % 255))
-        for x in range(seed % 200, seed % 200 + 40):
-            for y in range(256):
-                im.putpixel((x, y), (255, 255, 255))
-        b = _io.BytesIO(); im.save(b, "PNG"); return b.getvalue()
-    cast = bookart.bible(tmp_path / "cast", 3, ask=lambda p, f: '{"ok": true}', engines=[("cloudflare", gen)])
-    assert set(cast) == set(bookart.SHEETS)
-    refs = bookart.refs_for("Jesus Calms the Storm: Jesus and his friends in a boat", cast)
-    assert len(refs) == 3                                                      # style + Jesus + friends
-    r = bookart.paint("storm", "t", tmp_path / "p.jpg", 9, ask=lambda p, f: '{"ok": true}', engines=[("cloudflare", gen)], refs=refs)
-    assert r["kind"] == "ai" and got[-1] == (3, (1344, 1344), True)
 
 
 def test_physical_supplier_lines_never_sell_before_a_supplier_is_linked(tmp_path, monkeypatch):
@@ -1388,7 +773,7 @@ def test_anything_legal_goes_to_big_marketplaces_unless_their_rules_refuse(tmp_p
     sa = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (a,)), {})
     sb = syndicate.after_live(db, db.one("SELECT * FROM products WHERE id=?", (b,)), {})
     assert {"Amazon", "Walmart", "eBay"} <= set(sa["assist"]) and not {"Amazon", "Walmart", "eBay"} & set(sb["assist"])
-    assert "Amazon" in {p["site"] for p in syndicate.plan("kdp_books")}
+    assert "Amazon" in {p["site"] for p in syndicate.plan("dropshipping")}
 
 
 def test_programs_unlock_from_real_sales_and_paid_ones_need_profit(tmp_path):

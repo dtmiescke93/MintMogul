@@ -116,17 +116,3 @@ def test_promo_video_is_real_and_public(tmp_path):
     assert probe == "360,640"
 
 
-def test_ad_experiment_drives_live_headline_and_learns(tmp_path):
-    from midas import adteam, experiments
-    db = _db(tmp_path)
-    pid = db.insert("products", name="Dino Coloring Book", avenue="kdp_books", niche="dinosaurs", status="live")
-    e = experiments.create(db, pid, "ad_copy", ["Old headline", "Screen-free afternoons"])
-    experiments.record(db, e["id"], 0, views=500, orders=2)
-    experiments.record(db, e["id"], 1, views=500, orders=25)
-    cd = adteam.CreativeDirector()
-    cd.db = db
-    book = {"id": pid, "name": "Dino Coloring Book", "niche": "dinosaurs", "listing": json.dumps({"ages": [3, 6]}),
-            "pages": 30, "videos": "[]", "build_id": "b", "listing_url": "https://x"}
-    heads = [cd.make(book, "screen_free")["headline"] for _ in range(30)]
-    assert heads.count("Screen-free afternoons") > 20
-    assert cd.make(book, "screen_free")["exp"][0] == e["id"]

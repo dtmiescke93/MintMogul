@@ -84,6 +84,18 @@ AVENUES = {
         "types": ["AI caption generator", "invoice generator", "YouTube title tool", "PDF summarizer",
                   "resume scorer", "keyword clustering tool", "QR menu builder"],
     },
+    "software_tools": {
+        "label": "Software & Code Tools",
+        "desc": "Downloadable, tested Python libraries and CLI tools (source + tests + licence). Built and tested in-house.",
+        "price": (12, 29), "unit_cost": 0.0, "fee_pct": 0.10, "base_cvr": 0.015, "base_cpc": 0.9,
+        "speed": 0.8, "upfront": 0, "supply": "In-house code (midas/catalog), each tool's own tests must pass",
+        "stores": ["Gumroad", "Payhip", "Lemon Squeezy"],
+        "organic": ["GitHub README demos", "Reddit r/Python", "dev.to posts", "Hacker News Show HN"],
+        "types": ["JSON repair library", "HTML to Markdown converter", "text chunker for RAG", "PII redactor",
+                  "prompt-injection shield", "cron and time utilities", "exact decimal math", "JSON diff and schema",
+                  "text similarity and dedupe", "EVM toolkit", "on-chain data lens", "token risk scanner",
+                  "payment receipt verifier", "API manifest linter"],
+    },
     "lead_gen": {
         "label": "Lead Gen & Brokerage",
         "desc": "Generate qualified leads for local businesses / B2B and sell them per lead or per closed deal.",
@@ -110,16 +122,6 @@ NICHES = [
 # v3: universal reach. More business models so the system can sell essentially
 # anything that is legal and needs no money up front.
 AVENUES.update({
-    "kdp_books": {
-        "label": "Print-on-Demand Books",
-        "desc": "Journals, logbooks, puzzle, activity and coloring books, short guides on Amazon KDP / Lulu. Printed per order.",
-        "price": (7, 19), "unit_cost": 3.2, "fee_pct": 0.40, "base_cvr": 0.03, "base_cpc": 0.35,
-        "speed": 0.7, "upfront": 0, "supply": "Amazon KDP / Lulu / IngramSpark (printed on demand)",
-        "stores": ["Amazon KDP", "Lulu", "IngramSpark"], "organic": ["Amazon search", "Pinterest", "BookTok"],
-        "types": ["gratitude journal", "fishing logbook", "large print word search", "adult coloring book",
-                  "habit tracker journal", "recipe keeper book", "password logbook", "sudoku puzzle book",
-                  "workout log book", "travel journal", "gardening planner book", "budget planner book"],
-    },
     "stock_assets": {
         "label": "Stock & Design Assets",
         "desc": "AI images, vectors, icon sets, mockups, textures, website and slide templates licensed on stock marketplaces.",
@@ -257,8 +259,6 @@ AVENUES["affiliate"]["types"] += [
 AVENUES["social_commerce_affiliate"]["types"] = AVENUES.get("social_commerce_affiliate", {}).get("types", []) + [
     "Best Buy TikTok Shop tech pick", "high-ticket official-shop item (low creator count)", "winter jacket from an official shop",
     "wireless earbuds from an official shop", "family game console from an official shop", "skincare set with few creators"]
-AVENUES["kdp_books"]["types"] = AVENUES["kdp_books"].get("types", []) + [
-    "30-day kids prayer book", "short how-to guide under 50 pages", "seasonal coloring book"]
 AVENUES["content_monetization"]["types"] = AVENUES["content_monetization"].get("types", []) + [
     "long-form faceless documentary channel", "sleep sounds on Spotify and Apple Music"]
 
@@ -277,9 +277,9 @@ ORGANIC_FIT = {
     "dropshipping":            {"marketplace": .6, "seo": .3, "pinterest": .5, "short_video": .9, "community": .3, "email": .5, "partners": .7, "free_listings": .9},
     "content_monetization":    {"marketplace": .1, "seo": .9, "pinterest": .5, "short_video": 1., "community": .5, "email": .8, "partners": .2, "free_listings": .0},
     "ai_services":             {"marketplace": .6, "seo": .5, "pinterest": .1, "short_video": .3, "community": .6, "email": .6, "partners": .5, "free_listings": .2},
+    "software_tools":          {"marketplace": .7, "seo": .7, "pinterest": .1, "short_video": .3, "community": .9, "email": .5, "partners": .4, "free_listings": .2},
     "saas_micro_tools":        {"marketplace": .6, "seo": .8, "pinterest": .2, "short_video": .5, "community": .8, "email": .6, "partners": .6, "free_listings": .3},
     "lead_gen":                {"marketplace": .2, "seo": .9, "pinterest": .1, "short_video": .3, "community": .4, "email": .3, "partners": .5, "free_listings": .7},
-    "kdp_books":               {"marketplace": 1., "seo": .2, "pinterest": .6, "short_video": .5, "community": .3, "email": .3, "partners": .2, "free_listings": .2},
     "stock_assets":            {"marketplace": 1., "seo": .3, "pinterest": .6, "short_video": .2, "community": .4, "email": .3, "partners": .2, "free_listings": .0},
     "prompts_and_ai_tools":    {"marketplace": .8, "seo": .5, "pinterest": .3, "short_video": .6, "community": .7, "email": .5, "partners": .3, "free_listings": .0},
     "online_courses":          {"marketplace": .8, "seo": .6, "pinterest": .4, "short_video": .7, "community": .5, "email": .8, "partners": .6, "free_listings": .1},
@@ -300,8 +300,8 @@ MARKETPLACES = {
     "content_monetization": ["YouTube", "TikTok", "Blog", "beehiiv"],
     "ai_services": ["Fiverr", "Upwork", "Contra", "Own site"],
     "saas_micro_tools": ["Chrome Web Store", "Product Hunt", "AppSumo", "Own site"],
+    "software_tools": ["Gumroad", "Payhip", "Lemon Squeezy"],
     "lead_gen": ["Local landing pages", "Google Business guides", "Lead marketplaces"],
-    "kdp_books": ["Amazon KDP", "IngramSpark", "Barnes & Noble Press", "Draft2Digital", "Lulu", "TikTok Shop"],
     "stock_assets": ["Adobe Stock", "Creative Market", "Envato", "Freepik", "Etsy"],
     "prompts_and_ai_tools": ["PromptBase", "Gumroad", "Etsy", "n8n templates"],
     "online_courses": ["Udemy", "Gumroad", "Payhip", "Skillshare"],
@@ -317,18 +317,6 @@ for _k, _v in AVENUES.items():
     _v.setdefault("marketplaces", MARKETPLACES.get(_k, []))
 
 
-# v4: children's coloring & activity books on every platform (built by the studio factory)
-AVENUES["kdp_books"]["types"] += [
-    "toddler first coloring book", "kids coloring book", "things that go coloring book for toddlers", "nature coloring book for kids",
-    "bedtime coloring book for toddlers", "kids mazes activity book", "ABC letter tracing workbook", "dot to dot activity book for kids",
-    "big activity book for kids", "easy mandala coloring book for kids", "dinosaur coloring book for kids",
-    "unicorn coloring book for kids", "farm animals coloring book for toddlers", "ocean animals coloring book for kids",
-    "construction vehicles coloring book", "habit tracker journal", "lined journal"]
-AVENUES["kdp_books"]["stores"] = ["Amazon KDP", "Lulu Bookstore", "Barnes & Noble Press", "IngramSpark", "Your Shopify (printed by Lulu)"]
-MARKETPLACES["kdp_books"] = ["Amazon KDP", "Lulu Bookstore", "Barnes & Noble Press", "IngramSpark", "Shopify (Lulu print)",
-                             "Etsy (printable PDF)", "Teachers Pay Teachers"]
-AVENUES["kdp_books"]["marketplaces"] = MARKETPLACES["kdp_books"]
-AVENUES["kdp_books"]["supply"] = "Amazon KDP prints Amazon orders; Lulu Print API prints every other order after payment"
 AVENUES["digital_products"]["types"] += [
     "printable kids coloring pages", "preschool tracing worksheets", "kids activity printables", "printable mazes for kids",
     "printable dot to dot pages"]

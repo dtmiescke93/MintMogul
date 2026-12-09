@@ -13,7 +13,7 @@ DEFAULTS = {
     # --- funding: start with $0 for ads; ads are paid only from money the business has earned ---
     "funding_mode": "bootstrap",     # bootstrap = ad wallet funded by sales | fixed = owner-funded daily cap
     "reinvest_pct": 0.2,             # ADS GET 20% of gross profit from real sales; you keep 80%. Your manual dial (0-100%).
-    "ads_structure": "team",         # team = marketing agents run ONE pooled campaign for all books | per_product (old)
+    "ads_structure": "team",         # team = no per-product paid ads (the book ad team was removed) | per_product
     "ads_objective": "traffic",      # traffic (Amazon/Etsy links) | sales (needs META_PIXEL_ID on your own shop)
     "starter_ad_usd": 0.0,           # optional owner-paid test money BEFORE the first sale (total, one time; e.g. 10)
     "starter_daily_max": 3.0,        # starter money is spent at most this fast, on the ONE most promising book             # share of gross profit from sales that goes into the ad wallet (tuned in the Lab)
@@ -21,8 +21,7 @@ DEFAULTS = {
     "organic_actions_per_cycle": 40, # listings / posts / articles / videos / emails it produces per cycle
     "dormant_after": 30,
     # --- studio: makes the actual products and video ads ---
-    "factory_enabled": True,         # build real files (books, journals) for products it launches
-    "video_ads": True,               # render MP4 ad videos (needs ffmpeg)
+    "factory_enabled": True,         # build real files (digital products) for products it launches
     "ai_art": True,                  # Open Higgsfield line art for themes it can't draw itself (paid from the ad wallet)
     "ai_video_clips": False,         # Open Higgsfield animated clip inside each ad (paid from the ad wallet)
     "pen_name": "Wigglebee Books",
@@ -32,8 +31,7 @@ DEFAULTS = {
     "first_dollar_sprint": True,     # until real traction, launch the fastest-to-cash products first
     "sprint_until_usd": 100,         # sprint ends after this much real revenue
     "ai_reinvest_pct": 0.2,          # share of real revenue paid AI engines may spend (AIART_ALLOW_PAID=1 = no cap)
-    "series_trigger_usd": 20,        # real revenue that makes a book start a series (Vol. 2, 3...)
-    "multiplier_enabled": True,      # every finished book -> printable, classroom pack, merch, bundle, pins
+    "series_trigger_usd": 20,        # real revenue that makes a winner start a series of variations
     "demand_every_cycles": 12,       # mine Amazon/Google/YouTube/eBay autocomplete this often
     "demand_budget": 160,            # max autocomplete calls per mining run
     "etsy_auto_activate": False,     # Etsy charges $0.20 per active listing: drafts until you allow it
@@ -181,6 +179,8 @@ BOUNDS = {"aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests":
 
 def clean(key, val):
     v = coerce(key, val)
+    if key == "avenues" and isinstance(v, dict):       # lines that were removed (books, white label) drop out
+        v = {k: x for k, x in v.items() if k in AVENUES}
     if key in BOUNDS and isinstance(v, (int, float)) and not isinstance(v, bool):
         lo, hi = BOUNDS[key]
         v = type(v)(min(hi, max(lo, v)))

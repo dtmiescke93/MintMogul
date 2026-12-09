@@ -15,9 +15,8 @@ def db(tmp_path, monkeypatch):
     for k in ("GUMROAD_TOKEN", "PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID", "AMAZON_ASSOC_TAG", "EBAY_CAMPAIGN_ID"):
         monkeypatch.delenv(k, raising=False)
     db = DB(str(tmp_path / "l.db"), quiet=True)
-    pid = db.insert("products", name="farm coloring", avenue="kdp_books", price=7.99, status="testing")
-    db.insert("builds", build_id="b1", token="t1", kind="story_coloring", title="Farm Friends Coloring Book", pages=60,
-              dir="", status="ready", product_id=pid, videos="[]", listing=json.dumps({"title": "Farm Friends Coloring Book for Kids"}))
+    pid = db.insert("products", name="Farm Friends Budget Planner", avenue="digital_products", price=7.99, status="testing",
+                    data=json.dumps({"listing_title": "Farm Friends Budget Planner Printable"}))
     db.pid = pid
     return db
 
@@ -27,7 +26,8 @@ def no_ai(prompt):
 
 
 def _links(db):
-    return json.loads(db.one("SELECT listing FROM builds WHERE build_id='b1'")["listing"])["store_links"]
+    d = json.loads(db.one("SELECT data FROM products WHERE id=?", (db.pid,))["data"])
+    return {k: v for k, v in (("shop", d.get("shop_url")), ("amazon", d.get("amazon_url"))) if v}
 
 
 def test_classify_knows_stores_and_refuses_the_rest():
@@ -40,23 +40,23 @@ def test_classify_knows_stores_and_refuses_the_rest():
     assert "isn't a store" in linkdrop.classify("https://evil.example/l/x")["error"]
 
 
-def test_own_amazon_book_becomes_its_buy_link_without_touching_amazon(db):
-    r = linkdrop.add(db, "https://www.amazon.com/Farm-Friends-Coloring-Book/dp/B0ABCDEFGH", ask=no_ai)
-    assert r["ok"] and r["where"] == "book" and r["store"] == "Amazon KDP"
+def test_own_amazon_listing_becomes_its_link_without_touching_amazon(db):
+    r = linkdrop.add(db, "https://www.amazon.com/Farm-Friends-Budget-Planner/dp/B0ABCDEFGH", ask=no_ai)
+    assert r["ok"] and r["where"] == "product" and r["product_id"] == db.pid
     assert _links(db)["amazon"].endswith("B0ABCDEFGH")
 
 
 def test_gumroad_link_checked_against_owners_account_and_keeps_amazon_link(db, monkeypatch):
     monkeypatch.setenv("GUMROAD_TOKEN", "tok")
-    linkdrop.add(db, "https://www.amazon.com/Farm-Friends-Coloring-Book/dp/B0ABCDEFGH", ask=no_ai)
-    prods = {"products": [{"name": "Farm Friends Coloring Book for Kids", "short_url": "https://nv.gumroad.com/l/farmfun",
+    linkdrop.add(db, "https://www.amazon.com/Farm-Friends-Budget-Planner/dp/B0ABCDEFGH", ask=no_ai)
+    prods = {"products": [{"name": "Farm Friends Budget Planner Printable", "short_url": "https://nv.gumroad.com/l/farmfun",
                            "price": 499, "published": True}]}
     r = linkdrop.add(db, "https://nv.gumroad.com/l/farmfun", get=lambda u: prods, ask=no_ai)
     assert r["ok"] and r["store"] == "Gumroad" and set(_links(db)) == {"shop", "amazon"}
     bad = linkdrop.add(db, "https://other.gumroad.com/l/notmine", get=lambda u: prods, ask=no_ai)
     assert not bad["ok"] and "isn't in your Gumroad account" in bad["error"]
     sales_sync.sync_gumroad(db, [{"id": "s1", "product_name": "Renamed", "product_permalink": "farmfun", "price": 499}])
-    assert db.one("SELECT product_id FROM ledger WHERE simulated=0")["product_id"] == db.pid   # sale lands on the book
+    assert db.one("SELECT product_id FROM ledger WHERE simulated=0")["product_id"] == db.pid   # sale lands on the product
 
 
 def test_someone_elses_product_goes_to_commission_lane_with_the_bar(db, monkeypatch):
@@ -71,10 +71,10 @@ def test_someone_elses_product_goes_to_commission_lane_with_the_bar(db, monkeypa
 
 def test_ai_matches_a_differently_named_listing(db):
     r = linkdrop.add(db, "https://www.etsy.com/listing/123456789/barnyard-pals-printable", ask=lambda p: {"index": 0})
-    assert r["ok"] and r["where"] == "book" and _links(db)["shop"].startswith("https://www.etsy.com/listing/")
+    assert r["ok"] and r["product_id"] == db.pid and _links(db)["shop"].startswith("https://www.etsy.com/listing/")
 
 
-def test_own_listing_without_a_book_becomes_its_own_product(db):
+def test_own_listing_without_a_match_becomes_its_own_product(db):
     r = linkdrop.add(db, "https://www.etsy.com/listing/987654321/spooky-halloween-planner", ask=lambda p: {"index": None})
     assert r["ok"] and r["where"] == "product" and r["store"] == "Etsy"
     again = linkdrop.add(db, "https://www.etsy.com/listing/987654321/spooky-halloween-planner", ask=lambda p: {"index": None})
@@ -87,14 +87,10 @@ def test_mine_vs_affiliate_override(db):
     assert not linkdrop.add(db, "https://nv.gumroad.com/l/x", kind="affiliate", ask=no_ai)["ok"]
     r = linkdrop.add(db, "https://www.amazon.com/Some-Planner/dp/B0ZZZZZZZZ", kind="mine", title="Some Planner",
                      ask=lambda p: {"index": None})
-    assert r["where"] == "product" and r["store"] == "Amazon KDP"
+    assert r["where"] == "product" and r["store"] == "Amazon KDP" and r["product_id"] != db.pid
     assert linkdrop.from_text("add this please: https://www.etsy.com/listing/1/x).") == "https://www.etsy.com/listing/1/x"
 
 
-def test_a_competitors_similar_book_is_not_taken_for_yours(db):
-    r = linkdrop.add(db, "https://www.amazon.com/Dinosaur-Coloring-Book-Kids/dp/B0DINO0001", ask=lambda p: {"index": None})
-    assert r["where"] == "commission lane" and "amazon" not in _links_or_empty(db)
-
-
-def _links_or_empty(db):
-    return json.loads(db.one("SELECT listing FROM builds WHERE build_id='b1'")["listing"]).get("store_links") or {}
+def test_a_competitors_similar_product_is_not_taken_for_yours(db):
+    r = linkdrop.add(db, "https://www.amazon.com/Dinosaur-Budget-Planner/dp/B0DINO0001", ask=lambda p: {"index": None})
+    assert r["where"] == "commission lane" and "amazon" not in _links(db)

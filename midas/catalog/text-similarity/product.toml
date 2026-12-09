@@ -1,0 +1,24 @@
+name = "Text Similarity & Dedupe"
+slug = "text-similarity"
+version = "1.0.0"
+product_type = "python_package"
+category = "data-utility"
+buyer_problem = "Agents collecting search results, posts and documents waste tokens on duplicates and near-duplicates, and need cheap similarity and keywords without paying for embeddings."
+description = "Zero-dependency library and JSON API for near-duplicate detection (shingle Jaccard and SimHash), cosine similarity, batch dedupe with duplicate groups, and keyword and key-phrase extraction, without embeddings or a GPU."
+license = "Northvale-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "text_similarity"
+api_handler = "text_similarity:handle"
+dependencies = []
+demand_terms = ["dedupe", "duplicate", "similarity", "compare", "keywords", "cluster", "spam", "text", "search"]
+usage_example = """
+from text_similarity import dedupe
+assert dedupe(['a b c d', 'a b c d', 'x y z'])['removed'] == 1
+print('OK')
+"""
+api_example = { op = "compare", a = "Agents pay per call for fast tools", b = "Agents pay per call for fast tools!" }
+known_limitations = [
+  "Lexical similarity only: paraphrases with different words score low (use embeddings for semantic similarity)",
+  "English stop-word list; other languages work but keyword ranking is less precise",
+]
+claims = ["No embeddings, network or GPU required"]

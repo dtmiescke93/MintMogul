@@ -110,24 +110,6 @@ def t_organic(**_):
     return o
 
 
-def t_build_book(kind="toddler_coloring", theme="first words", pages=30, title=None, **_):
-    from .studio import manager
-    with _engine().lock:
-        b = manager.build(get_db(), kind, theme, title, int(pages), wallet=_engine().wallet()["available"])
-    return {"build_id": b["build_id"], "title": b["title"], "pages": b["pages"], "files": manager.files(get_db(), b["build_id"])}
-
-
-def t_make_video_ads(build_id, hooks=None, **_):
-    from .studio import manager
-    out = manager.make_video(get_db(), build_id, hooks, ("9:16", "1:1"), wallet=_engine().wallet()["available"])
-    return [{k: v[k] for k in ("hook", "ratio", "file", "status", "seconds")} for v in out]
-
-
-def t_print_order(build_id, order_ref, address, email, **_):
-    from .studio import manager
-    return manager.fulfill(get_db(), build_id, order_ref, address, email)
-
-
 def t_alerts(**_):
     return get_db().q("SELECT ts,severity,title,detail,acked FROM alerts ORDER BY id DESC LIMIT 20")
 
@@ -407,9 +389,6 @@ def t_skills(action="list", job="", task=""):
         return playbooks.JOBS
     if action == "advice":
         return playbooks.for_job(job or "listing", task, chars=3000) or "no skill matched"
-    if action == "design_audit":
-        from . import design_check
-        return design_check.run(get_db(), force=True) if task == "run" else design_check.latest(get_db())
     if action == "humanize":
         from . import voice
         return voice.public(task, job or "public text")
@@ -1005,30 +984,6 @@ def t_free_media():
     return freemedia.status()
 
 
-def t_faith_books():
-    """Faith storybooks (Christian, Jewish, Islamic) waiting for your yes, with reviewer notes."""
-    from . import faith
-    return [{k: i.get(k) for k in ("id", "tradition", "title", "author", "age", "review_ok", "review_notes", "status", "dir")}
-            for i in faith.queue(get_db())[-15:]]
-
-
-def t_faith_decide(id, approve=True):
-    """Approve (becomes a product + KDP upload task) or reject a faith storybook."""
-    from . import faith
-    return faith.decide(get_db(), str(id), bool(approve))
-
-
-def t_faith_make(tradition, story="", age="young"):
-    """Make a faith storybook now: tradition christianity|judaism|islam, a story key, age little|young|older.
-    age 'devotional' makes the 30-day prayer book ('30 Days with Jesus')."""
-    from . import faith
-    if age == "devotional" or story == "30-days-with-jesus":
-        return faith.build_devotional(get_db()) or {"error": "writing failed (free AI busy?)"}
-    if tradition not in faith.STORIES:
-        return {"error": "tradition must be christianity, judaism or islam"}
-    return faith.build(get_db(), tradition, story or None, age if age in faith.AGES else "young") or {"error": "writing failed (free AI busy?)"}
-
-
 def t_lessons(topic=""):
     """What Goldloop learned from videos (and the loop feeder's plan)."""
     sc = _scout()
@@ -1115,7 +1070,7 @@ TOOLS = {
                       {"channel": "calm|comedy|explainer", "platform": "youtube|tiktok|instagram|facebook",
                        "subscribers": "int", "views": "int"}),
     "hunt_line": (t_hunt_line, "run a product line's 2 product hunters now (Winners: what already sells; Gaps: unmet demand)",
-                  {"line": "a product line, e.g. dropshipping, digital_products, kdp_books"}),
+                  {"line": "a product line, e.g. dropshipping, digital_products, saas_micro_tools"}),
     "freelance": (t_freelance, "MintMogul's freelance desk: jobs, proposals waiting for your yes, bids, wins, earnings",
                   {"status": "optional needs_yes|bid|send_yourself|won|delivery_needs_yes|deliver_now|paid"}),
     "freelance_decide": (t_freelance_decide, "approve or reject a freelance proposal or delivery by job id; a reason teaches that specialist",
@@ -1158,10 +1113,6 @@ TOOLS = {
     "walmart_gaps": (t_walmart_gaps, "Walmart out-of-stock/in-demand items sourced from wholesale: list, scan, decide",
                      {"action": "list|scan|decide", "id": "gap id", "approve": "bool"}),
     "free_media": (t_free_media, "free voice, stock video/photo, sound and AI-clip services and their quotas", {}),
-    "faith_books": (t_faith_books, "faith storybooks (Christian, Jewish, Islamic) waiting for your yes", {}),
-    "faith_decide": (t_faith_decide, "approve or reject a faith storybook by id", {"id": "str", "approve": "bool"}),
-    "faith_make": (t_faith_make, "make a faith storybook now (it waits for your yes)",
-                   {"tradition": "christianity|judaism|islam", "story": "optional key e.g. noah, yunus, esther", "age": "little|young|older"}),
     "lessons": (t_lessons, "the lessons and tools Goldloop learned from videos", {"topic": "optional str"}),
     "record_sale": (t_record_sale, "book a REAL sale the owner reports (KDP royalties, Etsy, a craft fair...): title or product_id, amount in USD, qty, channel",
                     {"title": "str", "amount": "float", "qty": "int", "channel": "str", "product_id": "optional int"}),
@@ -1194,12 +1145,6 @@ TOOLS = {
     "lab": (t_lab, "Monte Carlo test the current strategy vs a baseline in simulated markets", {"seeds": "int", "cycles": "int"}),
     "tune": (t_tune, "auto-tune engine parameters in the Lab (background)", {"trials": "int", "apply": "bool"}),
     "alerts": (t_alerts, "risk and system alerts", {}),
-    "build_book": (t_build_book, "build a print-ready coloring/activity book or journal (interior + KDP/Lulu covers + listings)",
-                   {"kind": "toddler_coloring|kids_coloring|mandala_kids|mazes|abc_tracing|dot_to_dot|activity_mix|journal|habit_tracker",
-                    "theme": "first words|nature|things that go|sweet & happy|bedtime|<any, uses Open Higgsfield>", "pages": "int", "title": "optional"}),
-    "make_video_ads": (t_make_video_ads, "render MP4 video ads (9:16 + 1:1) for a book build", {"build_id": "str", "hooks": "optional list"}),
-    "print_order": (t_print_order, "send a paid order to Lulu to print and ship", {"build_id": "str", "order_ref": "str",
-                    "address": "{name,street1,city,state_code,postcode,country_code,phone_number}", "email": "str"}),
     "organic": (t_organic, "free-marketing performance by channel, ad wallet, live listings, content queue", {}),
     "python": (t_python, "run sandboxed python (no file writes/subprocess)", {"code": "str"}),
     "shell": (t_shell, "run a shell command in the project (owner must enable)", {"command": "str"}),

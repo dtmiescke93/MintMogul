@@ -22,7 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .aiart import setting
+from .media import setting
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNNER = ROOT / "tools" / "gpu-kaggle" / "runner.py"

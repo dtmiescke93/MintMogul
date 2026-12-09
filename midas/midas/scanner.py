@@ -24,7 +24,7 @@ REDDIT_SUBS = ["Entrepreneur", "sidehustle", "BuyItForLife", "shutupandtakemymon
 # how each avenue forms a product title
 NICHE_MODE = {"digital_products": "niche", "print_on_demand": "niche", "ai_services": "niche", "lead_gen": "city",
               "dropshipping": "variant", "affiliate": "audience", "content_monetization": "audience",
-              "saas_micro_tools": "audience", "kdp_books": "niche", "stock_assets": "variant",
+              "saas_micro_tools": "audience", "stock_assets": "variant",
               "prompts_and_ai_tools": "audience", "online_courses": "audience", "memberships_newsletters": "audience",
               "freelance_gigs": "niche", "service_arbitrage": "niche", "b2b_brokerage": "city",
               "social_commerce_affiliate": "variant", "printables_3d_audio": "niche"}
