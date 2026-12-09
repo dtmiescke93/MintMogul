@@ -207,6 +207,18 @@ try:
 except Exception as e:  # noqa: BLE001
     print("  research:", str(e)[:200])
 
+section("Top search pages from the server (Google / Bing)")
+try:
+    from midas import research_teams as _rt
+    for _e in ("google", "bing"):
+        try:
+            _r = getattr(_rt, _e)("best selling products on Walmart 2026")
+            print(f"  {_e}: {len(_r)} results", [x["url"][:70] for x in _r[:3]])
+        except Exception as e:  # noqa: BLE001
+            print(f"  {_e}: error {str(e)[:120]}")
+except Exception as e:  # noqa: BLE001
+    print("  search check:", str(e)[:150])
+
 section("Public routes")
 base = "http://127.0.0.1:8080"
 for p in ("/", "/books/", "/candles/", "/midas/login", "/robots.txt"):
