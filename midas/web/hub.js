@@ -36,7 +36,8 @@ const PAGES = {
   settings: ["Settings", "Engine, sign-in and the advanced screens"] };
 function go(p) {
   if (p === "more") { $("#side").classList.add("open"); return; }
-  S.page = p; S.sel = null;
+  const changed = S.page !== p; S.page = p; S.sel = null;
+  if (changed && $("#page")) $("#page").innerHTML = "";
   $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores", "traffic"].includes(p))));
   $("#title").textContent = PAGES[p][0]; $("#lead").textContent = PAGES[p][1];
   $("#side").classList.remove("open");
@@ -59,19 +60,22 @@ function bars(rows, key, val, cls, foot) {
   const max = Math.max(...rows.map(r => r[val])) || 1;
   return `<div class="bars">${rows.slice(0, 8).map(r => `<div class="bar ${cls}"><span>${esc(r[key])}</span><div class="t"><i style="width:${Math.max(3, r[val] / max * 100)}%"></i></div><span class="num">${num(r[val])}</span></div>`).join("")}</div>`;
 }
-const COLORS = ["#0e6b5a", "#4f46e5", "#f79009", "#0086c9", "#c11574"];
+const COLORS = ["#f2c14e", "#5ce1e6", "#a78bfa", "#ff8a7a", "#4ade9b"];
 function chart(series) {
   const lines = series.lines || [];
   if (!lines.length || !lines.some(l => l.values.some(v => v))) return `<div class="empty">No ${S.view === "real" ? "real " : ""}sales in this period yet. The chart fills in as sales come in.</div>`;
   const W = window.innerWidth < 860 ? 420 : 1000, H = window.innerWidth < 860 ? 240 : 220, L = 46, B = 26, n = series.days.length;
   const max = Math.max(...lines.flatMap(l => l.values)) * 1.15 || 1;
   const x = i => L + (n === 1 ? 0 : i * (W - L - 10) / (n - 1)), y = v => (H - B) - v / max * (H - B - 12);
-  const grid = [0, .25, .5, .75, 1].map(t => `<line x1="${L}" x2="${W - 10}" y1="${y(max * t)}" y2="${y(max * t)}" stroke="#eaecf0"/><text x="0" y="${y(max * t) + 4}">${money(max * t, 0)}</text>`).join("");
+  const grid = [0, .25, .5, .75, 1].map(t => `<line class="gl" x1="${L}" x2="${W - 10}" y1="${y(max * t)}" y2="${y(max * t)}"/><text x="0" y="${y(max * t) + 4}">${money(max * t, 0)}</text>`).join("");
   const step = Math.ceil(n / (W < 600 ? 4 : 7));
   const xl = series.days.map((d, i) => i % step === 0 || i === n - 1 ? `<text x="${x(i) - 14}" y="${H - 6}">${new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</text>` : "").join("");
-  const pl = lines.map((l, k) => `<polyline fill="none" stroke="${COLORS[k]}" stroke-width="2.5" stroke-linejoin="round" points="${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`).join("");
+  const defs = lines.map((l, k) => `<linearGradient id="cg${k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${COLORS[k]}" stop-opacity=".28"/><stop offset="1" stop-color="${COLORS[k]}" stop-opacity="0"/></linearGradient>`).join("");
+  const area = lines.map((l, k) => `<polygon fill="url(#cg${k})" points="${x(0)},${H - B} ${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")} ${x(n - 1)},${H - B}"/>`).join("");
+  const pl = lines.map((l, k) => `<polyline class="line" pathLength="1000" style="--len:1000" fill="none" stroke="${COLORS[k]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`).join("");
+  const data = esc(JSON.stringify({ days: series.days, lines: lines.map((l, k) => ({ store: l.store, values: l.values, color: COLORS[k] })), L, W, n }));
   return `<div class="legend" style="margin-bottom:8px">${lines.map((l, k) => `<span><i style="background:${COLORS[k]}"></i>${esc(l.store)}</span>`).join("")}</div>
-    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenue by store, ${period()}"><g fill="#667085" font-size="12" font-family="Inter,system-ui,sans-serif">${grid}${xl}</g>${pl}</svg>`;
+    <div class="chart-wrap" data-chart="${data}"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenue by store, ${period()}"><defs>${defs}</defs><g font-size="12" font-family="Manrope,system-ui,sans-serif">${grid}${xl}</g>${area}${pl}</svg><div class="xhair"></div><div class="tip"></div></div>`;
 }
 function storesTable(rows, full) {
   const phone = `<div class="m-only list">${rows.map(r => `<div class="mrow"><div><b>${esc(r.store)}</b><div class="muted" style="font-size:12.5px">${r.store === "Northvale store" ? num(r.visits) + " visits" : num(r.listings) + (r.listings === 1 ? " listing · " : " listings · ") + (r.clicks_in == null ? "—" : num(r.clicks_in)) + " clicks"}${r.orders ? " · " + num(r.orders) + " orders" : ""}</div></div>
@@ -369,9 +373,10 @@ function wireResearch() {
   });
 }
 const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
-async function render() {
+async function render(opts) {
   const el = $("#page");
-  try { el.innerHTML = await RENDER[S.page](); }
+  if (!(opts && opts.quiet) && !el.childElementCount) el.innerHTML = window.nova ? nova.skeleton() : "";
+  try { const html = await RENDER[S.page](); window.nova ? await nova.swap(el, html, opts) : (el.innerHTML = html); }
   catch (e) { el.innerHTML = `<div class="card panel"><div class="empty">Couldn't load this page (${esc(e.message)}). <button class="btn sm" onclick="render()">Try again</button></div></div>`; return; }
   $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
@@ -385,12 +390,13 @@ async function render() {
   $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
   const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };
   const t = $("#tick"); if (t) t.onclick = async () => { t.disabled = true; t.textContent = "Running…"; await api("api/engine", { action: "tick" }); toast("Cycle finished"); render(); };
+  if (window.nova) nova.after(el);
 }
 function setNeeds(n) { const b = $("#needs-n"); b.hidden = !n; b.textContent = n; }
-async function side() { try { const o = await api("api/overview"); $("#sf-engine").textContent = o.paused ? "Paused" : "Running"; $("#sf-engine").style.color = o.paused ? "var(--warn)" : "var(--good)"; $("#sf-mode").textContent = o.mode === "live" ? "Live" : "Practice"; } catch (e) {} }
+async function side() { try { const o = await api("api/overview"); $("#sf-engine").textContent = o.paused ? "Paused" : "Running"; $("#sf-engine").style.color = o.paused ? "var(--warn)" : "var(--good)"; $("#sf-mode").textContent = o.mode === "live" ? "Live" : "Practice"; if (window.nova) nova.engine(!o.paused); } catch (e) {} }
 
 syncControls();
 const start = (location.hash || "").slice(1);
 go(PAGES[start] ? start : "overview");
 side();
-setInterval(() => { if (document.visibilityState === "visible" && !$("input:focus")) render(); }, 60000);
+setInterval(() => { if (document.visibilityState === "visible" && !$("input:focus") && !$("#pal-bg.on")) { render({ quiet: true }); side(); } }, 60000);

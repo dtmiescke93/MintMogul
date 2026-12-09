@@ -145,3 +145,11 @@ allow bots; the free brain answers only with quotes really in the pages (else "u
 no, re-checked every 30 days. Owner ticks paperwork (LLC, EIN, seller's permit, resale cert, bank) on the
 Distributors page; each fitting distributor shows "Ready to apply" or what's missing. It never applies or contacts
 anyone: applying is the owner's (accounts + agreements).
+
+
+## Owner console UI ("Orbit", 2026-12-09)
+`midas/web/index.html` + `hub.css` (theme tokens: indigo night, gold = money, cyan = machines; Unbounded + Manrope;
+Daylight theme via `data-theme="day"`) + `hub.js` (pages) + `nova.js` (page swaps, skeletons, count-up numbers,
+chart hover, live status, MIDAS core orbit = engine state, command palette Ctrl/Cmd+K or `/`, gold search button on
+phones). New pages keep using hub.js classes (.card .panel .kpi .chip .btn); add palette commands in nova.js
+`commands()`. Reduced motion respected; 44px touch targets on phones.

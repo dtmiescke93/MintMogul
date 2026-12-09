@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MIDAS · Northvale Supply Co</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0d1026">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>try{var t=localStorage.getItem("hub_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="hub.css">
 </head>
 <body>
@@ -30,11 +32,23 @@
 
   <main class="main" id="main">
     <header class="top">
-      <div class="title"><h1 id="title">Overview</h1><div class="lead" id="lead">Everything across your stores</div></div>
+      <div class="title">
+        <div class="core" id="core" title="MIDAS engine" aria-hidden="true"><svg viewBox="0 0 58 58">
+          <defs><radialGradient id="coreGold" cx="40%" cy="35%"><stop offset="0" stop-color="#fff3c4"/><stop offset=".45" stop-color="#f2c14e"/><stop offset="1" stop-color="#b8820f"/></radialGradient></defs>
+          <circle class="ring" cx="29" cy="29" r="27"/><circle class="ring" cx="29" cy="29" r="20" stroke-dasharray="2 4"/><circle class="ring" cx="29" cy="29" r="13"/>
+          <g class="orb o1"><circle class="sat" cx="29" cy="2" r="2.6"/></g>
+          <g class="orb o2"><circle class="sat" cx="49" cy="29" r="2.1"/></g>
+          <g class="orb o3"><circle class="sat" cx="29" cy="42" r="1.8"/></g>
+          <circle class="nucleus" cx="29" cy="29" r="7.5"/></svg></div>
+        <div><h1 id="title">Overview</h1><div class="lead" id="lead">Everything across your stores</div></div>
+      </div>
+      <span class="live" id="live"><i></i><span id="live-t">Live</span></span>
       <div class="seg" role="group" aria-label="Which money to show" id="view">
         <button data-v="real" class="on" aria-pressed="true">Real</button><button data-v="practice" aria-pressed="false">Practice</button>
       </div>
       <label class="sr" for="days">Period</label>
+      <button class="btn sm" id="cmdk" aria-label="Search and commands"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Search<span class="kbd" id="kbd">Ctrl K</span></button>
+      <button class="icon-btn" id="theme" aria-label="Switch light or dark"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
       <select class="in" id="days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All time</option></select>
     </header>
     <div id="page" aria-live="polite"></div>
@@ -48,7 +62,10 @@
   <button data-p="traffic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Traffic</button>
   <button data-p="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
 </nav>
+<button class="fab" id="fab" aria-label="Search and commands"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
+<div class="pal-bg" id="pal-bg" role="dialog" aria-modal="true" aria-label="Search and commands"><div class="pal"><input id="pal-q" placeholder="Go to a page or run a command" autocomplete="off" aria-controls="pal-list"><ul id="pal-list" role="listbox"></ul></div></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="hub.js"></script>
+<script src="nova.js"></script>
 </body>
 </html>
