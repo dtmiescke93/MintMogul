@@ -46,7 +46,7 @@ def test_gumroad_sale_lands_on_the_book_by_listing_title_and_link(db):
     rows = _real(db)
     assert n == 2 and [r["product_id"] for r in rows] == [db.pid, db.pid]
     assert all(r["note"].startswith("gumroad sale") for r in rows)
-    assert hub.overview(db, 7)["stores"][0]["store"] == "Gumroad"
+    assert hub.overview(db, 7)["sources"][0]["store"] == "Gumroad"
 
 
 def test_gumroad_never_double_books_and_skips_refunds_tests_disputes(db):
@@ -67,7 +67,7 @@ def test_refund_after_booking_comes_back_out_once(db):
     sales_sync.sync_gumroad(db, refunded)
     assert [r["amount"] for r in _real(db)] == [9.99, -9.99]
     o = hub.overview(db, 7)
-    g = next(s for s in o["stores"] if s["store"] == "Gumroad")
+    g = next(s for s in o["sources"] if s["store"] == "Gumroad")
     assert g["revenue"] == 0 and o["totals"]["orders"] == 1
     assert db.one("SELECT revenue FROM products WHERE id=?", (db.pid,))["revenue"] == 0
 
@@ -81,7 +81,7 @@ def test_kdp_report_goes_to_amazon_kdp_and_reexport_books_only_the_change(db):
     sales_sync.import_report(db, csv2, "kdp-later.csv")
     sales_sync.import_report(db, csv2, "kdp-later.csv")
     assert sum(r["amount"] for r in _real(db)) == 8.25
-    k = next(s for s in hub.overview(db, 7)["stores"] if s["store"] == "Amazon KDP")
+    k = next(s for s in hub.overview(db, 7)["sources"] if s["store"] == "Amazon KDP")
     assert k["revenue"] == 8.25
 
 
@@ -90,7 +90,7 @@ def test_associates_report_and_hand_entries_go_to_the_right_place(db, tmp_path):
     rep = b"Name,Earnings\nCrayola 64 Crayons,1.20\n"
     commissions.import_report(db, "amazon_associates", rep, "fee-earnings.csv")
     sales_sync.record_sale(db, "Farm Friends Coloring Book", 4.0, 1, "kdp")
-    names = {s["store"]: s["revenue"] for s in hub.overview(db, 7)["stores"]}
+    names = {s["store"]: s["revenue"] for s in hub.overview(db, 7)["sources"]}
     assert names["Amazon Associates"] == 1.2 and names["Amazon KDP"] == 4.0
 
 
@@ -111,7 +111,7 @@ def test_storefront_checkout_money_shows_as_its_own_store(db, tmp_path, monkeypa
     con.close()
     monkeypatch.setenv("MINTMOGUL_DATA", str(p))
     o = hub.overview(db, 7)
-    sf = next(s for s in o["stores"] if s["store"] == "Northvale storefront (direct)")
+    sf = next(s for s in o["sources"] if s["store"] == "Northvale storefront (direct)")
     assert sf["revenue"] == 3.0 and o["totals"]["costs"] == 0.1              # paper money never shows as real
     assert any(s["store"] == "Northvale storefront (direct)" for s in o["sales"])
 

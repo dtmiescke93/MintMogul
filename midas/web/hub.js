@@ -200,7 +200,7 @@ async function stores() {
   const open = S.openStore;
   const body = r => {
     const line = lines.find(l => l.store === r.store), k = lines.indexOf(line);
-    const prods = (p.items || []).filter(i => i.listed.some(l => l.store === r.store)).sort((a, b) => (b.revenue || 0) - (a.revenue || 0)).slice(0, 6);
+    const prods = (p.items || []).filter(i => i.listed.some(l => l.store === r.store || (r.store === "Amazon" && String(l.store).startsWith("Amazon")))).sort((a, b) => (b.revenue || 0) - (a.revenue || 0)).slice(0, 6);
     const spark = line && line.values.some(v => v) ? chart({ days: d.series.days, lines: [{ ...line }] }).replace(/#f2c14e/g, COLORS[k] || "#f2c14e") : `<div class="empty" style="padding:16px">No ${S.view === "real" ? "real " : ""}sales on ${esc(r.store)} in this period yet.</div>`;
     return `<div class="minis store-minis">
         <div><b>${num(r.listings)}</b><span>listings</span></div><div><b>${r.clicks_in == null ? "—" : num(r.clicks_in)}</b><span>clicks from your pages</span></div>

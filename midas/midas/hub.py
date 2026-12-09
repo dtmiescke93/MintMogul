@@ -162,6 +162,42 @@ def stores(db, days=7, real=True, money=None, tr=None):
     on = lambda name: sum(1 for b in books if any(traffic.store_of(u) == name for u in b["links"].values()))  # noqa: E731
     live_pages = len(site.books(db))
     aff = db.one("SELECT COUNT(*) c FROM products WHERE avenue='affiliate' AND status NOT IN ('killed','rejected')")["c"]
+    amazon_seller = any(_secret(k) for k in ("AMAZON_SP_REFRESH_TOKEN", "SP_API_REFRESH_TOKEN", "AMAZON_SELLER_ID"))
+    reg = [   # owner: only these four stores (everything else is on hold and not shown as a store)
+        ("Walmart", 0, "Connected" if _secret("WALMART_CLIENT_ID") else "Not set up",
+         "Needs your LLC and its new EIN first, then the Walmart Marketplace application."),
+        ("Amazon", 0, "Connected" if amazon_seller else "Waiting on your seller account",
+         "Amazon seller account (sell products). Opens after the LLC + EIN."),
+        ("eBay", 0, "Connected" if _secret("EBAY_REFRESH_TOKEN") else ("Ready to connect" if _secret("EBAY_CLIENT_ID")
+                                                                         else "Waiting on eBay approval"),
+         "Keys are in. Tap Save on eBay's Marketplace Account Deletion page to switch them on."
+         if _secret("EBAY_CLIENT_ID") and not _secret("EBAY_REFRESH_TOKEN") else ""),
+        ("Etsy", on("Etsy"), "Live" if on("Etsy") else ("Ready to connect" if _secret("ETSY_API_KEY") else "Not set up"), ""),
+    ]
+    rows = []
+    focus_money = lambda name: [m for k, m in money["stores"].items()  # noqa: E731
+                                if k == name or (name == "Amazon" and k.startswith("Amazon"))]
+    for name, listings, status, note in reg:
+        ms = focus_money(name)
+        c = clicks.get(CLICK_LABEL.get(name, name))
+        if name == "Amazon":
+            c = sum(v for k, v in clicks.items() if str(k).startswith("Amazon")) or None
+        rows.append({"store": name, "status": status, "live": status in ("Live", "Connected"), "listings": listings,
+                     "clicks_in": c, "visits": None, "orders": sum(m.get("orders", 0) for m in ms),
+                     "revenue": round(sum(m.get("revenue", 0) for m in ms), 2), "note": note})
+    rows.sort(key=lambda r: (-r["revenue"], not r["live"]))   # money first, even from a site now on hold
+    return rows
+
+
+def sources(db, days=7, real=True, money=None, tr=None):
+    """Every place money can come from (incl. sites on hold): kept for sales routing and the full record."""
+    money = money or _money(db, days, real)
+    tr = tr or traffic.summary(db, days)
+    books = _book_links(db)
+    clicks = {o["store"]: o["clicks"] for o in tr["out"]}
+    on = lambda name: sum(1 for b in books if any(traffic.store_of(u) == name for u in b["links"].values()))  # noqa: E731
+    live_pages = len(site.books(db))
+    aff = db.one("SELECT COUNT(*) c FROM products WHERE avenue='affiliate' AND status NOT IN ('killed','rejected')")["c"]
     reg = [
         ("Amazon KDP", on("Amazon"), "Live" if on("Amazon") else "No books listed yet",
          "Sales come in from your KDP sales report (Amazon shares no visit numbers)."),
@@ -227,6 +263,23 @@ def _needs(db):
     return out
 
 
+FOCUS = ("Walmart", "Amazon", "eBay", "Etsy")
+
+
+def _focus_series(series):
+    """Chart lines for the four stores only (every Amazon line merged into Amazon)."""
+    out = {}
+    for l in series.get("lines") or []:
+        name = "Amazon" if str(l.get("store", "")).startswith("Amazon") else l.get("store")
+        if name not in FOCUS:
+            continue
+        if name in out:
+            out[name]["values"] = [a + b for a, b in zip(out[name]["values"], l["values"])]
+        else:
+            out[name] = dict(l, store=name, values=list(l["values"]))
+    return dict(series, lines=list(out.values()))
+
+
 def overview(db, days=7, real=True):
     now, before = _money(db, days, real), _money(db, days, real, offset=1)
     tr = traffic.summary(db, days)
@@ -240,7 +293,8 @@ def overview(db, days=7, real=True):
                        "net": now["net"], "costs": now["costs"],
                        "change": {"revenue": _change(now["revenue"], before["revenue"]),
                                   "orders": _change(now["orders"], before["orders"])}},
-            "stores": stores(db, days, real, now, tr), "series": _series(now, days, real),
+            "stores": stores(db, days, real, now, tr), "sources": sources(db, days, real, now, tr),
+            "series": _focus_series(_series(now, days, real)),
             "traffic": {"in": tr["in"], "out": tr["out"], "daily": tr["daily"]},
             "sales": sales, "needs": _needs(db), "ts": time.time()}
 

@@ -55,11 +55,10 @@ def test_overview_keeps_real_and_practice_apart_and_lists_every_store(db):
     real = hub.overview(db, 7, real=True)
     assert real["totals"]["revenue"] == 15.98 and real["totals"]["orders"] == 2
     names = [s["store"] for s in real["stores"]]
-    for must in ("Gumroad", "Amazon KDP", "Northvale store", "Amazon Associates", "eBay", "Etsy", "Walmart"):
-        assert must in names                                     # every store shows, set up or not
-    g = next(s for s in real["stores"] if s["store"] == "Gumroad")
-    assert g["status"] == "On hold" and g["listings"] == 1 and g["orders"] == 2 and g["revenue"] == 15.98  # owner's focus: 4 sites
+    assert names == ["Walmart", "Amazon", "eBay", "Etsy"]        # owner: only the four stores show
+    assert real["totals"]["revenue"] == 15.98                    # money from on-hold sites still counts in totals
     assert real["sales"][0]["store"] == "Gumroad"
+    assert all(l["store"] in hub.FOCUS for l in real["series"]["lines"])
     assert any("finished book" in n["title"] for n in real["needs"])  # Winter Fun is finished but not listed
     practice = hub.overview(db, 7, real=False)
     assert practice["totals"]["revenue"] == 999.0                # practice money only in practice view
