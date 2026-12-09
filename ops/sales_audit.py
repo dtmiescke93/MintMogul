@@ -161,6 +161,27 @@ try:
 except Exception as e:  # noqa: BLE001
     print("brand line:", e)
 
+section("Every key the code uses: connected vs missing")
+try:
+    import re as _re
+    from midas import config as _cfg
+    names = set()
+    pat = _re.compile(r"""(?:secret|getenv|environ\.get|_env|_secret)\(\s*["']([A-Z][A-Z0-9_]{3,})["']""")
+    for f in list((ROOT / "midas").rglob("*.py")) + list((ROOT / "hq").rglob("*.py")) + list((ROOT / "mintmogul").rglob("*.py")):
+        if "/tests/" in str(f) or "/vendor/" in str(f):
+            continue
+        try:
+            names |= set(pat.findall(f.read_text(errors="ignore")))
+        except Exception:
+            pass
+    skip = ("MIDAS_DATA", "MINTMOGUL_DATA", "PORT", "HOME", "PATH", "FLY_", "PYTHON")
+    names = sorted(n for n in names if not n.startswith(skip))
+    have = [n for n in names if (_cfg.secret(n) or os.environ.get(n))]
+    print(f"  CONNECTED ({len(have)}):", ", ".join(have))
+    print(f"  MISSING ({len(names) - len(have)}):", ", ".join(n for n in names if n not in have))
+except Exception as e:  # noqa: BLE001
+    print("  key scan failed:", str(e)[:200])
+
 section("AI brain + research teams")
 for k in ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "GEMINI_API_KEY", "GROQ_API_KEY", "TAVILY_API_KEY", "COMPOSIO_CONNECT_KEY",
           "WALMART_IO_CONSUMER_ID", "ETSY_API_KEY", "KEEPA_KEY", "EBAY_CLIENT_ID"):
