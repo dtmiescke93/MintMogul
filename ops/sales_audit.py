@@ -198,7 +198,10 @@ try:
     for r in con3.execute("SELECT channel, ts, data FROM research ORDER BY ts DESC LIMIT 4"):
         d = json.loads(r["data"])
         print(" ", r["channel"], time.strftime("%Y-%m-%d %H:%M", time.gmtime(r["ts"])), "niches", len(d.get("market", [])),
-              "sources", len(d.get("sources", [])), "winners", d.get("winning_products", [])[:3], "edge", len(d.get("edge", [])))
+              "sources", len(d.get("sources", [])), "winners", d.get("winning_products", [])[:8], "edge", len(d.get("edge", [])))
+        for k in ("top_sellers", "tactics", "weaknesses", "edge"):
+            print("    ", k, json.dumps(d.get(k, [])[:8])[:900])
+        print("     sources:", [u[:80] for u in d.get("sources", [])[:16]])
     for r in con3.execute("SELECT level, message FROM events WHERE module='research' ORDER BY id DESC LIMIT 6"):
         print(" ", r["level"], str(r["message"])[:250])
 except Exception as e:  # noqa: BLE001
