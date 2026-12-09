@@ -32,6 +32,7 @@ const PAGES = {
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
   programs: ["Programs", "Every seller, affiliate and fulfillment program you can join, and which are worth it now"],
   research: ["Research", "What sells on Walmart, Amazon, eBay and Etsy, who the top sellers are, and our edge"],
+  brain: ["Brain", "Everything MIDAS knows, as one map: stores, what sells, next winners, products, distributors"],
   distributors: ["Distributors", "US suppliers the scout teams found and checked for dropshipping to your buyers"], needs: ["Needs you", "Only what MIDAS can't or shouldn't do alone"],
   settings: ["Settings", "Engine, sign-in and the advanced screens"] };
 function go(p) {
@@ -412,7 +413,35 @@ function wireResearch() {
     save(next.length ? next : "all");
   });
 }
-const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
+const BRAIN_TYPES = { core: "MIDAS", store: "Stores", winner: "Selling now", next: "Next winners", company: "Companies", seller: "Top sellers", product: "Our products", distributor: "Distributors", category: "Categories" };
+async function brainPage() {
+  const d = await api("api/hub/brain");
+  S._brain = d;
+  const chips = Object.entries(BRAIN_TYPES).filter(([k]) => d.counts[k]).map(([k, v]) => `<button type="button" class="on bchip" data-bt="${k}" aria-pressed="true"><i style="background:var(--bt-${k})"></i>${v} <span>${d.counts[k]}</span></button>`).join("");
+  return `<section class="card brain-card"><div class="brain-bar">
+      <label class="sr" for="bsearch">Find in the brain</label><input class="in" id="bsearch" placeholder="Find a store, product, distributor…" autocomplete="off">
+      <button class="btn sm" id="breset" type="button">Reset view</button></div>
+    <div class="chips brain-chips" role="group" aria-label="Show or hide">${chips}</div>
+    <div class="brain-wrap"><div class="brain-stage" id="brain-stage"><div class="empty">Loading the map…</div></div>
+      <aside class="brain-panel" id="brain-panel"><div class="sub">${d.nodes.length} things and ${d.links.length} connections. Tap anything on the map to see what it connects to.</div></aside></div></section>`;
+}
+function wireBrain() {
+  const stage = $("#brain-stage"); if (!stage || stage._on) return; stage._on = true;
+  const d = S._brain, panel = $("#brain-panel");
+  const show = n => { if (!n) { panel.innerHTML = `<div class="sub">${d.nodes.length} things and ${d.links.length} connections. Tap anything on the map to see what it connects to.</div>`; return; }
+    panel.innerHTML = `<div class="bp-type"><i style="background:var(--bt-${n.type})"></i>${esc(BRAIN_TYPES[n.type] || n.type)}</div><h2>${esc(n.name)}</h2>${n.info ? `<p class="sub" style="font-size:13.5px">${esc(n.info)}</p>` : ""}
+      <h3>Connected to ${n.neighbors.length}</h3><div class="bp-list">${n.neighbors.slice(0, 40).map(x => `<button type="button" data-bid="${esc(x.id)}"><i style="background:var(--bt-${x.type})"></i><span>${esc(x.name)}</span><small>${esc(BRAIN_TYPES[x.type] || x.type)}</small></button>`).join("")}</div>`;
+    panel.querySelectorAll("[data-bid]").forEach(b => b.onclick = () => S._bapi && S._bapi.select(b.dataset.bid)); };
+  const list = () => { stage.innerHTML = `<div class="bp-list" style="padding:14px">${d.nodes.map(x => `<button type="button" data-bid="${esc(x.id)}"><i style="background:var(--bt-${x.type})"></i><span>${esc(x.name)}</span><small>${esc(BRAIN_TYPES[x.type] || x.type)}</small></button>`).join("")}</div>`; };
+  import(new URL("brain3d.js", document.baseURI).href).then(m => { stage.innerHTML = ""; S._bapi = m.mount(stage, d, { onSelect: show }); }).catch(list);
+  const types = new Set(Object.keys(BRAIN_TYPES));
+  $$(".bchip").forEach(b => b.onclick = () => { const k = b.dataset.bt, on = !types.has(k); on ? types.add(k) : types.delete(k); types.add("core");
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); S._bapi && S._bapi.filter(types); });
+  const bs = $("#bsearch"); bs.oninput = () => { clearTimeout(bs._t); bs._t = setTimeout(() => S._bapi && S._bapi.find(bs.value), 250); };
+  bs.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); S._bapi && S._bapi.find(bs.value); } };
+  $("#breset").onclick = () => { bs.value = ""; S._bapi && S._bapi.reset(); };
+}
+const RENDER = { brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render(opts) {
   const el = $("#page");
   if (!(opts && opts.quiet) && !el.childElementCount) el.innerHTML = window.nova ? nova.skeleton() : "";
@@ -428,6 +457,7 @@ async function render(opts) {
   wireLink();
   wireDistributors();
   wireResearch();
+  if (S.page === "brain") wireBrain();
   wireToplists();
   $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
   const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };

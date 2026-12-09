@@ -452,3 +452,104 @@ def assistant(db=None):
     from . import agent
     tools = [{"name": n, "about": d} for n, (_, d, *_r) in agent.TOOLS.items()]
     return {"tools": tools, "connectors": connectors(db)}
+
+
+# ------------------------------------------------------------------------------------------ brain (knowledge graph)
+CH = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy"}
+
+
+def brain(db, limit=260):
+    """MIDAS's knowledge as one graph: the four stores, what the research teams found selling on each, top sellers,
+    cross-store winners, the next-winners picks and fast-growing companies, our products, the distributors (with fit
+    verdicts) and the categories they cover. -> {nodes:[{id,name,type,val,info}], links:[{source,target,kind}]}"""
+    from . import research_teams
+    nodes, links, seen = {}, [], set()
+
+    def node(nid, name, kind, val=1, info=""):
+        if nid not in nodes:
+            nodes[nid] = {"id": nid, "name": str(name)[:80], "type": kind, "val": val, "info": str(info)[:300]}
+        else:
+            nodes[nid]["val"] = max(nodes[nid]["val"], val)
+        return nid
+
+    def link(a, b, kind=""):
+        k = (a, b) if a < b else (b, a)
+        if a != b and k not in seen:
+            seen.add(k)
+            links.append({"source": a, "target": b, "kind": kind})
+
+    core = node("core", "MIDAS", "core", 12, "The engine: research, restock, distributors, pricing")
+    for ch, name in CH.items():
+        link(core, node(f"s:{ch}", name, "store", 8, "Store"), "sells on")
+    try:
+        b = research_teams.brief(db)
+    except Exception:
+        b = {}
+    for ch, site in (b.get("sites") or {}).items():
+        if ch not in CH:
+            continue
+        for x in [x for x in site.get("proven") or [] if x.get("popular")][:10]:
+            nid = node("w:" + x["product"].lower()[:60], x["product"], "winner", 2 + min(4, x.get("evidence", 0) / 3),
+                       f"Selling now on {CH[ch]} · {x.get('confidence', '')} confidence · evidence {x.get('evidence', 0)}")
+            link(f"s:{ch}", nid, "selling now")
+        for sname in [s.get("name") if isinstance(s, dict) else s for s in site.get("top_sellers") or []][:5]:
+            if sname:
+                link(f"s:{ch}", node("t:" + str(sname).lower()[:60], sname, "seller", 2, f"Top seller on {CH[ch]}"), "top seller")
+    for x in b.get("cross") or []:
+        nid = node("w:" + x["product"].lower()[:60], x["product"], "winner", 5, "Winning on " + ", ".join(x.get("sites") or []))
+        for ch in x.get("sites") or []:
+            if ch in CH:
+                link(f"s:{ch}", nid, "selling now")
+    nw = b.get("next_winners") or {}
+    for p in nw.get("products") or []:
+        nid = node("n:" + p["product"].lower()[:60], p["product"], "next", 4, (p.get("why_now") or "") + (
+            " · Next: " + p["first_step"] if p.get("first_step") else ""))
+        link(core, nid, "next winner")
+        for ch in p.get("stores") or []:
+            if ch in CH:
+                link(f"s:{ch}", nid, "rising on")
+    for c in nw.get("companies") or []:
+        link(core, node("c:" + c["name"].lower()[:60], c["name"], "company", 3, c.get("why") or "Growing fast"), "growing")
+    for it in products(db, 30, True)["items"][:60]:
+        nid = node("p:" + it["key"], it["name"], "product", 2 + min(4, (it.get("orders") or 0)),
+                   f"{it['type']} · {it['status']}" + (f" · ${it['revenue']:,.2f}" if it.get("revenue") else ""))
+        stores = {("Amazon" if str(l["store"]).startswith("Amazon") else l["store"]) for l in it["listed"]}
+        hit = [k for k, v in CH.items() if v in stores]
+        for ch in hit:
+            link(f"s:{ch}", nid, "listed on")
+        if not hit:
+            link(core, nid, "not listed yet")
+    try:
+        from . import distributor_fit
+        fit = {i["domain"]: i["verdict"] for i in distributor_fit.board(db)["items"]}
+        for d in db.q("SELECT name, domain, areas, score, status FROM distributors WHERE status != 'rejected' "
+                      "ORDER BY score DESC LIMIT 45"):
+            v = fit.get(d["domain"], "")
+            nid = node("d:" + d["domain"], d["name"] or d["domain"], "distributor", 2 + (d["score"] or 0) / 30,
+                       f"{d['domain']} · {d['status']}" + (f" · fit: {v}" if v else ""))
+            try:
+                areas = json.loads(d["areas"] or "[]")
+            except Exception:
+                areas = []
+            for a in areas[:4]:
+                link(nid, node("k:" + str(a).lower(), str(a).replace("-", " ").title(), "category", 2, "Product category"), "supplies")
+            if not areas:
+                link(core, nid, "supplier")
+    except Exception:
+        pass
+    # categories that research covers link to the core so the map stays one piece
+    for k in [n for n in nodes if n.startswith("k:")]:
+        link(core, k, "covers")
+    keep = sorted(nodes.values(), key=lambda n: (n["type"] not in ("core", "store"), -n["val"]))[:limit]
+    ids = {n["id"] for n in keep}
+    links = [l for l in links if l["source"] in ids and l["target"] in ids]
+    deg = {}
+    for l in links:
+        deg[l["source"]] = deg.get(l["source"], 0) + 1
+        deg[l["target"]] = deg.get(l["target"], 0) + 1
+    for n in keep:
+        n["links"] = deg.get(n["id"], 0)
+    counts = {}
+    for n in keep:
+        counts[n["type"]] = counts.get(n["type"], 0) + 1
+    return {"nodes": keep, "links": links, "counts": counts, "ts": time.time()}

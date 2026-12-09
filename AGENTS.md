@@ -163,3 +163,10 @@ importmap: fresnel shader globe, wire shell, point cloud, bloom, orbiting store 
 labels, OrbitControls; falls back to `holo.js` 2D on any error), Apache ECharts 5.5.1 charts (lazy-loaded, SVG
 fallback), GSAP 3.12.5 page arrival, tilt cards, living conic borders, aurora background, assistant voice input
 (browser speech recognition). All libraries are free/open source and load only when a page needs them.
+
+## Brain + code map (owner: "use graphify or something similar, free")
+- Dashboard Brain page (`brain3d.js`, three.js): MIDAS's business knowledge as a 3D graph from GET /api/hub/brain
+  (`hub.brain`: stores, research winners, top sellers, cross-store winners, next winners, companies, products,
+  distributors with fit verdicts, categories). Search, type filters, tap to fly + connections panel.
+- graphify (free, open source) maps the code: `.github/workflows/graphify.yml` runs `graphify extract . --code-only`
+  offline on every push and commits `graphify-out/` (GRAPH_REPORT.md shown at session start; `ops/graph_query.py`).
