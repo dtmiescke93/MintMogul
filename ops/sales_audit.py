@@ -207,17 +207,15 @@ try:
 except Exception as e:  # noqa: BLE001
     print("  research:", str(e)[:200])
 
-section("Top search pages from the server (Google / Bing)")
+section("Pre-scan: which sources allow bots (robots.txt, read-only)")
 try:
-    from midas import research_teams as _rt
-    for _e in ("google", "bing"):
-        try:
-            _r = getattr(_rt, _e)("best selling products on Walmart 2026")
-            print(f"  {_e}: {len(_r)} results", [x["url"][:70] for x in _r[:3]])
-        except Exception as e:  # noqa: BLE001
-            print(f"  {_e}: error {str(e)[:120]}")
+    from midas import demand_feeds as _df
+    _m = _df.preflight()
+    print(f"  {sum(1 for v in _m.values() if v['ok'])} of {len(_m)} sources allow bots")
+    for _k, _v in _m.items():
+        print(f"  {'OK  ' if _v['ok'] else 'SKIP'} {_k}: {_v['why']}")
 except Exception as e:  # noqa: BLE001
-    print("  search check:", str(e)[:150])
+    print("  pre-scan:", str(e)[:150])
 
 section("Store lists reachable from the server")
 try:
