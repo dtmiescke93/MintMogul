@@ -121,4 +121,7 @@ sources to SOURCES/RSS; the dashboard shows which are scanned and why others are
 Open discovery: the web search reads any page that allows bots; a page that backs a popular product is credited in
 `research_sources` (`credit_sources`), the most useful are read again every run (`discovered`) and added to the
 pre-scan. Pages that never help are never kept.
+All search options, none skipped: `research_teams._search` asks Google's and Bing's pages (robots permitting) plus
+`hq.browser.search_all` = every configured keyed API (`hq.searchpool.search_every`, each within its free cap) plus
+DuckDuckGo and Mojeek; results are interleaved by rank. Per-engine totals: setting `search_engine_counts`.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

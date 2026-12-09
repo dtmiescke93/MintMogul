@@ -30,6 +30,9 @@ def test_browser_prefers_google_then_free_engines(monkeypatch, tmp_path):
     monkeypatch.setattr(freebrain, "STATE", tmp_path / "b.json")
     monkeypatch.delenv("GOOGLE_SEARCH_API_KEY", raising=False)
     monkeypatch.setattr(freebrain.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("SEARCHPOOL_DIR", str(tmp_path / "pool"))
+    for k in ("TAVILY_API_KEY", "BRAVE_API_KEY", "SERPER_API_KEY", "EXA_API_KEY", "JINA_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
     page = ('<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&x=1">Example A</a>'
             '<a class="result__snippet" href="#">Snippet A</a>')
     monkeypatch.setattr(browser, "_fetch", lambda url, **k: page)
@@ -47,7 +50,7 @@ def test_browser_prefers_google_then_free_engines(monkeypatch, tmp_path):
     g = {"candidates": [{"content": {"parts": [{"text": "answer"}]}, "groundingMetadata": {"groundingChunks": [
         {"web": {"uri": "https://vertexaisearch.cloud.google.com/x", "title": "google.com result"}}]}}]}
     monkeypatch.setattr(browser.urllib.request, "urlopen", lambda req, timeout=60: R(json.dumps(g).encode()))
-    assert browser.search("free tts")[0]["engine"] == "google"
+    assert browser.search("free tts")[0]["engine"] == "google"                    # every engine asked, Google ranked first
     assert browser.search("again")[0]["url"] == "https://example.com/a"          # monthly cap reached: free engines
 
 

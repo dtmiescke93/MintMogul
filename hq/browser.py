@@ -141,32 +141,74 @@ def tavily(q, n=8):
         return []
 
 
-def search(q, n=8):
-    out = google(q, n) or tavily(q, n)
-    if out:
-        return out
+def duckduckgo(q, n=8):
+    out = []
     try:
         page = _fetch("https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": q}))
         for m in re.finditer(r'(?s)class="result__a" href="([^"]+)"[^>]*>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', page):
             url = m.group(1)
             if "uddg=" in url:
                 url = urllib.parse.unquote(re.search(r"uddg=([^&]+)", url).group(1))
-            out.append({"title": _strip(m.group(2)), "url": url, "snippet": _strip(m.group(3))})
+            out.append({"title": _strip(m.group(2)), "url": url, "snippet": _strip(m.group(3)), "engine": "duckduckgo"})
     except Exception:
         pass
-    if not out:
-        try:
-            page = _fetch("https://www.mojeek.com/search?" + urllib.parse.urlencode({"q": q}))
-            for m in re.finditer(r'(?s)<a class="title" href="([^"]+)"[^>]*>(.*?)</a>.*?<p class="s">(.*?)</p>', page):
-                out.append({"title": _strip(m.group(2)), "url": m.group(1), "snippet": _strip(m.group(3))})
-        except Exception:
-            pass
+    return out[:n]
+
+
+def mojeek(q, n=8):
+    out = []
+    try:
+        page = _fetch("https://www.mojeek.com/search?" + urllib.parse.urlencode({"q": q}))
+        for m in re.finditer(r'(?s)<a class="title" href="([^"]+)"[^>]*>(.*?)</a>.*?<p class="s">(.*?)</p>', page):
+            out.append({"title": _strip(m.group(2)), "url": m.group(1), "snippet": _strip(m.group(3)), "engine": "mojeek"})
+    except Exception:
+        pass
+    return out[:n]
+
+
+def _keyed(q, n):
+    """Every keyed search API we have (Google, Tavily, Brave, Serper, Exa, Jina) via hq.searchpool, each within its
+    free monthly allowance."""
+    from hq import searchpool
+    return searchpool.search_every(q, n)
+
+
+ENGINES = {"duckduckgo": duckduckgo, "mojeek": mojeek}
+
+
+def _merge(lists, n):
     seen, res = set(), []
-    for r in out:
-        if r["url"].startswith("http") and r["url"] not in seen:
-            seen.add(r["url"])
-            res.append(r)
+    for i in range(max((len(x) for x in lists), default=0)):     # interleave: #1 of each, then #2 of each, ...
+        for lst in lists:
+            if i < len(lst) and str(lst[i].get("url", "")).startswith("http") and lst[i]["url"] not in seen:
+                seen.add(lst[i]["url"])
+                res.append(lst[i])
     return res[:n]
+
+
+def search_all(q, n=20):
+    """Owner: use every search option, skip none. Every engine is asked (keyed APIs within their free caps; page
+    engines only where robots.txt lets bots in) and the results are merged in rank order. -> (results, per-engine counts)"""
+    lists, counts = [], {}
+    try:
+        per = _keyed(q, n)
+    except Exception:
+        per = {}
+    for name, r in per.items():
+        counts[name] = len(r)
+        lists.append(r)
+    for name, fn in ENGINES.items():
+        try:
+            r = fn(q, n) or []
+        except Exception:
+            r = []
+        counts[name] = len(r)
+        lists.append(r)
+    return _merge(lists, n), counts
+
+
+def search(q, n=8):
+    return search_all(q, n)[0]
 
 
 def read(url, chars=12000):

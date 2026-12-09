@@ -323,6 +323,7 @@ async function researchPage() {
       const no = Object.entries(m).filter(([, v]) => !v.ok);
       return Object.keys(m).length ? `<div class="sub">Pre-scan check (${esc(d.scan_map.at || "")}): ${ok.length} of ${Object.keys(m).length} sources allow bots and are scanned: ${ok.map(esc).join(", ")}</div>
         ${no.length ? `<div class="sub muted">Skipped (they say no bots): ${no.map(([k, v]) => `${esc(k)} (${esc(v.why)})`).join(" · ")}</div>` : ""}` : ""; })()}
+    ${Object.keys(d.engines || {}).length ? `<div class="sub">Search engines used every query (results so far): ${Object.entries(d.engines).map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</div>` : ""}
     ${(d.useful_sources || []).length ? `<div class="sub">Useful sites it found on its own (read again every run): ${d.useful_sources.map(u => `${esc(u.host)} (${u.hits})`).join(" · ")}</div>` : ""}
     ${(d.blocked || []).length ? `<div class="sub muted">Never scanned again (showed a block page): ${d.blocked.map(esc).join(" · ")}</div>` : ""}</section>`;
   const cats = `<section class="card panel"><div class="panel-h"><div><h2>Categories</h2><div class="sub">Every department is an option. Tap to switch one on or off; 8 are read per run, all of them every day.</div></div><button class="btn sm ghost" id="catall">All</button></div>

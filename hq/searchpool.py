@@ -196,6 +196,36 @@ def search(q, n=8, fn=None):
     return []
 
 
+def search_every(q, n=8, fn=None):
+    """Owner: use every search option. Asks EVERY configured provider that still has free room this month (cached
+    answers reused for free). -> {provider: [results]}"""
+    fns = fn or FN
+    cache = _load("cache.json", {})
+    out = {}
+    for p in [p for p in configured() if p in fns]:
+        k = _key(f"{p}|{q}", n)
+        hit = cache.get(k)
+        if hit and time.time() - hit["t"] < _cache_days() * 86400:
+            out[p] = hit["r"]
+            continue
+        if room(p) <= 0:
+            out[p] = []
+            continue
+        try:
+            res = [dict(r, engine=r.get("engine") or p) for r in (fns[p](q, n) or []) if r.get("url")]
+        except Exception:
+            res = []
+        if p != "google" or res:
+            _count(p)
+        out[p] = res[:n]
+        if res:
+            with _lock:
+                c = _load("cache.json", {})
+                c[k] = {"t": time.time(), "r": res[:n]}
+                _save("cache.json", c)
+    return out
+
+
 def allowance_today(share=1.0):
     """Free searches the caller may use today so the month's free room lasts to month-end."""
     today = time.localtime()

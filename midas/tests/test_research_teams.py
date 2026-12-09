@@ -119,8 +119,8 @@ def test_free_first_and_never_paid_without_budget(tmp_path, monkeypatch):
     db = _db(tmp_path, monkeypatch)
 
     class FreeWeb:
-        def search(self, q, n):
-            return [{"title": "Best selling shower chairs", "url": "https://free.example/a", "snippet": "best seller"}]
+        def search_all(self, q, n):
+            return [{"title": "Best selling shower chairs", "url": "https://free.example/a", "snippet": "best seller"}], {}
 
         def scan(self, urls, chars=4000):
             return {u: "Full free text about shower chairs selling out. " * 20 for u in urls}
@@ -134,8 +134,8 @@ def test_free_first_and_never_paid_without_budget(tmp_path, monkeypatch):
     assert pages and pages[0]["deep"]                                     # found and read in full, for free
 
     class NoWeb(FreeWeb):
-        def search(self, q, n):
-            return []
+        def search_all(self, q, n):
+            return [], {}
     monkeypatch.setattr(rt, "_browser", lambda: NoWeb())
     assert rt.web("ebay", db=db) == []                                    # free search empty + $0 budget: no paid call
 
@@ -305,3 +305,29 @@ def test_useful_sites_it_finds_are_kept_and_read_again(tmp_path, monkeypatch):
     got = rt.web("walmart", search=lambda q, domains=None: [], db=db,
                  extract=lambda urls, q: {u: "air fryer " * 50 for u in urls})
     assert any(p["url"] == "https://blog.example/air-fryers" and p.get("deep") for p in got)  # read again
+
+
+def test_every_search_option_is_used_and_merged(tmp_path, monkeypatch):
+    from hq import browser
+    db = _db(tmp_path, monkeypatch)
+    monkeypatch.setattr(browser, "_keyed", lambda q, n: {"brave": [{"title": "b", "url": "https://b.example/1"}],
+                                                          "serper": [{"title": "s", "url": "https://s.example/1"}]})
+    monkeypatch.setattr(browser, "ENGINES", {"duckduckgo": lambda q, n: [{"title": "d", "url": "https://d.example/1"}],
+                                             "mojeek": lambda q, n: [{"title": "m", "url": "https://m.example/1"}]})
+    monkeypatch.setattr(rt, "_browser", lambda: browser)
+    monkeypatch.setattr(rt, "google", lambda q: [{"title": "g", "url": "https://g.example/1"}])
+    monkeypatch.setattr(rt, "bing", lambda q: [])
+    monkeypatch.setattr(rt, "PAUSE", 0)
+    got = {r["url"] for r in rt._search("best sellers", db=db)}
+    assert got == {"https://g.example/1", "https://b.example/1", "https://s.example/1", "https://d.example/1",
+                   "https://m.example/1"}                                                 # none skipped
+    assert db.get_setting("search_engine_counts")["mojeek"] == 1
+
+
+def test_searchpool_asks_every_provider(monkeypatch, tmp_path):
+    from hq import searchpool
+    monkeypatch.setenv("SEARCHPOOL_DIR", str(tmp_path))
+    monkeypatch.setattr(searchpool, "configured", lambda: ["brave", "exa"])
+    out = searchpool.search_every("q", 3, fn={"brave": lambda q, n: [{"url": "https://x/1"}],
+                                              "exa": lambda q, n: [{"url": "https://y/1"}]})
+    assert set(out) == {"brave", "exa"} and out["exa"][0]["engine"] == "exa"

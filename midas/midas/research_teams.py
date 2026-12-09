@@ -210,9 +210,9 @@ def bing(q, n=10, fetch=None):
 
 
 def _search(q, domains=None, db=None, engines=None):
-    """The TOP search pages: Google's and Bing's first page of results, merged in rank order (fetched from our own
-    Fly server, free). If both are empty: free-tier search keys / DuckDuckGo / Mojeek (hq.browser.search). Paid
-    Composio Tavily last, only within the owner's daily budget."""
+    """Owner: use ALL search options, skip none. Every query goes to Google's and Bing's result pages (only where
+    robots.txt lets bots in) AND every other engine (Google Search API, Tavily free key, DuckDuckGo, Mojeek), merged
+    in rank order. Paid Composio Tavily is added on top only within the owner's daily budget."""
     fq = q + (" (" + " OR ".join(f"site:{d}" for d in domains) + ")" if domains else "")
     lists = []
     for eng in (engines or (google, bing)):
@@ -222,21 +222,27 @@ def _search(q, domains=None, db=None, engines=None):
             lists.append([])
         if lists[-1] and not engines:
             time.sleep(PAUSE)                                # gentle on an engine that actually answered
+    if not engines:
+        try:
+            hits, counts = _browser().search_all(fq, 20)
+            lists.append([{"title": h.get("title"), "url": h.get("url"), "content": h.get("snippet") or "",
+                           "engine": h.get("engine", "")} for h in hits])
+            if db is not None:
+                t = db.get_setting("search_engine_counts") or {}
+                for k, v in {"google_page": len(lists[0]), "bing_page": len(lists[1]), **counts}.items():
+                    t[k] = t.get(k, 0) + v
+                db.set_setting("search_engine_counts", t)
+        except Exception:
+            pass
+        if spend(db, "search"):
+            lists.append(_tavily(q, domains=domains) or [])
     merged, seen = [], set()
-    for i in range(max((len(x) for x in lists), default=0)):   # interleave: #1 Google, #1 Bing, #2 Google, ...
+    for i in range(max((len(x) for x in lists), default=0)):   # interleave: #1 of every engine, then #2, ...
         for lst in lists:
-            if i < len(lst) and lst[i]["url"] not in seen:
+            if i < len(lst) and lst[i].get("url") and lst[i]["url"] not in seen:
                 seen.add(lst[i]["url"])
                 merged.append(lst[i])
-    if merged:
-        return merged
-    try:
-        hits = _browser().search(fq, 8)
-        if hits:
-            return [{"title": h.get("title"), "url": h.get("url"), "content": h.get("snippet") or ""} for h in hits]
-    except Exception:
-        pass
-    return _tavily(q, domains=domains) if spend(db, "search") else []
+    return merged
 
 
 def _read(urls, query="", db=None):
@@ -789,6 +795,7 @@ def brief(db):
             "categories": [{"slug": k, "name": v, "on": k in categories(db)} for k, v in CATEGORIES.items()],
             "blocked": sorted(db.get_setting("blocked_hosts") or []),
             "scan_map": db.get_setting("scan_map") or {},
+            "engines": db.get_setting("search_engine_counts") or {},
             "useful_sources": [{"host": _robots().host(d["url"]), "title": d["title"], "hits": d["hits"],
                                 "channel": d["channel"]} for d in discovered(db, None, 15)],
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),
