@@ -314,14 +314,21 @@ function wireDistributors() {
   $$("[data-dist]").forEach(b => b.onclick = async () => { const r = await api("api/hub/distributor", { id: +b.dataset.dist, status: b.dataset.st }); toast(r.ok ? (b.dataset.st === "approved" ? "Approved" : "Rejected") : r.error); render(); });
 }
 async function researchPage() {
-  const d = await api("api/hub/research"), L = a => (a || []).map(x => `<li>${esc(typeof x === "object" ? `${x.name}: ${x.strategy || ""}` : x)}</li>`).join("");
+  const d = await api("api/hub/research"), L = a => (a || []).map(x => `<li>${esc(typeof x === "object" ? (x.move ? `${x.move}${x.how ? " — " + x.how : ""}` : `${x.name}: ${x.strategy || ""}`) : x)}</li>`).join("");
   const names = { walmart: "Walmart", amazon: "Amazon", ebay: "eBay", etsy: "Etsy" };
-  const head = `<section class="card panel"><h2>Research focus</h2><div class="sub">${esc(d.focus.join(" · "))}</div><div class="sub muted">A research team studies one site every 6 hours. Products matching what they find list first on Walmart.</div></section>`;
+  const chip = c => `<span class="chip ${c === "high" ? "live" : "draft"}">${c}</span>`;
+  const head = `<section class="card panel"><h2>Research focus</h2><div class="sub">${esc(d.focus.join(" · "))}</div>
+    <div class="sub muted">All four stores are researched at midnight, 6 am, noon and 6 pm. Web spend today $${(d.spend_today || 0).toFixed(2)} of $${(d.budget || 0).toFixed(2)}.</div></section>`;
+  const cross = (d.cross || []).length ? `<section class="card panel"><h2>Cross-store winners</h2><div class="sub">Selling on 2+ stores: the strongest signal</div><ul>${d.cross.map(c => `<li><b>${esc(c.product)}</b> <span class="muted">${esc(c.sites.join(", "))}</span></li>`).join("")}</ul></section>` : "";
   const sites = Object.keys(names).filter(k => d.sites[k]);
-  if (!sites.length) return head + `<section class="card panel"><div class="empty">No research yet. The first team runs within 6 hours of the deploy.</div></section>`;
-  return head + sites.map(k => { const s = d.sites[k]; return `<section class="card panel"><div class="panel-h"><h2>${names[k]}</h2><span class="muted">${ago(s.ts)}</span></div>
-    <b>Selling now</b><ul>${L(s.winning_products)}</ul><b>Top sellers</b><ul>${L(s.top_sellers)}</ul>
-    <b>Their weak spots</b><ul>${L(s.weaknesses)}</ul><b>Our edge</b><ul>${L(s.edge)}</ul></section>`; }).join("");
+  if (!sites.length) return head + `<section class="card panel"><div class="empty">No research yet. It runs at the next slot.</div></section>`;
+  return head + cross + sites.map(k => { const s = d.sites[k], top = (d.sellers || {})[k] || [];
+    const proven = (s.proven || []).map(x => `<li>${esc(x.product)} ${chip(x.confidence)}</li>`).join("") || L(s.winning_products);
+    const tr = (s.trends || []).filter(t => t.state !== "steady").slice(0, 6).map(t => `<li>${esc(t.product)} <span class="chip ${t.state === "fading" ? "draft" : "live"}">${t.state}</span></li>`).join("");
+    return `<section class="card panel"><div class="panel-h"><h2>${names[k]}</h2><span class="muted">${ago(s.ts)} · ${(s.sources || []).length} pages</span></div>
+    <b>Selling now</b><ul>${proven}</ul>${tr ? `<b>Trends</b><ul>${tr}</ul>` : ""}
+    <b>Top sellers</b><ul>${top.length ? top.map(t => `<li>${esc(t.name)} <span class="muted">${t.runs} runs</span></li>`).join("") : L(s.top_sellers)}</ul>
+    <b>Their weak spots</b><ul>${L(s.weaknesses)}</ul><b>Our edge${s.council_moves ? " (council-checked)" : ""}</b><ul>${L(s.council_moves || s.edge)}</ul></section>`; }).join("");
 }
 const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render() {

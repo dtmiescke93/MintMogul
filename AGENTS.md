@@ -88,13 +88,15 @@ from real orders (`autotune`): +$1 at 3+ sales a week (never above Walmart's pri
 top seller (never below its minimum-profit floor or $3 under its start price). Never scrape Walmart.
 
 ## Research teams (midas/research_teams.py)
-One team per selling site (Walmart, Amazon, eBay, Etsy); all four teams run at midnight, 6 am, noon and 6 pm Central
-(`research_teams.due`), so every site is studied 4 times a day. MARKET: the site's official API per focus niche (setting `research_focus`; eBay Browse API with
-seller names, walmart.io Search, Etsy / Keepa via bestsellers; Amazon has no product API until 3 Associates sales).
-WEB: Tavily search (own TAVILY_API_KEY, else TAVILY_SEARCH through the owner's Composio, ~$0.004/search; setting
-`research_web=off` stops it) reads any page with real information, no site rules (owner, 2026-12-09): the stores' own seller pages first
-(OFFICIAL), then data firms/news (TRUSTED), then everything else incl. store best-seller pages. STUDY: the free brain (tokensaver: Ponytail + Caveman + cache) returns winners, top
-sellers, tactics, weak spots and our edge; web text is untrusted data. KEEP: `research` table, market-intel signals
-(`research:<site>`), one lesson per site in DATA/knowledge/research.jsonl that hq.learn adds to every agent's prompts,
-and `research_keywords`, which the restock finder ranks right after Walmart's own picks (`research_pick`).
-Advisory only: research never changes prices, buys, lists or posts. Dashboard: Research page (`/api/hub/research`).
+All four teams (Walmart, Amazon, eBay, Etsy) run at midnight, 6 am, noon and 6 pm Central (`due`), then a cross-store
+synthesis. Per site: MARKET (official APIs per focus niche: eBay Browse with seller names, walmart.io Search, Etsy /
+Keepa via bestsellers); WEB (Tavily via own key or the owner's Composio; any page, no site rules, owner 2026-12-09;
+seller pages first, then TRUSTED data/news; 4 general + 8 niche drill-down searches) and a DEEP READ of the best 6
+pages (Tavily extract, full text); STUDY (free brain) then the COUNCIL (up to 3 models + judge + critic; BANNED_MOVE
+drops fake reviews, counterfeits, hijacking) for edge moves; PROVE (evidence count per winner -> high/medium/low);
+TREND (new/rising/steady/fading vs the last 12 runs); sellers tracked over time (`research_sellers`). CROSS:
+products winning on 2+ stores -> `research_cross`, a cross-store lesson, restock keywords, and up to 6 auto focus
+niches (`research_focus_auto`; `research_focus_grow=off` stops it). Budget: `research_budget_usd` (default $1/day;
+search $0.004, 5-page read $0.004). Keeps: `research` table, market-intel signals, lessons in
+DATA/knowledge/research.jsonl (hq.learn adds them to every agent's prompts), `research_keywords` (restock rank right
+after Walmart's own picks). Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

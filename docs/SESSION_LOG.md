@@ -22,3 +22,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
 - First research run (Walmart, 13:07 UTC): 16 sources (mostly Walmart seller pages), 8 winners, 8 edges. Fixed: www.walmart.com best-sellers page slipped through; now only Amazon/Walmart seller+corporate hosts are read.
 - Owner: all four research teams run every 6 h (midnight/6/noon/6 Central), not one site per slot.
 - Owner: research may read any page, no site rules (Amazon/Walmart store pages, Google etc. allowed via search API).
+- Research v2 (owner: 'a million times more advanced'): deep reads, niche drill-downs, council edges, evidence, trends, seller tracking, cross-store winners + self-growing focus, $1/day budget.

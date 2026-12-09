@@ -78,3 +78,64 @@ def test_runs_at_midnight_6_noon_6_central_once_per_slot(tmp_path, monkeypatch):
     assert rt.due(db, noon_ct + 60) and not rt.due(db, noon_ct + 3 * 3600)    # once in the noon slot
     assert rt.due(db, noon_ct + 6 * 3600 + 5)                                  # 6 pm slot
     assert not rt.due(db, noon_ct + 11 * 3600) and rt.due(db, noon_ct + 12 * 3600 + 1)   # then midnight
+
+
+def _pages(q, domains=None):
+    return [{"url": f"https://news.example/{abs(hash(q)) % 999}-{i}", "title": f"Shower chair sales soar {i}",
+             "content": "shower chair with arms is a top seller"} for i in range(3)]
+
+
+def test_deep_read_budget_evidence_trends(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    read = []
+
+    def extract(urls, query=""):
+        read.extend(urls)
+        return {u: "Full article: the shower chair with arms keeps selling out; resistance bands too." for u in urls}
+
+    rep = {"winning_products": ["shower chair with arms", "glow in the dark yo-yo"], "top_sellers": [],
+           "tactics": [], "weaknesses": [], "edge": []}
+    r = rt.run_site(db, "ebay", ebay=fake_ebay, search=_pages, extract=extract, ask=lambda p: rep)
+    assert read and all(len(read) <= 6 for _ in [0])                      # best pages read in full
+    proven = {x["product"]: x for x in r["proven"]}
+    assert proven["shower chair with arms"]["confidence"] == "high"
+    assert proven["glow in the dark yo-yo"]["confidence"] == "low"        # nothing backs it
+    assert {t["state"] for t in r["trends"]} == {"new"}
+    r2 = rt.run_site(db, "ebay", ebay=fake_ebay, search=_pages, extract=extract, ask=lambda p: rep)
+    assert any(t["state"] == "steady" for t in r2["trends"])
+    db.set_setting("research_budget_usd", 0.0)                           # budget used up: no web calls at all
+    assert rt.web("ebay", search=_pages, db=db) == []
+
+
+def test_council_moves_become_the_edge(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+
+    def cask(provider, system, prompt, temp):
+        if "Score each candidate" in prompt:
+            return {"scores": [{"i": 0, "total": 9}, {"i": 1, "total": 3}]}
+        if "ruthless critic" in prompt:
+            return {"verdicts": [{"i": 0, "decision": "keep"}]}
+        return {"moves": [{"move": "List shower chairs with 2-day shipping", "why": "top sellers ship slow",
+                           "how": "ask Essential Pet for feed"}, {"move": "Buy fake reviews", "why": "", "how": ""}]}
+    rep = {"winning_products": ["shower chair"], "top_sellers": [], "tactics": [], "weaknesses": ["slow shipping"],
+           "edge": []}
+    r = rt.run_site(db, "ebay", ebay=fake_ebay, search=_pages, extract=lambda u, q="": {}, ask=lambda p: rep,
+                    council_ask=cask)
+    assert r["council_moves"][0]["move"].startswith("List shower chairs") and r["edge"][0].startswith("List shower")
+
+
+def test_cross_store_winners_grow_the_focus(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    sites = [{"channel": c, "proven": [{"product": "Shower Chair with Arms", "evidence": 3}], "trends": []}
+             for c in ("walmart", "ebay")] + [{"channel": "etsy", "proven": [{"product": "Knit scarf", "evidence": 2}],
+                                              "trends": [{"product": "knit scarf", "state": "rising", "evidence": 2}]}]
+    cross = rt.synthesize(db, sites)
+    assert cross[0]["sites"] == ["ebay", "walmart"]
+    f = rt.focus(db)
+    assert "shower chair with arms" in f and "knit scarf" in f and len(f) <= rt.MAX_FOCUS
+    assert "shower" in rt.keywords(db)
+    assert any(json.loads(x)["id"] == "research-cross-store" for x in rt.LESSONS.read_text().splitlines())
+    db.set_setting("research_focus_grow", "off")
+    db.set_setting("research_focus_auto", [])
+    rt.synthesize(db, sites)
+    assert "shower chair with arms" not in rt.focus(db)
