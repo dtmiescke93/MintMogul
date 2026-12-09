@@ -16,9 +16,24 @@ export function mount(stage, data, ui) {
   const deg = new Map(); E.forEach(([a, b]) => { deg.set(a, (deg.get(a) || 0) + 1); deg.set(b, (deg.get(b) || 0) + 1); });
   const maxDeg = Math.max(1, ...N.map(n => deg.get(n) || 0));
   N.forEach(n => { const d = deg.get(n) || 0; n.r = n.type === "core" ? 22 : n.type === "store" ? 15 : 4.5 + 13 * Math.sqrt(d / maxDeg);
-    n.label = n.type === "core" || n.type === "store" || d >= Math.max(3, maxDeg * 0.12) || n.type === "next"; });
+    n.label = n.type !== "category" && n.type !== "distributor" || d >= Math.max(3, maxDeg * 0.12); });
   const adj = new Map(N.map(n => [n, new Set()])); E.forEach(([a, b]) => { adj.get(a).add(b); adj.get(b).add(a); });
   const core = N.find(n => n.type === "core"); if (core) { core.x = 0; core.y = 0; }
+  // neighbourhoods (like graphify's communities): one per store, one for what's next, one for suppliers
+  const stores = N.filter(n => n.type === "store");
+  const GROUPS = [...stores.map(n => ({ key: n.id, name: n.name, color: "#4E79A7" })),
+    { key: "next", name: "What's next", color: "#E15759" }, { key: "supply", name: "Suppliers", color: "#76B7B2" }];
+  const RING = 330;
+  GROUPS.forEach((g, k) => { const a = -Math.PI / 2 + k / GROUPS.length * Math.PI * 2; g.ax = Math.cos(a) * RING * (g.key === "supply" ? 1.15 : 1); g.ay = Math.sin(a) * RING * 0.8; });
+  const G = new Map(GROUPS.map(g => [g.key, g]));
+  N.forEach(n => {
+    if (n.type === "core") return;
+    if (n.type === "store") n.g = n.id;
+    else if (n.type === "next" || n.type === "company") n.g = "next";
+    else if (n.type === "distributor" || n.type === "category") n.g = "supply";
+    else { const st = [...(adj.get(n) || [])].filter(m => m.type === "store"); n.g = st.length === 1 ? st[0].id : st.length ? null : "next"; }
+    const g = G.get(n.g); if (g) { n.x = g.ax + (Math.random() - 0.5) * 120; n.y = g.ay + (Math.random() - 0.5) * 120; }
+  });
 
   // ---- force layout (forceAtlas2-like: degree-weighted repulsion, springs, light gravity, no overlap)
   let alpha = 1, hidden = new Set();
@@ -26,14 +41,17 @@ export function mount(stage, data, ui) {
     const vis = N.filter(n => !hidden.has(n.type));
     for (let i = 0; i < vis.length; i++) { const a = vis[i];
       for (let j = i + 1; j < vis.length; j++) { const b = vis[j]; let dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01;
-        const min = a.r + b.r + 10; const ka = (deg.get(a) || 1) + 1, kb = (deg.get(b) || 1) + 1;
+        const min = a.r + b.r + (a.g && a.g === b.g ? 26 : 12); const ka = (deg.get(a) || 1) + 1, kb = (deg.get(b) || 1) + 1;
         let f = 140 * ka * kb / d2; if (d2 < min * min) f += (min - Math.sqrt(d2)) * 0.5;
         const d = Math.sqrt(d2); dx /= d; dy /= d; a.vx += dx * f / ka; a.vy += dy * f / ka; b.vx -= dx * f / kb; b.vy -= dy * f / kb; } }
     for (const [a, b] of E) { if (hidden.has(a.type) || hidden.has(b.type)) continue;
-      const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, rest = 95 + a.r + b.r, k = (d - rest) * 0.035;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, rest = (a.type === "store" || b.type === "store" ? 70 : 95) + a.r + b.r, k = (d - rest) * 0.035;
       a.vx += dx / d * k; a.vy += dy / d * k; b.vx -= dx / d * k; b.vy -= dy / d * k; }
     for (const n of vis) { if (n === core || n === dragN) { n.vx = n.vy = 0; continue; }
-      n.vx -= n.x * 0.0025; n.vy -= n.y * 0.0025; n.vx *= 0.6; n.vy *= 0.6;
+      const g = G.get(n.g);
+      if (g) { const k = n.type === "store" ? 0.08 : 0.022; n.vx += (g.ax - n.x) * k; n.vy += (g.ay - n.y) * k; }
+      else { n.vx -= n.x * 0.003; n.vy -= n.y * 0.003; }
+      n.vx *= 0.6; n.vy *= 0.6;
       const sp = Math.hypot(n.vx, n.vy), cap = 30 * alpha + 2; if (sp > cap) { n.vx *= cap / sp; n.vy *= cap / sp; }
       n.x += n.vx * alpha; n.y += n.vy * alpha; }
     alpha = Math.max(0, alpha - 0.008);
@@ -60,18 +78,33 @@ export function mount(stage, data, ui) {
   function draw() {
     const dark = true, focus = sel || hover, near = focus ? new Set([focus, ...adj.get(focus)]) : null;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    // neighbourhood hulls with their names (graphify-style communities)
+    for (const g of GROUPS) {
+      const pts = N.filter(n => n.g === g.key && !hidden.has(n.type)).map(toScreen); if (pts.length < 3) continue;
+      const h = hull(pts), cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+      const pad = 26 * Math.min(1.3, Math.max(0.6, scale)), ex = h.map(([x, y]) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1; return [x + dx / d * pad, y + dy / d * pad]; });
+      const dim = near && !N.some(n => n.g === g.key && near.has(n));
+      ctx.beginPath(); ex.forEach(([x, y], i) => { const [px, py] = ex[(i + ex.length - 1) % ex.length], mx = (px + x) / 2, my = (py + y) / 2; i ? ctx.quadraticCurveTo(px, py, mx, my) : ctx.moveTo(mx, my); });
+      const [lx, ly] = ex[ex.length - 1], [fx, fy] = ex[0]; ctx.quadraticCurveTo(lx, ly, (lx + fx) / 2, (ly + fy) / 2); ctx.closePath();
+      ctx.fillStyle = g.color + (dim ? "05" : "12"); ctx.fill(); ctx.strokeStyle = g.color + (dim ? "15" : "55"); ctx.lineWidth = 1.2; ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]);
+      const top = ex.reduce((a, p) => p[1] < a[1] ? p : a, ex[0]);
+      ctx.font = "700 12px Unbounded, Manrope, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = g.color + (dim ? "44" : "ee");
+      ctx.fillText(g.name, Math.max(50, Math.min(W - 50, cx)), Math.max(14, top[1] - 10)); ctx.textAlign = "start";
+    }
     // links: thin, slightly curved, coloured by the source
     for (const [a, b] of E) { if (hidden.has(a.type) || hidden.has(b.type)) continue;
       const on = !near || (near.has(a) && near.has(b) && (a === focus || b === focus));
       const [x1, y1] = toScreen(a), [x2, y2] = toScreen(b), mx = (x1 + x2) / 2 + (y2 - y1) * 0.12, my = (y1 + y2) / 2 - (x2 - x1) * 0.12;
-      ctx.strokeStyle = (COLORS[a.type === "core" ? b.type : a.type] || "#888") + (on ? (near ? "cc" : "55") : "10");
+      ctx.strokeStyle = (COLORS[a.type === "core" ? b.type : a.type] || "#888") + (on ? (near ? "dd" : "3a") : "0c");
       ctx.lineWidth = on && near ? 1.8 : 1; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(mx, my, x2, y2); ctx.stroke(); }
     // nodes
     for (const n of N) { if (hidden.has(n.type)) continue;
       const [x, y] = toScreen(n), r = Math.max(2.5, n.r * Math.min(1.4, Math.max(0.55, scale))), on = !near || near.has(n), c = COLORS[n.type] || "#888";
       ctx.globalAlpha = on ? 1 : 0.18;
+      if (n.type === "core" || n.type === "store" || n === sel || n === hover) { const gl = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 2.4);
+        gl.addColorStop(0, c + "55"); gl.addColorStop(1, c + "00"); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill(); }
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = n === sel ? "#ffffff" : c; ctx.fill();
-      ctx.lineWidth = n === sel || n === hover ? 3 : 1.5; ctx.strokeStyle = n === sel ? c : dark ? "rgba(255,255,255,.55)" : "rgba(0,0,0,.35)"; ctx.stroke();
+      ctx.lineWidth = n === sel || n === hover ? 3 : 1.4; ctx.strokeStyle = n === sel ? c : "rgba(255,255,255,.7)"; ctx.stroke();
       ctx.globalAlpha = 1; }
     // labels: important nodes always, neighbours of the focus, everything when zoomed in; no overlaps
     const boxes = [], order = N.filter(n => !hidden.has(n.type)).sort((a, b) => (b === focus) - (a === focus) || b.r - a.r);
@@ -83,8 +116,8 @@ export function mount(stage, data, ui) {
       const t = n.name.length > 34 ? n.name.slice(0, 33) + "…" : n.name, w = ctx.measureText(t).width, bx = x - w / 2, by = y + r + 5;
       const box = [bx - 3, by - 1, w + 6, 16]; if (n !== focus && boxes.some(b => b[0] < box[0] + box[2] && box[0] < b[0] + b[2] && b[1] < box[1] + box[3] && box[1] < b[1] + b[3])) continue;
       boxes.push(box); ctx.globalAlpha = near && !near.has(n) ? 0.25 : 1;
-      ctx.fillStyle = "rgba(12,15,42,.72)"; ctx.fillRect(box[0], box[1], box[2], box[3]);
-      ctx.fillStyle = big ? (n.type === "core" ? "#FFDC7A" : "#9ccaf0") : "#E9ECFF"; ctx.fillText(t, bx, by + 7); ctx.globalAlpha = 1;
+      ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(12,15,42,.9)"; ctx.strokeText(t, bx, by + 7);
+      ctx.fillStyle = big ? (n.type === "core" ? "#FFDC7A" : "#BFD7F2") : "#E9ECFF"; ctx.fillText(t, bx, by + 7); ctx.globalAlpha = 1;
     }
   }
 
@@ -130,5 +163,12 @@ export function mount(stage, data, ui) {
     reset: () => { select(null); fit(true); },
     dispose: () => { alive = false; cancelAnimationFrame(raf); ro.disconnect(); },
   };
+}
+function hull(p) {            // monotone chain convex hull
+  const pts = p.map(q => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]); if (pts.length < 3) return pts;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of pts.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

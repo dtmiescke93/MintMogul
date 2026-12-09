@@ -537,9 +537,6 @@ def brain(db, limit=260):
                 link(core, nid, "supplier")
     except Exception:
         pass
-    # categories that research covers link to the core so the map stays one piece
-    for k in [n for n in nodes if n.startswith("k:")]:
-        link(core, k, "covers")
     keep = sorted(nodes.values(), key=lambda n: (n["type"] not in ("core", "store"), -n["val"]))[:limit]
     ids = {n["id"] for n in keep}
     links = [l for l in links if l["source"] in ids and l["target"] in ids]

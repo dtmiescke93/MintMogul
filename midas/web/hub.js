@@ -424,15 +424,17 @@ async function brainPage() {
       <button class="btn sm" id="breset" type="button">Fit</button></div>
     <div class="chips brain-chips" role="group" aria-label="Show or hide">${chips}</div>
     <div class="brain-wrap"><div class="brain-stage" id="brain-stage"><div class="empty">Loading the map…</div></div>
-      <aside class="brain-panel" id="brain-panel"><div class="sub">${d.nodes.length} things and ${d.links.length} connections. Tap anything on the map to see what it connects to.</div></aside></div></section>`;
+      <aside class="brain-panel" id="brain-panel" hidden></aside>
+      <div class="brain-hint">${d.nodes.length} things, ${d.links.length} connections. Tap a dot to see what it connects to. Pinch or scroll to zoom.</div></div></section>`;
 }
 function wireBrain() {
   const stage = $("#brain-stage"); if (!stage || stage._on) return; stage._on = true;
   const d = S._brain, panel = $("#brain-panel");
-  const show = n => { if (!n) { panel.innerHTML = `<div class="sub">${d.nodes.length} things and ${d.links.length} connections. Tap anything on the map to see what it connects to.</div>`; return; }
-    panel.innerHTML = `<div class="bp-type"><i style="background:var(--bt-${n.type})"></i>${esc(BRAIN_TYPES[n.type] || n.type)}</div><h2>${esc(n.name)}</h2>${n.info ? `<p class="sub" style="font-size:13.5px">${esc(n.info)}</p>` : ""}
+  const show = n => { panel.hidden = !n; if (!n) return;
+    panel.innerHTML = `<button type="button" class="bp-x" aria-label="Close">×</button><div class="bp-type"><i style="background:var(--bt-${n.type})"></i>${esc(BRAIN_TYPES[n.type] || n.type)}</div><h2>${esc(n.name)}</h2>${n.info ? `<p class="sub" style="font-size:13.5px">${esc(n.info)}</p>` : ""}
       <h3>Connected to ${n.neighbors.length}</h3><div class="bp-list">${n.neighbors.slice(0, 40).map(x => `<button type="button" data-bid="${esc(x.id)}"><i style="background:var(--bt-${x.type})"></i><span>${esc(x.name)}</span><small>${esc(BRAIN_TYPES[x.type] || x.type)}</small></button>`).join("")}</div>`;
-    panel.querySelectorAll("[data-bid]").forEach(b => b.onclick = () => S._bapi && S._bapi.select(b.dataset.bid)); };
+    panel.querySelectorAll("[data-bid]").forEach(b => b.onclick = () => S._bapi && S._bapi.select(b.dataset.bid));
+    panel.querySelector(".bp-x").onclick = () => { panel.hidden = true; S._bapi && S._bapi.reset(); }; };
   const list = () => { stage.innerHTML = `<div class="bp-list" style="padding:14px">${d.nodes.map(x => `<button type="button" data-bid="${esc(x.id)}"><i style="background:var(--bt-${x.type})"></i><span>${esc(x.name)}</span><small>${esc(BRAIN_TYPES[x.type] || x.type)}</small></button>`).join("")}</div>`; };
   const types = new Set(Object.keys(BRAIN_TYPES));
   const mountView = () => { S._bapi && S._bapi.dispose && S._bapi.dispose(); stage.innerHTML = "";
