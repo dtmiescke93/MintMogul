@@ -109,3 +109,13 @@ def test_store_page_and_buy_button_are_counted_and_safe(srv, db):
     assert s["visits"] == 1 and s["clicks"] == 1
     assert _get(srv + "/classic.html")[0] == 303                                             # advanced page needs sign-in
     assert _get(srv + "/api/hub/overview")[0] == 401
+
+
+def test_assistant_lists_plugins_and_connectors_without_values(monkeypatch):
+    from midas import hub
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret-value")
+    a = hub.assistant()
+    names = {t["name"] for t in a["tools"]}
+    assert {"store_stats", "store_research", "next_winners", "distributor_fit", "restock"} <= names
+    c = {x["name"]: x for x in a["connectors"]["items"]}
+    assert c["OpenRouter"]["connected"] and "sk-secret-value" not in str(a)

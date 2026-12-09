@@ -70,8 +70,9 @@ function chart(series) {
   const grid = [0, .25, .5, .75, 1].map(t => `<line class="gl" x1="${L}" x2="${W - 10}" y1="${y(max * t)}" y2="${y(max * t)}"/><text x="0" y="${y(max * t) + 4}">${money(max * t, 0)}</text>`).join("");
   const step = Math.ceil(n / (W < 600 ? 4 : 7));
   const xl = series.days.map((d, i) => i % step === 0 || i === n - 1 ? `<text x="${x(i) - 14}" y="${H - 6}">${new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}</text>` : "").join("");
-  const defs = lines.map((l, k) => `<linearGradient id="cg${k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${COLORS[k]}" stop-opacity=".28"/><stop offset="1" stop-color="${COLORS[k]}" stop-opacity="0"/></linearGradient>`).join("");
-  const area = lines.map((l, k) => `<polygon fill="url(#cg${k})" points="${x(0)},${H - B} ${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")} ${x(n - 1)},${H - B}"/>`).join("");
+  const uid = Math.random().toString(36).slice(2, 7);
+  const defs = lines.map((l, k) => `<linearGradient id="cg${uid}${k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${COLORS[k]}" stop-opacity=".28"/><stop offset="1" stop-color="${COLORS[k]}" stop-opacity="0"/></linearGradient>`).join("");
+  const area = lines.map((l, k) => `<polygon fill="url(#cg${uid}${k})" points="${x(0)},${H - B} ${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")} ${x(n - 1)},${H - B}"/>`).join("");
   const pl = lines.map((l, k) => `<polyline class="line" pathLength="1000" style="--len:1000" fill="none" stroke="${COLORS[k]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`).join("");
   const data = esc(JSON.stringify({ days: series.days, lines: lines.map((l, k) => ({ store: l.store, values: l.values, color: COLORS[k] })), L, W, n }));
   return `<div class="legend" style="margin-bottom:8px">${lines.map((l, k) => `<span><i style="background:${COLORS[k]}"></i>${esc(l.store)}</span>`).join("")}</div>
@@ -100,7 +101,18 @@ function needsList(needs, limit, buttons) {
 async function overview() {
   const d = await api("api/hub/overview" + qs()), t = d.totals;
   setNeeds(d.needs.length);
+  S._holo = d.stores;
+  const liveN = d.stores.filter(s => STATUS_CLASS(s.status) === "good").length;
   return practiceBanner() + `
+  <section class="card holo-card" aria-label="Your stores as a hologram">
+    <canvas id="holo" aria-hidden="true"></canvas>
+    <div class="holo-side">
+      <div class="sub">Net profit, ${period()}</div>
+      <div class="holo-big ${t.net > 0 ? "up" : t.net < 0 ? "down" : ""}">${money(t.net)}</div>
+      <div class="holo-stats"><div><b>${liveN}</b><span>stores live</span></div><div><b>${d.stores.length - liveN}</b><span>getting ready</span></div><div><b>${num(t.orders)}</b><span>orders</span></div></div>
+      <div class="sub" style="margin-top:14px">Drag the globe to turn it. Tap a store to open its stats.</div>
+    </div>
+  </section>
   <section class="kpis" aria-label="Totals, ${period()}">
     ${kpi("Revenue", money(t.revenue), change(t.change.revenue))}
     ${kpi("Orders", num(t.orders), change(t.change.orders))}
@@ -142,20 +154,29 @@ async function products() {
         <td>${listed(i)}</td><td class="num">${i.price ? money(i.price, 2) : "—"}</td><td class="num">${num(i.views)}</td><td class="num">${num(i.clicks)}</td>
         <td class="num">${i.orders ? num(i.orders) : "—"}</td><td class="num">${i.revenue ? money(i.revenue) : "—"}</td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">Nothing here yet.</div></td></tr>`}
     </tbody></table></div></section>
-    <aside class="card detail" id="detail" aria-label="Selected product">${S.sel ? "" : `<div class="empty">Choose a product to see each store's listing, its clicks and sales, and where its visitors come from.</div>`}</aside>
+
   </div>`;
 }
 
 async function detail(key) {
-  S.sel = key;
-  $$(".row-btn").forEach(r => r.classList.toggle("sel", r.dataset.k === key));
-  const box = $("#detail"); box.innerHTML = `<div class="empty">Loading…</div>`;
+  const phone = window.innerWidth < 860;
+  const row = $$(`.row-btn[data-k="${CSS.escape(key)}"]`).find(r => r.offsetParent !== null);
+  const was = $(".pdrop"); if (was) { const same = was.dataset.k === key; was.remove(); $$(".row-btn").forEach(r => r.classList.remove("sel")); if (same && S.sel === key && !S._reopen) { S.sel = null; return; } }
+  S._reopen = false; S.sel = key; if (!row) return;
+  row.classList.add("sel");
+  const wrap = phone ? document.createElement("div") : document.createElement("tr");
+  wrap.className = "pdrop"; wrap.dataset.k = key;
+  wrap.innerHTML = phone ? `<div class="pdrop-in"><div class="card detail" id="detail"><div class="empty">Loading…</div></div></div>` : `<td colspan="7"><div class="pdrop-in"><div class="detail" id="detail"><div class="empty">Loading…</div></div></div></td>`;
+  row.after(wrap);
+  const box = $("#detail");
   const i = await api("api/hub/product" + qs("&key=" + encodeURIComponent(key)));
   if (i.error) { box.innerHTML = `<div class="empty">Not found.</div>`; return; }
+  const it = (S._products || []).find(x => x.key === key) || {};
+  const pic = it.image ? `<img src="${esc(it.image)}" alt="${esc(i.name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'pic-ph',textContent:${esc(JSON.stringify((i.name || "?").slice(0, 1)))}}))">` : `<div class="pic-ph">${esc((i.name || "?").slice(0, 1))}</div>`;
   const isBook = key.startsWith("b:"), bid = key.slice(2);
   const linkOf = s => (i.listed.find(l => l.store === s) || {}).url || "";
   const shop = i.listed.find(l => !["Amazon", "Northvale store"].includes(l.store));
-  box.innerHTML = `<h2 style="font-size:17px">${esc(i.name)}</h2><div class="sub">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""} · ${esc(i.status)}</div>
+  box.innerHTML = `<div class="pd-top"><div class="pd-pic">${pic}</div><div><h2 style="font-size:17px">${esc(i.name)}</h2><div class="sub">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""} · ${esc(i.status)}</div>${it.about ? `<p class="pd-about">${esc(it.about)}</p>` : ""}${it.supplier ? `<div class="sub">Supplier: ${esc(it.supplier)}</div>` : ""}</div></div>
     <div class="minis" style="margin-top:14px"><div><b>${num(i.orders)}</b><span>orders</span></div><div><b>${money(i.revenue)}</b><span>revenue</span></div><div><b>${i.views ? pct(i.orders, i.views) : "—"}</b><span>buy rate</span></div></div>
     <h3>Where it's listed</h3>
     ${i.listed.map(l => `<div class="listing"><div class="h"><b>${esc(l.store)}</b><span class="st ${l.state === "live" ? "good" : "warn"}">${l.state === "live" ? "Live" : "Draft"}</span></div>
@@ -174,9 +195,28 @@ async function detail(key) {
 }
 
 async function stores() {
-  const d = await api("api/hub/overview" + qs());
-  return practiceBanner() + `<section class="card panel"><div class="panel-h"><div><h2>All stores</h2><div class="sub">${period()} · a store shows here even before it's set up, so nothing is hidden</div></div></div>${storesTable(d.stores, true)}</section>
-    <p class="muted" style="font-size:12.5px">"Clicks from your pages" counts Buy-button clicks on your Northvale pages that go to that store. Amazon and most stores don't share their own visitor numbers, so those can't be shown.</p>`;
+  const [d, p] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/products" + qs()).catch(() => ({ items: [] }))]);
+  const lines = (d.series && d.series.lines) || [];
+  const open = S.openStore;
+  const body = r => {
+    const line = lines.find(l => l.store === r.store), k = lines.indexOf(line);
+    const prods = (p.items || []).filter(i => i.listed.some(l => l.store === r.store)).sort((a, b) => (b.revenue || 0) - (a.revenue || 0)).slice(0, 6);
+    const spark = line && line.values.some(v => v) ? chart({ days: d.series.days, lines: [{ ...line }] }).replace(/#f2c14e/g, COLORS[k] || "#f2c14e") : `<div class="empty" style="padding:16px">No ${S.view === "real" ? "real " : ""}sales on ${esc(r.store)} in this period yet.</div>`;
+    return `<div class="minis store-minis">
+        <div><b>${num(r.listings)}</b><span>listings</span></div><div><b>${r.clicks_in == null ? "—" : num(r.clicks_in)}</b><span>clicks from your pages</span></div>
+        <div><b>${r.orders ? num(r.orders) : "0"}</b><span>orders</span></div><div><b>${r.revenue ? money(r.revenue) : "$0"}</b><span>revenue</span></div>
+        <div><b>${r.clicks_in ? pct(r.orders || 0, r.clicks_in) : "—"}</b><span>click to order</span></div><div><b>${r.orders ? money((r.revenue || 0) / r.orders, 2) : "—"}</b><span>per order</span></div></div>
+      ${r.note ? `<p class="sub" style="margin:12px 0 0">${esc(r.note)}</p>` : ""}
+      <h3>Revenue, ${period()}</h3>${spark}
+      <h3>Products on ${esc(r.store)}</h3>${prods.length ? `<div class="list">${prods.map(i => `<div class="li"><span><b>${esc(i.name)}</b> <span class="muted">${esc(i.type)}</span></span><span class="num">${i.orders ? num(i.orders) + " orders" : "no orders"}</span><span class="num"><b>${i.revenue ? money(i.revenue) : "—"}</b></span></div>`).join("")}</div>` : `<div class="muted" style="font-size:13.5px">Nothing listed on ${esc(r.store)} yet.</div>`}`;
+  };
+  return practiceBanner() + `<section class="card panel"><div class="panel-h"><div><h2>All stores</h2><div class="sub">${period()}. Tap a store to open its numbers, its revenue over time and what's listed there.</div></div></div>
+    <div class="drops">${d.stores.map(r => `<details class="drop-card" data-store="${esc(r.store)}" ${open === r.store ? "open" : ""}><summary>
+        <span class="ds-name"><b>${esc(r.store)}</b><span class="st ${STATUS_CLASS(r.status)}">${esc(r.status)}</span></span>
+        <span class="ds-num"><span class="muted">${num(r.listings)} listed</span><b>${r.revenue ? money(r.revenue) : "—"}</b></span>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <div class="drop-body">${body(r)}</div></details>`).join("")}</div>
+    <p class="muted" style="font-size:12.5px;margin-top:14px">"Clicks from your pages" counts Buy-button clicks on your Northvale pages that go to that store. Most stores don't share their own visitor numbers, so those show as —.</p></section>`;
 }
 
 async function trafficPage() {
@@ -381,7 +421,9 @@ async function render(opts) {
   $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
   $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
-  if (S.page === "products" && S.sel) detail(S.sel);
+  if (S.page === "products" && S.sel) { S._reopen = true; detail(S.sel); }
+  $$("details.drop-card").forEach(dc => dc.addEventListener("toggle", () => { if (dc.open) { S.openStore = dc.dataset.store; $$("details.drop-card").forEach(o => { if (o !== dc) o.open = false; }); if (window.nova) nova.charts(dc); } else if (S.openStore === dc.dataset.store) S.openStore = null; }));
+  const hc = $("#holo"); if (hc && window.holo) holo.mount(hc, S._holo || [], st => { S.openStore = st.store; go("stores"); });
   wireRecord();
   wireLink();
   wireDistributors();

@@ -96,6 +96,7 @@
   const days = d => () => { S.days = d; try { localStorage.setItem("hub_days", d); } catch (e) {} syncControls(); render(); };
   const commands = () => [
     ...Object.entries(PAGES).map(([k, v]) => ({ grp: "Pages", t: v[0], s: v[1], icon: "page", run: () => go(k) })),
+    { grp: "Ask", t: q.value.trim() ? `Ask MIDAS: "${q.value.trim().replace(/[<>&"]/g, "")}"` : "Ask MIDAS", s: "Chat with your business assistant", icon: "run", always: true, run: () => window.assistant && assistant.open(q.value.trim()) },
     { grp: "Do", t: "Check distributors now", s: "Does each one do exactly our model?", icon: "run", run: () => { go("distributors"); post("api/hub/distributor", { action: "fitcheck" }, "Checking distributors. Results show in a few minutes.")(); } },
     { grp: "Do", t: "Run the distributor scouts", s: "Find and triple-check new suppliers", icon: "run", run: post("api/hub/distributor", { action: "scout" }, "Scouts are running") },
     { grp: "Do", t: "Run one engine cycle", s: "Everything MIDAS does, once, now", icon: "run", run: post("api/engine", { action: "tick" }, "Cycle finished") },
@@ -113,7 +114,7 @@
     for (const ch of s) { const f = h.indexOf(ch, p); if (f < 0) return 0; sc += f === p ? 2 : 1; p = f + 1; } return sc + (h.startsWith(s) ? 5 : 0); };
   function draw() {
     const s = q.value.trim().toLowerCase();
-    items = commands().map(c => ({ c, sc: score(c, s) })).filter(x => x.sc).sort((a, b) => s ? b.sc - a.sc : 0).map(x => x.c);
+    items = commands().map(c => ({ c, sc: c.always && s ? Math.max(0.5, score(c, s)) : score(c, s) })).filter(x => x.sc).sort((a, b) => s ? b.sc - a.sc : 0).map(x => x.c);
     idx = Math.min(idx, Math.max(0, items.length - 1));
     if (!items.length) { list.innerHTML = `<div class="none">Nothing matches "${q.value.replace(/[<>&]/g, "")}". Try a page name like Research.</div>`; return; }
     let g = "";
@@ -145,8 +146,8 @@
 
   // smooth page changes where the browser supports it
   const _go = window.go;
-  window.go = p => { if (document.startViewTransition && !reduce && p !== "more") document.startViewTransition(() => _go(p)); else _go(p); };
+  window.go = p => { if (p === "ask") { window.assistant && assistant.open(); return; } if (document.startViewTransition && !reduce && p !== "more") document.startViewTransition(() => _go(p)); else _go(p); };
   document.querySelectorAll("#nav button, #tabbar button").forEach(b => b.onclick = () => { buzz(6); window.go(b.dataset.p); });
 
-  window.nova = { skeleton, swap, after, engine };
+  window.nova = { skeleton, swap, after, engine, charts };
 })();

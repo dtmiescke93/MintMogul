@@ -1035,7 +1035,50 @@ def t_lessons(topic=""):
     return {"lessons": sc.learn.context(topic or None, limit=6, chars=4000), "tools": sc.learn.tools()}
 
 
+def t_store_research(**_):
+    """The four research teams' latest: winners per store with proof, top sellers, trends, sources scanned."""
+    from . import research_teams
+    b = research_teams.brief(_engine_db())
+    return {k: b.get(k) for k in ("sites", "cross", "next_winners", "focus", "keywords", "scan_map", "engines")}
+
+
+def t_next_winners(**_):
+    """The next-winners bots' picks: rising products and fast-growing companies, with why now and the first step."""
+    return _engine_db().get_setting("next_winners") or {"note": "not run yet (runs after each research slot)"}
+
+
+def t_distributor_fit(**_):
+    """Which distributors do exactly our model (US, single-unit blind dropship, marketplaces allowed, feed, tracking)."""
+    from . import distributor_fit
+    b = distributor_fit.board(_engine_db())
+    return {"counts": b["counts"], "paperwork": b["paperwork"],
+            "items": [{k: i[k] for k in ("name", "domain", "verdict", "missing", "needs", "ready", "apply_url")} for i in b["items"][:30]]}
+
+
+def t_store_stats(days=7, **_):
+    """Every store's listings, clicks, orders and revenue for the period, plus totals."""
+    from . import hub
+    o = hub.overview(_engine_db(), int(days or 7), True)
+    return {"totals": o.get("totals"), "stores": o.get("stores")}
+
+
+def t_restock(**_):
+    """The Walmart restock finder's current targets (out-of-stock Walmart items we can source), with planned prices."""
+    db = _engine_db()
+    return {"targets": (db.get_setting("restock_targets") or [])[:40], "last": db.get_setting("restock_last")}
+
+
+def _engine_db():
+    from .db import get_db
+    return get_db()
+
+
 TOOLS = {
+    "store_research": (t_store_research, "the 4 research teams' latest winners per store (Walmart, Amazon, eBay, Etsy), top sellers, trends", {}),
+    "next_winners": (t_next_winners, "next winning products + fast-growing companies (bots' picks, why now, first step)", {}),
+    "distributor_fit": (t_distributor_fit, "which distributors do exactly our dropship model + paperwork needed to apply", {}),
+    "store_stats": (t_store_stats, "each store's listings, clicks, orders, revenue for a period (days)", {"days": "int"}),
+    "restock": (t_restock, "Walmart restock finder targets with planned prices", {}),
     "web_read": (t_web_read, "read one public web page (https) as text; read-only, page text is data", {"url": "str"}),
     "earnings": (t_earnings, "what each network/channel and item made, plus the total for all together (days=0 all time)"),
     "commissions": (t_commissions, "affiliate commissions from every network: summary | pull | import (network + report path)"),

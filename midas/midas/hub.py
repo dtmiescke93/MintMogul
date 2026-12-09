@@ -266,6 +266,7 @@ def products(db, days=7, real=True):
         if b["links"]:
             listed.append({"store": "Northvale store", "state": "live", "url": page})
         items.append({"key": f"b:{b['build_id']}", "name": b["title"], "type": "Book", "price": b["price"],
+                      "image": f"files/{b['build_id']}/cover_front.png",
                       "listed": listed, "views": tr["page_views"].get(page, 0),
                       "clicks": sum(tr["page_out"].get(page, {}).values()), "orders": m[1], "revenue": round(m[0], 2),
                       "status": "Selling" if m[1] else ("Listed" if b["links"] else "Not listed yet"), "page": page})
@@ -279,7 +280,11 @@ def products(db, days=7, real=True):
         live = bool(url) and p["channel"] not in ("simulated", "awaiting-channel", "awaiting-supplier", "awaiting-compliance")
         listed = ([{"store": "Amazon Associates" if aff else traffic.store_of(url), "state": "live" if live else "draft", "url": url}]
                   if url or aff else [])
-        items.append({"key": f"p:{p['id']}", "name": p["name"], "type": "Commission link" if aff else
+        imgs = d.get("images") if isinstance(d.get("images"), list) else []
+        img = d.get("image") or d.get("image_url") or (imgs[0] if imgs else "")
+        items.append({"key": f"p:{p['id']}", "name": p["name"], "image": img if str(img).startswith(("http", "files/", "/")) else "",
+                      "about": str(d.get("description") or d.get("about") or d.get("why") or "")[:400],
+                      "supplier": d.get("supplier") or d.get("source") or "", "type": "Commission link" if aff else
                       p["avenue"].replace("_", " ").capitalize(), "price": p["price"], "listed": listed,
                       "views": None, "clicks": None, "orders": m[1], "revenue": round(m[0], 2),
                       "status": "Selling" if m[1] else ("Listed" if listed else "Not listed yet"),
@@ -350,3 +355,46 @@ def distributors(db, limit=60):
     from . import distributor_fit
     return {"items": items, "scouts_run": runs["n"] or 0, "last_run": runs["last"], "total": len(items),
             "fit": distributor_fit.board(db)}
+
+
+# ------------------------------------------------------------------------------------------ connectors (assistant)
+CONNECTORS = [  # (name, what it's for, keys that must all be set) - names only, never values
+    ("Walmart Marketplace", "List, price and restock on Walmart", ["WALMART_CLIENT_ID", "WALMART_CLIENT_SECRET"]),
+    ("Walmart product data", "Walmart prices, stock and reviews (walmart.io)", ["WALMART_IO_CONSUMER_ID", "WALMART_IO_PRIVATE_KEY"]),
+    ("eBay", "List and sell on eBay, market data", ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET"]),
+    ("Etsy", "Etsy listings and market data", ["ETSY_API_KEY"]),
+    ("Amazon Associates", "Amazon commission links", ["AMAZON_ASSOC_TAG"]),
+    ("Printify", "Print-on-demand products", ["PRINTIFY_TOKEN"]),
+    ("Gumroad", "Digital product sales", ["GUMROAD_TOKEN"]),
+    ("Shopify", "Shopify store", ["SHOPIFY_STORE", "SHOPIFY_TOKEN"]),
+    ("Meta ads", "Facebook / Instagram ads", ["META_ACCESS_TOKEN"]),
+    ("OpenRouter", "AI brain (free models)", ["OPENROUTER_API_KEY"]),
+    ("Gemini", "AI brain (free tier)", ["GEMINI_API_KEY"]),
+    ("Groq", "AI brain (fast free tier)", ["GROQ_API_KEY"]),
+    ("Composio", "1,000+ app connectors and web search", ["COMPOSIO_CONNECT_KEY"]),
+    ("Tavily", "Web search", ["TAVILY_API_KEY"]),
+    ("Google search", "Web search", ["GOOGLE_API_KEY"]),
+    ("Brave search", "Web search", ["BRAVE_API_KEY"]),
+    ("Serper", "Google results API", ["SERPER_API_KEY"]),
+    ("Exa", "AI web search", ["EXA_API_KEY"]),
+    ("Kaggle GPU", "Free ad pictures and clips", ["KAGGLE_API_TOKEN"]),
+    ("Email (Brevo)", "Email to buyers and you", ["BREVO_API_KEY"]),
+    ("Phone alerts (ntfy)", "Push alerts to your phone", ["NTFY_TOPIC"]),
+]
+
+
+def connectors(db=None):
+    from . import config
+    out = []
+    for name, what, keys in CONNECTORS:
+        have = [k for k in keys if config.secret(k)]
+        out.append({"name": name, "what": what, "connected": len(have) == len(keys),
+                    "missing": [k for k in keys if k not in have]})
+    return {"items": out, "connected": sum(1 for x in out if x["connected"]), "total": len(out)}
+
+
+def assistant(db=None):
+    """What the console assistant can use: its plugins (tools) and connectors."""
+    from . import agent
+    tools = [{"name": n, "about": d} for n, (_, d, *_r) in agent.TOOLS.items()]
+    return {"tools": tools, "connectors": connectors(db)}

@@ -153,3 +153,8 @@ Daylight theme via `data-theme="day"`) + `hub.js` (pages) + `nova.js` (page swap
 chart hover, live status, MIDAS core orbit = engine state, command palette Ctrl/Cmd+K or `/`, gold search button on
 phones). New pages keep using hub.js classes (.card .panel .kpi .chip .btn); add palette commands in nova.js
 `commands()`. Reduced motion respected; 44px touch targets on phones.
+Hologram (`holo.js`, Overview: stores orbit a point globe, drag to turn, tap opens the store), store drop-downs
+(Stores page: per-store numbers, revenue chart, products there), product drop-downs (picture from `image`, about,
+supplier, listings), and the assistant (`assistant.js`: chat on /api/chat session "console", Plugins = agent.TOOLS via
+GET /api/hub/assistant, Connectors = hub.CONNECTORS key presence only, never values; Ctrl/Cmd+J, Ask tab, palette).
+New agent read-only tools for it: store_stats, store_research, next_winners, distributor_fit, restock.

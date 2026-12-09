@@ -47,6 +47,7 @@
         <button data-v="real" class="on" aria-pressed="true">Real</button><button data-v="practice" aria-pressed="false">Practice</button>
       </div>
       <label class="sr" for="days">Period</label>
+      <button class="btn sm ask-btn" id="ask-open" aria-label="Ask MIDAS"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Ask MIDAS</button>
       <button class="btn sm" id="cmdk" aria-label="Search and commands"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Search<span class="kbd" id="kbd">Ctrl K</span></button>
       <button class="icon-btn" id="theme" aria-label="Switch light or dark"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
       <select class="in" id="days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All time</option></select>
@@ -59,13 +60,36 @@
   <button data-p="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Home</button>
   <button data-p="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
   <button data-p="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9h18l-2 11H5zM5 9l2-5h10l2 5"/></svg>Stores</button>
-  <button data-p="traffic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Traffic</button>
+  <button data-p="ask" id="tab-ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Ask</button>
   <button data-p="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
 </nav>
 <button class="fab" id="fab" aria-label="Search and commands"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
 <div class="pal-bg" id="pal-bg" role="dialog" aria-modal="true" aria-label="Search and commands"><div class="pal"><input id="pal-q" placeholder="Go to a page or run a command" autocomplete="off" aria-controls="pal-list"><ul id="pal-list" role="listbox"></ul></div></div>
+<aside class="ai" id="ai" aria-label="MIDAS assistant" hidden>
+  <header class="ai-h">
+    <div class="ai-orb" aria-hidden="true"><i></i></div>
+    <div class="ai-t"><b>MIDAS</b><span id="ai-sub">Your business assistant</span></div>
+    <button class="icon-btn sm" id="ai-new" aria-label="New chat" title="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="icon-btn sm" id="ai-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <nav class="ai-tabs" role="tablist"><button role="tab" data-t="chat" class="on" aria-selected="true">Chat</button><button role="tab" data-t="plugins" aria-selected="false">Plugins <span id="ai-np"></span></button><button role="tab" data-t="connectors" aria-selected="false">Connectors <span id="ai-nc"></span></button></nav>
+  <div class="ai-body" id="ai-chat" role="log" aria-live="polite"></div>
+  <div class="ai-body" id="ai-plugins" hidden></div>
+  <div class="ai-body" id="ai-connectors" hidden></div>
+  <form class="ai-in" id="ai-form">
+    <div class="ai-using" id="ai-using" hidden></div>
+    <div class="ai-box">
+      <button type="button" class="ai-plus" id="ai-plus" aria-label="Add a plugin" title="Plugins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+      <textarea id="ai-q" rows="1" placeholder="Ask MIDAS anything" aria-label="Message"></textarea>
+      <button class="ai-send" id="ai-send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </div>
+    <div class="ai-pop" id="ai-pop" hidden></div>
+  </form>
+</aside>
 <div class="toast" id="toast" role="status"></div>
 <script src="hub.js"></script>
 <script src="nova.js"></script>
+<script src="holo.js"></script>
+<script src="assistant.js"></script>
 </body>
 </html>
