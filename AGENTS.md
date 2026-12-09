@@ -107,5 +107,8 @@ after Walmart's own picks). Store lists (midas/demand_feeds.py, free, from our s
 For / Hot New Releases (8 categories), Walmart best sellers + search per niche with reviews, seller and STOCK STATUS
 (`restock_leads` = out of stock with 200+ reviews at 4.0+, also demand proof for restock), eBay "N sold" counts, Etsy
 Bestseller badges, Google Trends + Slickdeals. They count in the demand score (`on_lists`, +2 each, max +4) and fill
-Walmart's market rows when walmart.io keys are missing. Block/CAPTCHA pages return [] (never worked around).
+Walmart's market rows when walmart.io keys are missing. Every department is an option (`demand_feeds.CATEGORIES`; owner setting `research_categories`,
+default all; 8 per run, rotating via `research_cat_cursor`, so all are read daily; dashboard chips). Block/CAPTCHA
+pages return [] (never worked around) and that site rests 6 h x times blocked in a row (max 48 h, `feed_health`),
+then is retried; sites that work keep running every slot.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

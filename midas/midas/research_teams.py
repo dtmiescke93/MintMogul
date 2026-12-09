@@ -545,6 +545,7 @@ def tick(db, channel=None, **kw):
     """Every slot (midnight, 6 am, noon, 6 pm Central) all four teams run, then the cross-store synthesis."""
     if channel:
         return run_site(db, channel, **kw)
+    kw.setdefault("cats", category_slice(db))                # same category share for all four teams this run
     sites = [run_site(db, ch, **kw) for ch in CHANNELS]
     return {"sites": sites, "cross": synthesize(db, sites)}
 
@@ -554,14 +555,41 @@ LIST_LABEL = {"bestseller": "best seller", "mover": "top selling mover", "wished
               "deal": "trending deal", "instock": ""}
 
 
-def feeds(db, ch, fn=None):
+PER_RUN = 8                        # categories per research run (all chosen ones are covered within the day)
+
+
+def categories(db):
+    """The departments the research covers: owner setting research_categories (list of slugs), default every one."""
+    from .demand_feeds import CATEGORIES
+    pick = db.get_setting("research_categories")
+    return [c for c in (pick if isinstance(pick, list) and pick else CATEGORIES) if c in CATEGORIES]
+
+
+def category_slice(db, advance=True):
+    """This run's share of the chosen categories, rotating so every one is read each day."""
+    cats = categories(db)
+    if not cats:
+        return []
+    i = int(db.get_setting("research_cat_cursor") or 0) % len(cats)
+    out = (cats[i:] + cats[:i])[:PER_RUN]
+    if advance:
+        db.set_setting("research_cat_cursor", (i + PER_RUN) % len(cats))
+    return out
+
+
+def feeds(db, ch, fn=None, cats=None):
     """The store's own public lists (demand_feeds): best sellers, movers, most wished, new releases, sold counts,
     Walmart stock status. Google Trends + Slickdeals ride along with the Walmart run (once per slot)."""
     try:
         from . import demand_feeds
-        items = fn(ch) if fn else demand_feeds.collect(ch, focus(db)[:8])
+        cats = cats if cats is not None else category_slice(db, advance=False)
+        names = [demand_feeds.CATEGORIES[c] for c in cats][:4]          # department searches on Walmart/eBay/Etsy
+        demand_feeds.HEALTH.clear()
+        demand_feeds.HEALTH.update(db.get_setting("feed_health") or {})
+        items = fn(ch) if fn else demand_feeds.collect(ch, focus(db)[:8] + names, cats=cats)
         if ch == "walmart" and not fn:
             items += demand_feeds.trends()
+        db.set_setting("feed_health", dict(demand_feeds.HEALTH))
         return items
     except Exception as e:  # noqa: BLE001
         db.log("warn", "research", f"{ch} feeds failed: {str(e)[:100]}")
@@ -591,7 +619,7 @@ def _walmart_rows(items):
 
 def run_site(db, ch, **kw):
     mk = market(db, ch, ebay=kw.get("ebay"), wio=kw.get("wio"))
-    lists = feeds(db, ch, kw.get("feeds"))
+    lists = feeds(db, ch, kw.get("feeds"), kw.get("cats"))
     if ch == "walmart" and not mk:
         mk = _walmart_rows(lists)
     pages = web(ch, search=kw.get("search"), db=db, extract=kw.get("extract"))
@@ -678,7 +706,11 @@ def brief(db):
         if r["channel"] not in out:
             out[r["channel"]] = {"ts": r["ts"], **json.loads(r["data"])}
     sp = db.get_setting("research_spend") or {}
+    from .demand_feeds import CATEGORIES
     return {"focus": focus(db), "keywords": sorted(keywords(db))[:60], "sites": out,
+            "categories": [{"slug": k, "name": v, "on": k in categories(db)} for k, v in CATEGORIES.items()],
+            "resting": {h: round((v.get("until", 0) - time.time()) / 3600, 1)
+                        for h, v in (db.get_setting("feed_health") or {}).items() if v.get("until", 0) > time.time()},
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),
             "spend_today": sp.get("usd", 0) if sp.get("day") == time.strftime("%Y-%m-%d") else 0,
             "budget": float(BUDGET_USD if db.get_setting("research_budget_usd") is None

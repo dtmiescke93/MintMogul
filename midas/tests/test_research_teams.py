@@ -226,3 +226,28 @@ def test_store_lists_feed_demand_leads_and_walmart_market(tmp_path, monkeypatch)
     assert x["on_lists"] >= 2 and x["popular"]                  # best-seller list + empty shelf with reviews
     assert db.get_setting("restock_leads")[0]["reviews"] == 3100
     assert rt.popular("VIVE Shower Chair with Arms, Padded", db)
+
+
+def test_blocked_sites_rest_and_working_ones_keep_running(monkeypatch):
+    df.HEALTH.clear()
+    calls = []
+
+    def fetch(u):
+        calls.append(u)
+        return "<html>Robot Check captcha</html>" if "amazon" in u else EBAY
+    assert df.amazon(fetch=fetch, cats=["kitchen", "tools"]) == [] and len(calls) == 1   # blocked once: rest
+    assert df.HEALTH["www.amazon.com"]["fails"] == 1
+    assert df.ebay(["bands"], fetch=fetch)[0]["sold"] == 1204                           # eBay still read
+    assert df.amazon(fetch=fetch, cats=["kitchen"]) == [] and len(calls) == 2             # Amazon skipped (resting)
+    df.HEALTH["www.amazon.com"]["until"] = 0                                             # rest over: tried again
+    assert df.amazon_list("bestsellers", "kitchen", fetch=lambda u: AMZ) and "www.amazon.com" not in df.HEALTH
+
+
+def test_every_category_is_an_option_and_rotates(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    assert len(rt.categories(db)) == len(df.CATEGORIES)                                  # default: every category
+    first, second = rt.category_slice(db), rt.category_slice(db)
+    assert len(first) == rt.PER_RUN and not set(first) & set(second)
+    db.set_setting("research_categories", ["pet-supplies", "kitchen"])
+    assert set(rt.category_slice(db)) == {"pet-supplies", "kitchen"}
+    assert any(c["slug"] == "pet-supplies" and c["on"] for c in rt.brief(db)["categories"])

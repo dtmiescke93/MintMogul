@@ -26,3 +26,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
 - Owner: only popular high-demand products (research demand score + restock demand gate, pet too). Research made free-first on Fly (DuckDuckGo/Mojeek search, Obscura/Jina reads); paid search off ($0 budget).
 - Owner: use the top search pages -> research searches Google + Bing first pages (merged, from Fly, free); fallback DDG/Mojeek.
 - Owner: keep all sources, add more -> demand_feeds.py (Amazon 4 lists, Walmart best sellers + out-of-stock leads, eBay sold, Etsy bestsellers, Google Trends, Slickdeals).
+- Owner: every category is an option (30 departments, all on by default, 8 per run rotating; dashboard chips); blocked sites are skipped and retried later, working ones keep running.

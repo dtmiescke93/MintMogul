@@ -318,11 +318,14 @@ async function researchPage() {
   const names = { walmart: "Walmart", amazon: "Amazon", ebay: "eBay", etsy: "Etsy" };
   const chip = c => `<span class="chip ${c === "high" ? "live" : "draft"}">${c}</span>`;
   const head = `<section class="card panel"><h2>Research focus</h2><div class="sub">${esc(d.focus.join(" · "))}</div>
-    <div class="sub muted">All four stores are researched at midnight, 6 am, noon and 6 pm. Web spend today $${(d.spend_today || 0).toFixed(2)} of $${(d.budget || 0).toFixed(2)}.</div></section>`;
+    <div class="sub muted">All four stores are researched at midnight, 6 am, noon and 6 pm. Web spend today $${(d.spend_today || 0).toFixed(2)} of $${(d.budget || 0).toFixed(2)}.</div>
+    ${Object.keys(d.resting || {}).length ? `<div class="sub muted">Skipped for now (they blocked automated reads; retried later): ${Object.entries(d.resting).map(([h, hrs]) => `${esc(h)} ${hrs}h`).join(" · ")}</div>` : ""}</section>`;
+  const cats = `<section class="card panel"><div class="panel-h"><div><h2>Categories</h2><div class="sub">Every department is an option. Tap to switch one on or off; 8 are read per run, all of them every day.</div></div><button class="btn sm ghost" id="catall">All</button></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${(d.categories || []).map(c => `<button class="chip ${c.on ? "live" : "draft"}" data-cat="${c.slug}" style="cursor:pointer">${esc(c.name)}</button>`).join("")}</div></section>`;
   const cross = (d.cross || []).length ? `<section class="card panel"><h2>Cross-store winners</h2><div class="sub">Selling on 2+ stores: the strongest signal</div><ul>${d.cross.map(c => `<li><b>${esc(c.product)}</b> <span class="muted">${esc(c.sites.join(", "))}</span></li>`).join("")}</ul></section>` : "";
   const sites = Object.keys(names).filter(k => d.sites[k]);
-  if (!sites.length) return head + `<section class="card panel"><div class="empty">No research yet. It runs at the next slot.</div></section>`;
-  return head + cross + sites.map(k => { const s = d.sites[k], top = (d.sellers || {})[k] || [];
+  if (!sites.length) return head + cats + `<section class="card panel"><div class="empty">No research yet. It runs at the next slot.</div></section>`;
+  return head + cats + cross + sites.map(k => { const s = d.sites[k], top = (d.sellers || {})[k] || [];
     const proven = (s.proven || []).map(x => `<li>${esc(x.product)} ${chip(x.confidence)}</li>`).join("") || L(s.winning_products);
     const tr = (s.trends || []).filter(t => t.state !== "steady").slice(0, 6).map(t => `<li>${esc(t.product)} <span class="chip ${t.state === "fading" ? "draft" : "live"}">${t.state}</span></li>`).join("");
     return `<section class="card panel"><div class="panel-h"><h2>${names[k]}</h2><span class="muted">${ago(s.ts)} · ${(s.sources || []).length} pages</span></div>
@@ -331,6 +334,15 @@ async function researchPage() {
     ${(s.restock_leads || []).length ? `<b>Out of stock on Walmart, high demand</b><ul>${s.restock_leads.slice(0, 8).map(x => `<li>${esc(x.title)} <span class="muted">${num(x.reviews)} reviews · ${x.rating}★</span></li>`).join("")}</ul>` : ""}
     ${Object.keys(s.lists || {}).length ? `<b>Store lists read</b><div class="sub muted">${Object.entries(s.lists).map(([k, v]) => `${esc(k)}: ${v.length}`).join(" · ")}</div>` : ""}
     <b>Their weak spots</b><ul>${L(s.weaknesses)}</ul><b>Our edge${s.council_moves ? " (council-checked)" : ""}</b><ul>${L(s.council_moves || s.edge)}</ul></section>`; }).join("");
+}
+function wireResearch() {
+  const save = async list => { await api("api/hub/research", { action: "categories", categories: list }); toast("Categories saved"); render(); };
+  const all = $("#catall"); if (all) all.onclick = () => save("all");
+  $$("[data-cat]").forEach(b => b.onclick = () => {
+    const on = $$("[data-cat]").filter(x => x.classList.contains("live")).map(x => x.dataset.cat);
+    const c = b.dataset.cat, next = on.includes(c) ? on.filter(x => x !== c) : [...on, c];
+    save(next.length ? next : "all");
+  });
 }
 const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render() {
@@ -344,6 +356,7 @@ async function render() {
   wireRecord();
   wireLink();
   wireDistributors();
+  wireResearch();
   wireToplists();
   $$("[data-done]").forEach(b => b.onclick = async () => { await api("api/hub/task", { title: b.dataset.done }); toast("Marked done"); render(); });
   const p = $("#pause"); if (p) p.onclick = async () => { await api("api/engine", { action: p.textContent === "Pause" ? "pause" : "resume" }); render(); side(); };

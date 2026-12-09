@@ -2,7 +2,7 @@
 "keep all, add more": more places for popular / high-demand items and out-of-stock inventory.
 
   Amazon    Best Sellers, Movers & Shakers (biggest 24-h sales-rank gains), Most Wished For, Hot New Releases,
-            per category                                                         -> signal: bestseller/mover/wished/new
+            for EVERY department (CATEGORIES; owner picks which, default all; 8 per run, rotating)                                                        -> signal: bestseller/mover/wished/new
   Walmart   Best Sellers page + a search per focus niche: name, reviews, rating, seller, price and STOCK STATUS
             (out-of-stock items with many reviews = restock leads)                 -> signal: bestseller/oos/instock
   eBay      search per niche with "N sold" counts                                   -> signal: sold
@@ -22,13 +22,46 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
                     "Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 BLOCKED = re.compile(r"captcha|robot check|are you a robot|verify you are human|unusual traffic|access denied|"
                      r"press (&amp; |and )?hold", re.I)
+CATEGORIES = {   # every department, as an option (Amazon best-seller slug -> name; the name drives Walmart/eBay/Etsy)
+    "amazon-devices": "Amazon Devices", "appliances": "Appliances", "arts-crafts": "Arts, Crafts & Sewing",
+    "automotive": "Automotive", "baby-products": "Baby", "beauty": "Beauty & Personal Care",
+    "wireless": "Cell Phones & Accessories", "fashion": "Clothing, Shoes & Jewelry", "pc": "Computers & Accessories",
+    "electronics": "Electronics", "grocery": "Grocery & Gourmet Food", "handmade": "Handmade",
+    "hpc": "Health & Household", "home-garden": "Home & Kitchen", "industrial": "Industrial & Scientific",
+    "kitchen": "Kitchen & Dining", "lawn-garden": "Patio, Lawn & Garden", "luggage": "Luggage & Travel Gear",
+    "musical-instruments": "Musical Instruments", "office-products": "Office Products", "pet-supplies": "Pet Supplies",
+    "photo": "Camera & Photo", "sporting-goods": "Sports & Outdoors", "tools": "Tools & Home Improvement",
+    "toys-and-games": "Toys & Games", "videogames": "Video Games", "furniture": "Furniture",
+    "home-improvement": "Home Improvement", "smart-home": "Smart Home", "collectibles": "Collectibles & Fine Art"}
 AMAZON_CATS = ["home-garden", "kitchen", "sporting-goods", "pet-supplies", "hpc", "tools", "toys-and-games", "beauty"]
 AMAZON_LISTS = {"bestsellers": "bestseller", "movers-and-shakers": "mover", "most-wished-for": "wished",
                 "new-releases": "new"}
 PAUSE = 1.0
+HEALTH = {}        # host -> {"fails": n, "until": ts}; loaded/saved by research_teams (setting feed_health)
+
+
+class Skipped(Exception):
+    pass
+
+
+def _host(url):
+    return up.urlparse(url).netloc.lower()
+
+
+def _mark(url, blocked):
+    """Owner: skip what blocks us, keep what works. A blocked site rests 6 h x times blocked in a row (max 48 h),
+    then gets tried again; one good read clears it."""
+    h = _host(url)
+    if blocked:
+        f = HEALTH.get(h, {}).get("fails", 0) + 1
+        HEALTH[h] = {"fails": f, "until": time.time() + min(48, 6 * f) * 3600}
+    elif h in HEALTH:
+        HEALTH.pop(h, None)
 
 
 def _get(url, fetch=None):
+    if HEALTH.get(_host(url), {}).get("until", 0) > time.time():
+        raise Skipped(_host(url))
     if fetch:
         return fetch(url)
     time.sleep(PAUSE)
@@ -48,15 +81,18 @@ def _num(s):
         return 0
 
 
-def _blocked(page, marker):
-    return bool(BLOCKED.search(page[:8000])) and marker not in page
+def _blocked(page, marker, url=None):
+    b = bool(BLOCKED.search(page[:8000])) and marker not in page
+    if url:
+        _mark(url, b)
+    return b
 
 
 # ------------------------------------------------------------------------------------------------- Amazon
 def amazon_list(kind, cat, fetch=None):
     url = f"https://www.amazon.com/gp/{kind}/{cat}"
     page = _get(url, fetch)
-    if _blocked(page, "data-asin"):
+    if _blocked(page, "data-asin", url):
         return []
     out, seen = [], set()
     for m in re.finditer(r'(?s)data-asin="(B0[A-Z0-9]{8})".{0,4000}?alt="([^"]{10,250})"', page):
@@ -74,6 +110,8 @@ def amazon(fetch=None, cats=None, kinds=None):
         for cat in cats or AMAZON_CATS:
             try:
                 out += amazon_list(kind, cat, fetch)
+            except Skipped:
+                return out                                   # Amazon is resting: skip the rest this run
             except Exception:
                 continue
     return out
@@ -94,6 +132,7 @@ def _walk(obj, found):
 def walmart_page(url, signal, fetch=None, niche=None):
     page = _get(url, fetch)
     m = re.search(r'(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page)
+    _mark(url, not m)
     if not m:
         return []
     found = []
@@ -143,7 +182,7 @@ def ebay(niches, fetch=None):
             page = _get(url, fetch)
         except Exception:
             continue
-        if _blocked(page, "s-item") and "s-card" not in page:
+        if _blocked(page, "s-item", url) and "s-card" not in page:
             continue
         for blk in re.split(r'<li[^>]+class="s-(?:item|card)[ "]', page)[1:]:
             title = re.search(r'(?s)role="heading"[^>]*>(.*?)</', blk) or re.search(
@@ -164,7 +203,7 @@ def etsy(niches, fetch=None):
             page = _get(url, fetch)
         except Exception:
             continue
-        if _blocked(page, "listing-link"):
+        if _blocked(page, "listing-link", url):
             continue
         for blk in re.split(r'data-listing-id="', page)[1:]:
             if "Bestseller" not in blk[:6000]:
@@ -190,10 +229,11 @@ def trends(fetch=None):
     return out
 
 
-def collect(store, niches, fetch=None):
-    """Every demand feed for one store. -> [{title, store, signal, ...}] (empty when a site blocks us)."""
+def collect(store, niches, fetch=None, cats=None):
+    """Every demand feed for one store. -> [{title, store, signal, ...}] (empty when a site blocks us).
+    cats: Amazon category slugs for this run (the research teams rotate through every chosen category)."""
     if store == "amazon":
-        return amazon(fetch)
+        return amazon(fetch, cats=cats)
     if store == "walmart":
         return walmart(niches, fetch)
     if store == "ebay":

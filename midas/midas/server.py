@@ -919,6 +919,14 @@ class Handler(BaseHTTPRequestHandler):
                     return toplists.tick(db)
                 return {"ok": True, "job": _run_job("toplist", job)}
             return {"ok": False, "error": "unknown action"}
+        if path == "/api/hub/research":             # owner picks which categories the research covers (or all)
+            from . import demand_feeds
+            if b.get("action") == "categories":
+                cats = b.get("categories")
+                pick = [] if cats == "all" else [c for c in (cats or []) if c in demand_feeds.CATEGORIES]
+                db.set_setting("research_categories", pick)
+                return {"ok": True, "categories": pick or "all"}
+            return {"ok": False, "error": "unknown action"}
         if path == "/api/hub/distributor":          # owner approves / rejects a distributor, or runs the scouts now
             from . import distributor_scouts as ds
             if b.get("action") == "scout":
