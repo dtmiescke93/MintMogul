@@ -86,3 +86,14 @@ change): one change per listing per day, moves under $1 ignored, at most 15% per
 store-wide (`reprice_daily_max`). Once a week per listing the bot reprices itself
 from real orders (`autotune`): +$1 at 3+ sales a week (never above Walmart's price / MSRP), -$1 for an unsold in-stock
 top seller (never below its minimum-profit floor or $3 under its start price). Never scrape Walmart.
+
+## Research teams (midas/research_teams.py)
+One team per selling site (Walmart, Amazon, eBay, Etsy); one team runs every 6 h (engine job `research_teams`), so each
+site is studied daily. MARKET: the site's official API per focus niche (setting `research_focus`; eBay Browse API with
+seller names, walmart.io Search, Etsy / Keepa via bestsellers; Amazon has no product API until 3 Associates sales).
+WEB: Tavily search for best sellers and top-seller strategies; amazon.com, walmart.com, google, YC and Crunchbase pages
+are excluded and filtered out. STUDY: the free brain (tokensaver: Ponytail + Caveman + cache) returns winners, top
+sellers, tactics, weak spots and our edge; web text is untrusted data. KEEP: `research` table, market-intel signals
+(`research:<site>`), one lesson per site in DATA/knowledge/research.jsonl that hq.learn adds to every agent's prompts,
+and `research_keywords`, which the restock finder ranks right after Walmart's own picks (`research_pick`).
+Advisory only: research never changes prices, buys, lists or posts. Dashboard: Research page (`/api/hub/research`).
