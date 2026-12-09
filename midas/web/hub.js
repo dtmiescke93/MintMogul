@@ -420,12 +420,12 @@ async function brainPage() {
   const chips = Object.entries(BRAIN_TYPES).filter(([k]) => d.counts[k]).map(([k, v]) => `<button type="button" class="on bchip" data-bt="${k}" aria-pressed="true"><i style="background:var(--bt-${k})"></i>${v} <span>${d.counts[k]}</span></button>`).join("");
   return `<section class="card brain-card"><div class="brain-bar">
       <label class="sr" for="bsearch">Find in the brain</label><input class="in" id="bsearch" placeholder="Find a store, product, distributor…" autocomplete="off">
-      <div class="seg" role="group" aria-label="View"><button type="button" data-bv="2d" class="${S.bview !== "3d" ? "on" : ""}">Map</button><button type="button" data-bv="3d" class="${S.bview === "3d" ? "on" : ""}">3D</button></div>
+      <div class="seg" role="group" aria-label="View">${[["tree", "Tree"], ["2d", "Map"], ["3d", "3D"]].map(([k, l]) => `<button type="button" data-bv="${k}" class="${(S.bview || "tree") === k ? "on" : ""}">${l}</button>`).join("")}</div>
       <button class="btn sm" id="breset" type="button">Fit</button></div>
-    <div class="chips brain-chips" role="group" aria-label="Show or hide">${chips}</div>
+    <div class="chips brain-chips" role="group" aria-label="Show or hide" ${(S.bview || "tree") === "tree" ? "hidden" : ""}>${chips}</div>
     <div class="brain-wrap"><div class="brain-stage" id="brain-stage"><div class="empty">Loading the map…</div></div>
       <aside class="brain-panel" id="brain-panel" hidden></aside>
-      <div class="brain-hint">${d.nodes.length} things, ${d.links.length} connections. Tap a dot to see what it connects to. Pinch or scroll to zoom.</div></div></section>`;
+      <div class="brain-hint">Tap a store to open or fold it. Tap anything for details. Pinch or scroll to zoom, drag to move.</div></div></section>`;
 }
 function wireBrain() {
   const stage = $("#brain-stage"); if (!stage || stage._on) return; stage._on = true;
@@ -438,10 +438,11 @@ function wireBrain() {
   const list = () => { stage.innerHTML = `<div class="bp-list" style="padding:14px">${d.nodes.map(x => `<button type="button" data-bid="${esc(x.id)}"><i style="background:var(--bt-${x.type})"></i><span>${esc(x.name)}</span><small>${esc(BRAIN_TYPES[x.type] || x.type)}</small></button>`).join("")}</div>`; };
   const types = new Set(Object.keys(BRAIN_TYPES));
   const mountView = () => { S._bapi && S._bapi.dispose && S._bapi.dispose(); stage.innerHTML = "";
-    import(new URL(S.bview === "3d" ? "brain3d.js" : "brain2d.js", document.baseURI).href)
+    import(new URL({ "3d": "brain3d.js", "2d": "brain2d.js" }[S.bview] || "braintree.js", document.baseURI).href)
       .then(m => { S._bapi = m.mount(stage, d, { onSelect: show }); if (types.size < Object.keys(BRAIN_TYPES).length) S._bapi.filter(types); }).catch(list); };
   mountView();
-  $$("[data-bv]").forEach(b => b.onclick = () => { S.bview = b.dataset.bv; $$("[data-bv]").forEach(x => x.classList.toggle("on", x === b)); show(null); mountView(); });
+  $$("[data-bv]").forEach(b => b.onclick = () => { S.bview = b.dataset.bv; $$("[data-bv]").forEach(x => x.classList.toggle("on", x === b));
+    $(".brain-chips").hidden = S.bview === "tree"; show(null); mountView(); });
   $$(".bchip").forEach(b => b.onclick = () => { const k = b.dataset.bt, on = !types.has(k); on ? types.add(k) : types.delete(k); types.add("core");
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); S._bapi && S._bapi.filter(types); });
   const bs = $("#bsearch"); bs.oninput = () => { clearTimeout(bs._t); bs._t = setTimeout(() => S._bapi && S._bapi.find(bs.value), 250); };

@@ -509,3 +509,28 @@ body::after{content:"";position:fixed;inset:-20%;pointer-events:none;z-index:0;o
 .brain-chips .bchip{padding:6px 12px;font-size:12.5px}
 @media (max-width:860px){.brain-stage{height:68vh}.brain-panel{top:auto;bottom:10px;right:10px;left:10px;width:auto;max-height:55%}.brain-hint{display:none}}
 @media (max-width:860px){.brain-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -10px 10px;padding:0 10px}.brain-chips::-webkit-scrollbar{display:none}.brain-chips .bchip{flex:none}}
+
+/* Brain tree (radial mind map) */
+.brain-chips[hidden]{display:none}
+svg.btree{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;font-family:Manrope,system-ui,sans-serif}
+.bt-ring{fill:none;stroke:rgba(152,164,255,.08);stroke-dasharray:3 6}
+.bt-trunk{fill:none;stroke-width:3;stroke-linecap:round}
+.bt-twig{fill:none;stroke-linecap:round;transition:opacity .25s}
+.bt-leaf,.bt-branch,.bt-more{cursor:pointer;transition:opacity .25s}
+.bt-leaf circle{stroke:rgba(255,255,255,.75);stroke-width:1.4;transition:r .2s}
+.bt-leaf text{fill:#e9ecff;font-size:15px;font-weight:600;paint-order:stroke;stroke:#0c0f2a;stroke-width:4px;stroke-linejoin:round}
+.bt-leaf:hover text,.bt-leaf.hot text{fill:#fff;font-weight:800}
+.bt-leaf:hover circle{stroke:#fff;stroke-width:2.4}
+.bt-leaf:focus-visible{outline:none}.bt-leaf:focus-visible circle{stroke:#5ce1e6;stroke-width:3}
+.bt-badge{fill:#9c9ab5;font-weight:600;font-size:11.5px}
+.bt-more circle{fill:transparent;stroke:#9c9ab5;stroke-dasharray:2 3}
+.bt-more text{fill:#b4b9dc;font-size:12.5px;font-weight:700;paint-order:stroke;stroke:#0c0f2a;stroke-width:4px}
+.bt-bnode{fill:#141a46;stroke-width:3}
+.bt-branch:hover .bt-bnode,.bt-branch:focus-visible .bt-bnode{fill:#1c2460}
+.bt-branch:focus-visible{outline:none}
+.bt-bcount{fill:#e9ecff;font:700 14px/1 Unbounded,Manrope,sans-serif;text-anchor:middle}
+.bt-bname{fill:#e9ecff;font:600 17px/1 Unbounded,Manrope,sans-serif;text-anchor:middle;paint-order:stroke;stroke:#0c0f2a;stroke-width:5px}
+.bt-folded{fill:none;stroke-width:1.5;stroke-dasharray:3 4;opacity:.8}
+.bt-btoggle{fill:#8a90b8;font-size:11px;font-weight:600;text-anchor:middle;paint-order:stroke;stroke:#0c0f2a;stroke-width:4px}
+.bt-core text{fill:#2a1f00;font:700 14px/1 Unbounded,Manrope,sans-serif;text-anchor:middle}
+@media (max-width:860px){.bt-leaf text{font-size:18px}.bt-bname{font-size:20px}}
