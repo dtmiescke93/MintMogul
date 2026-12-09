@@ -7,9 +7,17 @@ get summarized and forget details; this file doesn't.
 ## Owner
 Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Software: Goldloop (runs MIDAS + MintMogul).
 
-## Keys and accounts (owner confirmed)
-- ALL project API keys are already GitHub secrets, incl. OPENROUTER_API_KEY (owner, 2026-12-09). Don't ask for them
-  again; to see what the server has, run the read-only audit (branch claude/connection-check, ops/sales_audit.py).
+## Keys and accounts (owner confirmed; server audit 2026-12-09)
+- Owner: all his API keys are GitHub secrets (2026-12-09). Don't ask again; check with the read-only audit (branch
+  claude/connection-check, ops/sales_audit.py, section "Every key the code uses").
+- On the server: OPENROUTER_API_KEY, GEMINI_API_KEY, GROQ_API_KEY (brain test answers), COMPOSIO_CONNECT_KEY,
+  EBAY_CLIENT_ID/SECRET/CAMPAIGN_ID/VERIFICATION_TOKEN, PRINTIFY_TOKEN/SHOP_ID, AMAZON_ASSOC_TAG, GUMROAD_TOKEN,
+  CLOUDFLARE_ACCOUNT_ID, NTFY_TOPIC, MINTMOGUL_* settings.
+- Problems seen: eBay Browse API returns 401 (production keyset not active: eBay Marketplace Account Deletion
+  page needs Save); Printify product create returns 403 (token scopes).
+- Not set (needed later): WALMART_CLIENT_ID/SECRET + WALMART_IO_* (after LLC), AMAZON_CREATORS_* (after 3 sales),
+  ETSY_API_KEY, EBAY_REFRESH_TOKEN; optional research: KEEPA_KEY, YOUTUBE_API_KEY, GOOGLE_SEARCH_API_KEY,
+  BESTBUY_API_KEY, TAVILY_API_KEY (Composio covers search).
 - Composio (COMPOSIO_CONNECT_KEY on the server): Facebook Page, Instagram, Pinterest, Gmail, YouTube (on hold),
   Printful, Tavily (instant account, ~$0.004/search; research web search uses it when TAVILY_API_KEY is absent).
 - Amazon Associates northvalesupp-20 (product API opens after 3 sales). eBay dev keys + Partner Network; eBay seller

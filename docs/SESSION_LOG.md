@@ -17,3 +17,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
 - Long memory: docs/STATE.md + this log, auto-loaded by the SessionStart hook. claude-mem itself can't run here
   (needs a local machine; this sandbox has no package installs); revisit when the owner has a PC.
 - Waiting: research deploy + audit (AI keys, first research run).
+- Audit 2026-12-09: 30 keys connected, brain OK via router; eBay API 401, Printify create 403; research deploy pending.
