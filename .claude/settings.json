@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo '=== Project memory (docs/STATE.md) ===' && cat docs/STATE.md && echo && echo '=== Recent sessions (docs/SESSION_LOG.md, newest last) ===' && tail -n 80 docs/SESSION_LOG.md 2>/dev/null; true"
+          }
+        ]
+      }
+    ]
+  }
+}

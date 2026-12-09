@@ -1,0 +1,19 @@
+# Session log (project memory, newest last)
+
+One short entry per working session: date, what changed (commit ids), decisions the owner made, what is waiting.
+Loaded automatically at session start (.claude/settings.json SessionStart hook) together with docs/STATE.md.
+Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessions from a phone keep it too.
+
+## 2026-12-08
+- Focus: sell only on Walmart, Amazon, eBay, Etsy; everything else on hold (sellsites.py, a234b44).
+- Walmart restock finder built (d391012), then: no daily cap, 90-min checks, $5 min profit ($2.50 scarce + 100 units),
+  in-stock top sellers $3 under, market following, weekly self-tuning, anti-churn, pet whole-catalog (up to 248a2fc).
+- Walmart rejects sole proprietors: owner will form LLC + new EIN + S-Corp election. Distributor list in STATE.md.
+
+## 2026-12-09
+- Research teams (6df38bf, ec280bf): one site per slot at midnight/6/noon/6 Central; official APIs + any informative
+  page via Tavily (own key or Composio); never Amazon/Walmart shopping pages. Research ranks restock picks.
+- Owner: all API keys (incl. OPENROUTER_API_KEY) are already GitHub secrets; don't ask again.
+- Long memory: docs/STATE.md + this log, auto-loaded by the SessionStart hook. claude-mem itself can't run here
+  (needs a local machine; this sandbox has no package installs); revisit when the owner has a PC.
+- Waiting: research deploy + audit (AI keys, first research run).
