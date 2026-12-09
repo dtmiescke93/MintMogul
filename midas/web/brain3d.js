@@ -9,8 +9,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
-export const COLORS = { core: "#f2c14e", store: "#5ce1e6", winner: "#4ade9b", seller: "#a78bfa", next: "#ff8a7a",
-  company: "#f472b6", product: "#ffdc7a", distributor: "#7c8cff", category: "#8a90b8" };
+export const COLORS = { core: "#F2C14E", store: "#4E79A7", winner: "#59A14F", seller: "#B07AA1", next: "#E15759",
+  company: "#FF9DA7", product: "#EDC948", distributor: "#76B7B2", category: "#9C9AB5" };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 export function mount(stage, data, ui) {
@@ -122,7 +122,7 @@ export function mount(stage, data, ui) {
   const io = new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } }); io.observe(stage);
   const vis = () => { if (document.visibilityState === "visible" && visible) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } };
   document.addEventListener("visibilitychange", vis);
-  function dispose() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener("visibilitychange", vis);
+  function dispose() { if (!alive) return; alive = false; labels.domElement.remove(); tip.remove(); canvas.remove(); cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); document.removeEventListener("visibilitychange", vis);
     controls.dispose(); composer.dispose(); renderer.dispose(); scene.traverse(o => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose && o.material.dispose(); }); }
   raf = requestAnimationFrame(frame);
 
