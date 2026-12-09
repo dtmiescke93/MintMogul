@@ -5,7 +5,19 @@
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
+  function webgl() { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } }
   function mount(canvas, stores, onPick) {
+    if (!canvas || canvas._holo) return;
+    canvas._holo = true;
+    if (webgl() && !window.HOLO_2D) {
+      const fallback = () => { if (!canvas.isConnected) return; window.HOLO_2D = true;
+        const fresh = canvas.cloneNode(false); canvas.replaceWith(fresh); fresh.parentElement.querySelectorAll(".holo-labels").forEach(x => x.remove()); mount2d(fresh, stores, onPick); };
+      import(new URL("holo3d.js", document.baseURI).href).then(m => { if (canvas.isConnected) m.mount(canvas, stores, onPick, fallback); }).catch(fallback);
+      return;
+    }
+    canvas._holo = false; mount2d(canvas, stores, onPick);
+  }
+  function mount2d(canvas, stores, onPick) {
     if (!canvas || canvas._holo) return;
     const ctx = canvas.getContext("2d"), dpr = Math.min(2, devicePixelRatio || 1);
     let W = 0, H = 0, R = 0, rotY = 0.6, rotX = -0.35, vy = reduce ? 0 : 0.0035, drag = null, hover = -1, raf = 0, visible = true;

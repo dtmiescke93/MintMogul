@@ -90,7 +90,9 @@
     const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); think.querySelector(".tt").textContent = s < 4 ? "Thinking" : s < 12 ? `Checking your data · ${s}s` : `Using plugins · ${s}s`; }, 1000);
     try {
       const r = await api("api/chat", { message: msg, session: SESSION });
-      think.remove(); bubble("assistant", r.reply || "No answer came back. Try asking again.", r.steps);
+      think.remove(); const nb = bubble("assistant", r.reply || "No answer came back. Try asking again.", r.steps);
+      if (window.gsap && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+        gsap.from(nb.querySelectorAll(".b > *"), { y: 8, autoAlpha: 0, duration: 0.35, stagger: 0.06, ease: "power2.out", clearProps: "all" });
       if (r.provider === "offline") toast("The AI brain is offline right now. Check Connectors for an AI key.");
     } catch (e) { think.remove(); bubble("assistant", `That didn't go through: ${e.message}. Check your connection and send it again.`); }
     clearInterval(tick); busy = false; el("ai-send").disabled = false; pick(null);
@@ -128,5 +130,19 @@
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); ai.hidden ? open() : close(); }
     else if (e.key === "Escape" && !ai.hidden && !document.querySelector("#pal-bg.on")) close();
   });
+  // voice: speak a question (the browser's own speech recognition, free; nothing is recorded by MIDAS)
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, mic = el("ai-mic");
+  if (SR && mic) {
+    mic.hidden = false; let rec = null;
+    mic.onclick = () => {
+      if (rec) { rec.stop(); return; }
+      rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = true;
+      mic.classList.add("on"); buzz(10);
+      rec.onresult = e => { qbox.value = [...e.results].map(r => r[0].transcript).join(" "); grow(); };
+      rec.onend = () => { mic.classList.remove("on"); const v = qbox.value.trim(); rec = null; if (v) send(v); };
+      rec.onerror = () => { mic.classList.remove("on"); rec = null; toast("Couldn't hear that. Check the microphone permission and try again."); };
+      rec.start();
+    };
+  }
   window.assistant = { open, close };
 })();

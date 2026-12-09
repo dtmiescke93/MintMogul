@@ -105,7 +105,7 @@ async function overview() {
   const liveN = d.stores.filter(s => STATUS_CLASS(s.status) === "good").length;
   return practiceBanner() + `
   <section class="card holo-card" aria-label="Your stores as a hologram">
-    <canvas id="holo" aria-hidden="true"></canvas>
+    <div class="holo-stage"><canvas id="holo" aria-hidden="true"></canvas></div>
     <div class="holo-side">
       <div class="sub">Net profit, ${period()}</div>
       <div class="holo-big ${t.net > 0 ? "up" : t.net < 0 ? "down" : ""}">${money(t.net)}</div>

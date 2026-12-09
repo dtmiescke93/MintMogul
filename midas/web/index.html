@@ -6,7 +6,7 @@
 <title>MIDAS · Northvale Supply Co</title>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d1026">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script>try{var t=localStorage.getItem("hub_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="hub.css">
 </head>
@@ -81,12 +81,14 @@
     <div class="ai-box">
       <button type="button" class="ai-plus" id="ai-plus" aria-label="Add a plugin" title="Plugins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
       <textarea id="ai-q" rows="1" placeholder="Ask MIDAS anything" aria-label="Message"></textarea>
+      <button type="button" class="ai-plus ai-mic" id="ai-mic" aria-label="Speak your question" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>
       <button class="ai-send" id="ai-send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
     </div>
     <div class="ai-pop" id="ai-pop" hidden></div>
   </form>
 </aside>
 <div class="toast" id="toast" role="status"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script src="hub.js"></script>
 <script src="nova.js"></script>
 <script src="holo.js"></script>

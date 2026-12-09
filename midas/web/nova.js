@@ -5,6 +5,13 @@
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
   let lastSync = Date.now(), arrived = true;
+  // free open-source libraries from jsDelivr, loaded only when a page needs them
+  const LIBS = { echarts: "https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js", gsap: "https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" };
+  const _lib = {};
+  const load = name => _lib[name] || (_lib[name] = new Promise((ok, no) => { if (window[name]) return ok(window[name]);
+    const sc = document.createElement("script"); sc.src = LIBS[name]; sc.async = true; sc.crossOrigin = "anonymous";
+    sc.onload = () => window[name] ? ok(window[name]) : no(new Error(name)); sc.onerror = () => { _lib[name] = null; no(new Error(name)); }; document.head.appendChild(sc); }));
+  const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
   // ---------- page swap + skeleton
   const skeleton = () => `<div class="skel" aria-hidden="true"><div class="row"><i></i><i></i><i></i><i></i></div><i class="tall"></i><div class="row"><i></i><i></i></div></div>`;
@@ -20,7 +27,7 @@
   // ---------- after every render
   function after(el) {
     lastSync = Date.now(); tickLive();
-    if (arrived && !reduce) countUp(el);
+    if (arrived && !reduce) { countUp(el); enter(el); }
     charts(el);
   }
 
@@ -38,10 +45,56 @@
     });
   }
 
-  // chart hover: crosshair + tooltip with every store's value for that day
+  // one orchestrated arrival per page (GSAP): panels rise in, in reading order
+  function enter(el) {
+    load("gsap").then(g => { document.documentElement.classList.add("gs");
+      const items = [...el.querySelectorAll(":scope > section, :scope > div, .kpis > .kpi, .drops > .drop-card")].filter(n => n.offsetParent !== null).slice(0, 24);
+      g.fromTo(items, { y: 18, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.55, ease: "power3.out", stagger: 0.035, clearProps: "transform,opacity,visibility" });
+    }).catch(() => {});
+  }
+
+  // tilt + glare on the number cards, following the pointer
+  if (!reduce && matchMedia("(hover: hover)").matches) {
+    document.addEventListener("pointermove", e => { const c = e.target.closest && e.target.closest(".kpi, .holo-stats > div, .minis > div");
+      document.querySelectorAll(".tilt").forEach(t => { if (t !== c) { t.classList.remove("tilt"); t.style.removeProperty("--rx"); t.style.removeProperty("--ry"); } });
+      if (!c) return; const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      c.classList.add("tilt"); c.style.setProperty("--rx", ((0.5 - y) * 7).toFixed(2) + "deg"); c.style.setProperty("--ry", ((x - 0.5) * 9).toFixed(2) + "deg");
+      c.style.setProperty("--mx", (x * 100).toFixed(1) + "%"); c.style.setProperty("--my", (y * 100).toFixed(1) + "%"); }, { passive: true });
+  }
+
+  // charts: Apache ECharts (smooth lines, gradient areas, axis tooltip, zoom); the SVG chart stays as the fallback
+  function echart(w, d) {
+    return load("echarts").then(ec => {
+      if (!w.isConnected || w.querySelector(".echart")) return;
+      const box = document.createElement("div"); box.className = "echart"; w.prepend(box); w.classList.add("ec");
+      const t3 = cssv("--text-3"), grid = cssv("--grid"), card = cssv("--card-solid"), text = cssv("--text"), line = cssv("--line-2");
+      const ch = ec.init(box, null, { renderer: "canvas" });
+      const fmt = v => "$" + (+v || 0).toLocaleString(undefined, { maximumFractionDigits: v % 1 ? 2 : 0 });
+      ch.setOption({
+        backgroundColor: "transparent", animationDuration: reduce ? 0 : 1100, animationEasing: "cubicOut",
+        textStyle: { fontFamily: "Manrope, system-ui, sans-serif", color: t3 },
+        grid: { left: 8, right: 12, top: 14, bottom: innerWidth < 860 ? 8 : 34, containLabel: true },
+        tooltip: { trigger: "axis", backgroundColor: card, borderColor: line, textStyle: { color: text, fontSize: 12.5 }, padding: [8, 11],
+          axisPointer: { type: "line", lineStyle: { color: line } }, valueFormatter: fmt },
+        xAxis: { type: "category", boundaryGap: false, data: d.days.map(x => new Date(x + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })),
+          axisLine: { lineStyle: { color: grid } }, axisTick: { show: false }, axisLabel: { color: t3, hideOverlap: true } },
+        yAxis: { type: "value", splitLine: { lineStyle: { color: grid } }, axisLabel: { color: t3, formatter: v => fmt(v) } },
+        dataZoom: innerWidth < 860 || d.n < 15 ? [] : [{ type: "inside" }, { type: "slider", height: 16, bottom: 4, borderColor: "transparent", backgroundColor: "transparent",
+          fillerColor: "rgba(242,193,78,.12)", handleStyle: { color: cssv("--gold") }, textStyle: { color: t3 }, dataBackground: { lineStyle: { color: line }, areaStyle: { color: "transparent" } } }],
+        series: d.lines.map(l => ({ name: l.store, type: "line", smooth: 0.35, showSymbol: false, symbolSize: 7, data: l.values,
+          lineStyle: { width: 2.6, color: l.color, shadowBlur: 12, shadowColor: l.color + "88" }, itemStyle: { color: l.color },
+          areaStyle: { color: new ec.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: l.color + "55" }, { offset: 1, color: l.color + "00" }]) },
+          emphasis: { focus: "series" } })),
+      });
+      new ResizeObserver(() => ch.resize()).observe(box);
+    }).catch(() => {});
+  }
+
+  // chart hover: crosshair + tooltip with every store's value for that day (SVG fallback)
   function charts(el) {
     el.querySelectorAll(".chart-wrap[data-chart]").forEach(w => {
       let d; try { d = JSON.parse(w.dataset.chart); } catch (e) { return; }
+      if (w.offsetParent !== null) echart(w, d); else if (!w._watch) { w._watch = true; const dt = w.closest("details"); dt && dt.addEventListener("toggle", () => dt.open && echart(w, d)); }
       const svg = w.querySelector("svg"), xh = w.querySelector(".xhair"), tip = w.querySelector(".tip");
       const fmt = v => "$" + (+v || 0).toLocaleString(undefined, { maximumFractionDigits: v % 1 ? 2 : 0 });
       const show = ev => {
@@ -82,7 +135,7 @@
     try { localStorage.setItem("hub_theme", t === "day" ? "day" : ""); } catch (e) {}
     document.querySelector('meta[name="theme-color"]').content = t === "day" ? "#f3f4fb" : "#0d1026";
   }
-  if (themeBtn) themeBtn.onclick = () => { const day = document.documentElement.dataset.theme !== "day"; const go = () => setTheme(day ? "day" : "night");
+  if (themeBtn) themeBtn.onclick = () => { const day = document.documentElement.dataset.theme !== "day"; const go = () => { setTheme(day ? "day" : "night"); setTimeout(() => render({ quiet: true }), 50); };
     document.startViewTransition && !reduce ? document.startViewTransition(go) : go(); buzz(8); };
 
   // ---------- command palette

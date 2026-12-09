@@ -158,3 +158,8 @@ Hologram (`holo.js`, Overview: stores orbit a point globe, drag to turn, tap ope
 supplier, listings), and the assistant (`assistant.js`: chat on /api/chat session "console", Plugins = agent.TOOLS via
 GET /api/hub/assistant, Connectors = hub.CONNECTORS key presence only, never values; Ctrl/Cmd+J, Ask tab, palette).
 New agent read-only tools for it: store_stats, store_research, next_winners, distributor_fit, restock.
+Console v3 (owner: "way better, use any free repos"): real 3D hologram `holo3d.js` (three.js r170 via jsDelivr
+importmap: fresnel shader globe, wire shell, point cloud, bloom, orbiting store crystals with data beams and CSS2D
+labels, OrbitControls; falls back to `holo.js` 2D on any error), Apache ECharts 5.5.1 charts (lazy-loaded, SVG
+fallback), GSAP 3.12.5 page arrival, tilt cards, living conic borders, aurora background, assistant voice input
+(browser speech recognition). All libraries are free/open source and load only when a page needs them.
