@@ -332,3 +332,12 @@ def test_searchpool_asks_every_provider(monkeypatch, tmp_path):
     out = searchpool.search_every("q", 3, fn={"brave": lambda q, n: [{"url": "https://x/1"}],
                                               "exa": lambda q, n: [{"url": "https://y/1"}]})
     assert set(out) == {"brave", "exa"} and out["exa"][0]["engine"] == "exa"
+
+
+def test_notable_sources_are_read_every_run_and_count_double():
+    assert rt._notable("https://www.marketplacepulse.com/articles/x") and not rt._notable("https://blog.example/x")
+    rep = {"winning_products": ["mini air fryer"]}
+    pages = [{"title": "mini air fryer", "url": "https://www.marketplacepulse.com/a", "text": ""},
+             {"title": "mini air fryer", "url": "https://blog.example/a", "text": ""}]
+    assert rt.evidence(rep, [], pages)[0]["evidence"] == 3
+    assert len(df.NOTABLE) >= 10 and all(k in df.SOURCES for k in ("notable_marketplacepulse", "notable_explodingtopics"))

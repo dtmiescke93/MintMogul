@@ -293,6 +293,8 @@ def web(ch, search=None, db=None, extract=None, deep=6):
             for d in (discovered(db, ch) if db is not None else []) if d["url"] not in seen]
     if db is not None and not search:                    # the research resource pages, 4 per run in rotation
         from . import demand_feeds
+        back = [{"title": u, "url": u, "text": "", "official": False, "returning": True, "notable": True}
+                for h, u in demand_feeds.NOTABLE.items() if u not in seen and "rss" not in u] + back
         res = demand_feeds.RESOURCE_PAGES
         cur = int(db.get_setting("resource_cursor") or 0)
         db.set_setting("resource_cursor", (cur + 4) % max(1, len(res)))
@@ -444,6 +446,12 @@ def _words(t):
 BESTSELL = re.compile(r"best[- ]?sell|bestseller|top[- ]?selling|most popular|sold out|sell(s|ing) out|trending", re.I)
 
 
+def _notable(url):
+    from .demand_feeds import NOTABLE
+    h = url.split("/")[2].lower() if url.count("/") >= 2 else ""
+    return any(h == n or h.endswith("." + n) for n in NOTABLE)
+
+
 def evidence(rep, mk, pages, db=None, lists=None):
     """Demand proof per winner: independent pages that back it (+1 each), best-seller / sold-out pages (+1 more),
     and the site's own API showing real demand for its niche (+3). Popular = score >= research_min_demand (4)."""
@@ -455,7 +463,7 @@ def evidence(rep, mk, pages, db=None, lists=None):
             continue
         need = max(1, len(ws) // 2 + (len(ws) % 2))
         backing = [p for p in pages if len(ws & _words(p["title"] + " " + p["text"])) >= need]
-        hits = len(backing)
+        hits = len(backing) + sum(1 for p in backing if _notable(p.get("url", "")))   # notable sources count double
         best = sum(1 for p in backing if BESTSELL.search(p["url"] + " " + p["title"] + " " + p["text"][:1500]))
         api = any(len(ws & _words(r["topic"] + " " + " ".join(r.get("examples", [])))) >= need and r["demand"] >= 0.5
                   for r in mk)
@@ -813,6 +821,7 @@ def brief(db):
             "scan_map": db.get_setting("scan_map") or {},
             "engines": db.get_setting("search_engine_counts") or {},
             "next_winners": db.get_setting("next_winners") or {},
+            "notable": sorted(__import__("midas.demand_feeds", fromlist=["NOTABLE"]).NOTABLE),
             "useful_sources": [{"host": _robots().host(d["url"]), "title": d["title"], "hits": d["hits"],
                                 "channel": d["channel"]} for d in discovered(db, None, 15)],
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),

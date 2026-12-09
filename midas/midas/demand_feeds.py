@@ -292,6 +292,22 @@ RSS = [   # public feeds of what's trending / selling (feeds are published for m
     ("https://camelcamelcamel.com/top_drops/feed?bn=&t=daily", "deal"),
 ]
 
+# The MOST NOTABLE research resources (owner, 2026-12-09): the best-known, most-cited sources sellers and journalists
+# rely on. Read in full EVERY run (not rotated), and a page from one of these backing a product counts double.
+# robots.txt checked 2026-12-09: Marketplace Pulse, SmartScout, Exploding Topics and Jungle Scout allow bots.
+NOTABLE = {
+    "marketplacepulse.com": "https://www.marketplacepulse.com/articles",       # data on Amazon/Walmart/eBay/Etsy sellers
+    "smartscout.com": "https://www.smartscout.com/blog",                        # Amazon + Walmart marketplace data
+    "explodingtopics.com": "https://explodingtopics.com/blog/trending-products",  # products trending before they peak
+    "junglescout.com": "https://www.junglescout.com/resources/articles/",       # Amazon demand data, consumer trends
+    "helium10.com": "https://www.helium10.com/blog/",                           # Amazon/Walmart seller research
+    "similarweb.com": "https://www.similarweb.com/blog/ecommerce/",             # traffic + retail insights
+    "ecommercebytes.com": "https://www.ecommercebytes.com/",                    # the eBay / Etsy seller newsroom
+    "modernretail.co": "https://www.modernretail.co/",                          # DTC brands and retail moves
+    "marketplace.walmart.com": "https://marketplace.walmart.com/news/",          # Walmart's own seller news
+    "trends.google.com": "https://trends.google.com/trending/rss?geo=US",       # what America searches now
+}
+
 # Pages (not feeds) worth reading in full: seller guides, trend reports and the stores' own selling resources.
 # A slice is read every run (rotating), alongside what search finds; robots.txt is checked for each.
 RESOURCE_PAGES = [
@@ -325,6 +341,8 @@ for _u, _ in RSS:
     while _n in SOURCES:
         _n += "+"
     SOURCES[_n] = _u
+for _nh, _u in NOTABLE.items():
+    SOURCES["notable_" + _nh.split(".")[0]] = _u
 for _u in RESOURCE_PAGES:
     _n = "page_" + up.urlparse(_u).netloc.replace("www.", "").split(".")[0]
     while _n in SOURCES:
