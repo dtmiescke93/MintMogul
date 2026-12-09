@@ -109,6 +109,11 @@ KNOWN = [
      "Auto distributors (Keystone, Meyer, Turn14, WPS...) to eBay/Amazon/Walmart", "ok"),
 ]
 
+# Owner's top 10 (2026-12-09): the most notable ones that do EXACTLY our model (single units, blind-shipped to our
+# Walmart / Amazon / eBay buyers, stock feed + order/tracking flow, US). Checked first by the scouts.
+TOP10 = ["topdawg.com", "doba.com", "dandh.com", "koleimports.com", "homeroots.co", "essentialpetproducts.com",
+         "turn14.com", "keystoneautomotive.com", "teledynamics.com", "brybelly.com"]
+
 ASK = ("Before applying, ask each: 1) Walmart / Amazon / eBay resale allowed? 2) blind ship (our packing slip, no "
        "invoice or branding)? 3) inventory + price feed or API with UPC? 4) order + tracking flow (API/FTP/email)? "
        "5) fees (dropship fee per order, minimums)? 6) brand restrictions / MAP?")
@@ -125,7 +130,8 @@ def seed(db):
             continue
         db.x("""INSERT INTO distributors(name,domain,url,areas,score,us_confirmed,established,evidence,status,found_by,
                 notes,first_seen,last_checked,signals,sources,confidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-             (name, domain, f"https://{domain}", json.dumps(areas), 50 if check == "ok" else 40, 0, None,
+             (name, domain, f"https://{domain}", json.dumps(areas), 60 if domain in TOP10 else 50 if check == "ok" else 40,
+              0, None,
               json.dumps({"kind": kind, "stores": stores, "note": note, "source": "owner research 2026-12-09"}),
               "lead", "known_list", f"{note}. {ASK}", now, 0, json.dumps([]), json.dumps([domain]), 1))
         added += 1
