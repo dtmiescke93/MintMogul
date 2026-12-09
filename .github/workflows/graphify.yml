@@ -3,6 +3,7 @@ name: Code map (graphify)
 # graphify (MIT/Apache, free): maps the whole codebase into a knowledge graph with tree-sitter, fully offline, no
 # LLM and no API key (--code-only, GRAPHIFY_BACKEND=none). The result is committed to graphify-out/ so every Claude
 # session can read GRAPH_REPORT.md (loaded by the SessionStart hook) and query graph.json instead of re-reading files.
+# It never commits to the working branch: deploys need green CI on the exact head commit.
 on:
   push:
     branches: [claude/audit-chatgpt-prs]
@@ -10,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: write   # only to replace the code-map branch
 
 concurrency:
   group: graphify-${{ github.ref }}
@@ -43,14 +44,3 @@ jobs:
           git config user.name "graphify-bot" && git config user.email "actions@users.noreply.github.com"
           git add -A && git commit -qm "Code map ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" code-map
-      - name: Commit the short report to the working branch
-        run: |
-          [ -f graphify-out/GRAPH_REPORT.md ] || { echo "no report"; exit 0; }
-          mkdir -p docs && cp graphify-out/GRAPH_REPORT.md docs/CODE_MAP.md
-          git config user.name "graphify-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add docs/CODE_MAP.md
-          if git diff --cached --quiet; then echo "map unchanged"; exit 0; fi
-          git commit -m "Code map: graphify refresh [graphify] [skip ci]"
-          for i in 1 2 3; do git pull --rebase -q origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && exit 0; sleep 5; done
-          exit 1
