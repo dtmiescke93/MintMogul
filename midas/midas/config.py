@@ -32,14 +32,14 @@ DEFAULTS = {
     "sprint_until_usd": 100,         # sprint ends after this much real revenue
     "ai_reinvest_pct": 0.2,          # share of real revenue paid AI engines may spend (AIART_ALLOW_PAID=1 = no cap)
     "series_trigger_usd": 20,        # real revenue that makes a winner start a series of variations
-    "demand_every_cycles": 12,       # mine Amazon/Google/YouTube/eBay autocomplete this often
+    "demand_every_cycles": 72,       # mine Amazon/Google/YouTube/eBay autocomplete every 6 h
     "demand_budget": 160,            # max autocomplete calls per mining run
     "etsy_auto_activate": False,     # Etsy charges $0.20 per active listing: drafts until you allow it
     "art_engine": "hybrid",          # procedural | hybrid (free AI pages that pass the spacing check, MIDAS art otherwise) | ai
     "ai_pages_ratio": 1.0,           # share of story pages to try with AI (0.5 = every other page)        # refresh the kids trend radar this often             # cycles without traction before a product goes dormant (listings stay up)
     "aggression": 0.85,              # 0..1  how hard it pushes: scan breadth, test count, scale speed
-    "cycle_seconds": 60,             # engine heartbeat (simulation compresses a 'day' into one cycle)
-    "scan_every_cycles": 3,          # hunt for new products every N cycles, forever
+    "cycle_seconds": 300,            # engine heartbeat: every 5 min (was 1 min; owner: minimize CPU)
+    "scan_every_cycles": 12,         # hunt for new products every N cycles (12 x 5 min = hourly)
     "max_active_tests": 20,          # products actively worked at once (dormant listings don't count)
     "launch_per_cycle": 4,
     # --- money: the owner is always in control of spend ---

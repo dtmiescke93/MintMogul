@@ -203,6 +203,11 @@ class Engine:
         if not self.lab:
             selfheal.beat(self.cycle)
         self._fps = None
+        if not self.lab and not db.get_setting("_cpu_schedule_v1"):    # owner 2026-12-09: minimize CPU (one-time)
+            for k, v in (("cycle_seconds", 300), ("scan_every_cycles", 12), ("demand_every_cycles", 72)):
+                if float(db.get_setting(k) or 0) < v:
+                    db.set_setting(k, v)
+            db.set_setting("_cpu_schedule_v1", True)
         s = config.all_settings(db)
         queued = db.one("SELECT COUNT(*) c FROM opportunities WHERE status IN ('queued','validating')")["c"]
         if self.cycle == 1 or self.cycle % max(1, s["scan_every_cycles"]) == 0 or queued < 8:
@@ -218,22 +223,16 @@ class Engine:
             if self._due("sales_sync", 600):
                 from . import sales_sync
                 g("sales", sales_sync.sync, db)              # real sales from every channel -> ledger + learning
-            if self._due("nightly_backup", 86400):        # database snapshots (last 7 kept; copied off-server nightly)
+            if self._slot("nightly_backup", (2,)):        # 2 am: database snapshots (last 7 kept; copied off-server)
                 from . import backup
                 g("backup", backup.snapshot, db)
-            if self._due("housekeeping", 86400):
+            if self._slot("housekeeping", (1,)):          # 1 am Central
                 from . import janitor
                 g("janitor", janitor.run, db)                 # free disk space, never anything still needed
                 from .studio import gpu_kaggle
                 g("gpu_kaggle", gpu_kaggle.tick, db)          # free Kaggle GPU: send/collect ad pictures + clips
                 g("prune_queue", self.prune_queue)            # drop stale, weak ideas so the best get the test slots
-            if self._due("toplists", 7200):                # a Top 10 list every 2 hours (drafts until the owner switches a platform on)
-                from . import toplists
-                g("toplists", toplists.tick, db)
-            if self._due("comment_replies", 600):          # answer "3" / "link" comments with that pick's link
-                from . import engagement
-                g("comment_replies", engagement.tick, db)
-            if self._due("restock_scan", 90 * 60):         # every 90 min: Walmart out-of-stock pages x distributor stock -> offers
+            if self._slot("restock_scan", (3, 9, 15, 21)):  # 4x/day between research slots: out-of-stock x supplier stock -> offers, prices
                 from . import restock
                 g("restock", restock.tick, db)
             if self._due("restock_sync", 90 * 60):         # listed offers follow the supplier's stock (no oversell)
@@ -242,10 +241,10 @@ class Engine:
             from . import research_teams
             if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: all four sites
                 g("research_teams", research_teams.tick, db)
-            if self._due("digital", 6 * 3600):            # digital products: software tools, files ready
+            if self._slot("digital", (5,)):               # 5 am: package new/changed software tools
                 from . import digital
                 g("digital", digital.tick, db)
-            if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
+            if self._slot("distributor_scouts", (2,), weekday=6):   # Sundays 2 am: distributor team (search + triple-check)
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
         if not self.lab and s["mode"] == "live":
@@ -256,7 +255,7 @@ class Engine:
             if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
                 from . import scorecard
                 g("scorecard", scorecard.send, db)
-            if self._due("market_intel", 86400):           # trends + competitors + analyst agent (feeds hunter & scouts)
+            if self._slot("market_intel", (4,)):           # 4 am: trends + competitors + analyst agent (feeds hunter & scouts)
                 from . import market_intel
                 g("market_intel", market_intel.run, db)
                 from . import council
@@ -272,7 +271,7 @@ class Engine:
                 g("seodata_sync", _seodata_sync)              # Search Console's real numbers into the SEO volume engine
                 from . import toolsense
                 g("toolsense", toolsense.learn, db)           # learn how every tool performs; brief the finders
-            if self._due("commerce_daily", 86400):         # one coordinated daily commerce batch (truly once a day)
+            if self._slot("commerce_daily", (7,)):         # 7 am: one coordinated daily commerce batch
                 from . import commerce_loop
                 g("commerce_daily", commerce_loop.daily_live, db, g)
         g("market", self.run_market_day)
@@ -285,10 +284,10 @@ class Engine:
         g("skills", self.run_skills)
         if s["evolve_enabled"] and not self.lab and (self.cycle % max(1, s["evolve_every_cycles"]) == 0 or self.cycle == 2):
             g("evolve", evolve.evolve_cycle, db)
-        if not self.lab and self._due("commerce_external_scan", 6 * 3600):   # web search leads: 4x/day, small rotating batch
+        if not self.lab and self._slot("commerce_external_scan", (1, 7, 13, 19)):   # web search leads: 4x/day, own hours
             from . import commerce_loop
             g("commerce_external_scan", commerce_loop.sourcing_tick, db, True)
-        elif not self.lab and self.cycle % 10 == 0:
+        elif not self.lab and self.cycle % 12 == 0:
             from . import commerce_loop
             g("commerce_sourcing", commerce_loop.sourcing_tick, db)
         g("pipeline", self.rank_pipeline)
@@ -948,6 +947,23 @@ class Engine:
                 continue
             name = m.SKILL.get("name", m.__name__)
             selfheal.guard(self.db, f"skill:{name}", m.run, SkillContext(self, name), lab=self.lab)
+
+    def _slot(self, name, hours, weekday=None, now=None):
+        """True once per Central-time slot (hours like (3, 9, 15, 21)); a missed slot runs at the next check.
+        Heavy jobs get their own hours so they never pile onto the research teams (0/6/12/18) or each other."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        t = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Chicago"))
+        if weekday is not None and t.weekday() != weekday:
+            return False
+        past = [h for h in hours if h <= t.hour]
+        if not past:
+            return False
+        key = f"{t:%Y-%m-%d}-{max(past)}"
+        if self.db.get_setting(f"slot_{name}") == key:
+            return False
+        self.db.set_setting(f"slot_{name}", key)
+        return True
 
     def _due(self, name, every_seconds):
         """Wall-clock gate: True at most once per every_seconds (survives restarts; cycle counts don't)."""

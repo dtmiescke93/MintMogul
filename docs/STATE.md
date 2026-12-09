@@ -62,6 +62,13 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   Research page.
 - Affiliate Top 10s on FB/IG/Pinterest (drafts while those platforms are on hold).
 
+## Job schedule (owner 2026-12-09: minimize CPU; Central time, midas/midas/engine.py _slot)
+- Engine heartbeat every 5 min (was 1 min). Sales sync every 10 min. Stock sync (no oversell) every 90 min.
+- Research teams 0/6/12/18. Restock scan + price follow 3/9/15/21. Web sourcing leads 1/7/13/19.
+- Housekeeping 1 am, backup 2 am, market intel 4 am, digital packaging 5 am, daily commerce batch 7 am.
+- Distributor team Sundays 2 am. Product hunter hourly, demand mining every 6 h.
+- Off: Top 10 lists, comment replies (their platforms are on hold).
+
 ## Owner rules (never break)
 Keys only in GitHub secrets, never in chat or code. Never log in for him or handle passwords/2FA. Nothing public or
 paid without his yes. No ad spend before real sales; paid AI only from revenue. Genuine goods only, US suppliers only,
@@ -79,6 +86,5 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
   (and Save on the eBay Marketplace Account Deletion page).
 - Owner: decide on a bigger Fly machine (CPU throttled: shared-cpu-2x $13.39/mo or performance-1x $33/mo);
   upgrade Oracle to Pay As You Go so the free-server grab can succeed; publish the digital products (Needs you).
-- Claude: retune job timings if the owner says yes (prices 3-4x/day, scouts weekly, Top 10s + comment replies off);
-  verify research output + AI brain on the server (audit); distributor order routing + tracking upload to
+- Claude: verify research output + AI brain on the server (audit); distributor order routing + tracking upload to
   Walmart; customer-message auto-replies; profit tracker; speed up midas/tests/test_midas.py (CI near its limit).

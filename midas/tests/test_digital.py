@@ -39,3 +39,19 @@ def test_tick_seeds_tools_builds_files_and_asks_owner_to_publish(tmp_path, monke
     assert len(tasks) == 15 and all("Gumroad and Payhip" in t for t in tasks)
     assert digital.tick(db, check_tools=False) == 0 and len(db.get_setting("_human_tasks")) == 15   # nothing twice
     assert db.one("SELECT dir FROM builds WHERE build_id=?", (f"d{pid}",))["dir"]                    # owner download link
+
+
+def test_heavy_jobs_run_once_in_their_own_central_time_slots(tmp_path):
+    """Owner 2026-12-09: minimize CPU. Each heavy job has its own hours, once per slot, never every cycle."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from midas import engine as E
+    db = DB(str(tmp_path / "e.db"), quiet=True)
+    eng = E.Engine(db=db, seed=1)
+    at = lambda d, h: datetime(2026, 12, d, h, 5, tzinfo=ZoneInfo("America/Chicago")).timestamp()  # noqa: E731
+    assert not eng._slot("restock_scan", (3, 9, 15, 21), now=at(9, 2))          # before the first slot
+    assert eng._slot("restock_scan", (3, 9, 15, 21), now=at(9, 3))
+    assert not eng._slot("restock_scan", (3, 9, 15, 21), now=at(9, 4))          # once per slot
+    assert eng._slot("restock_scan", (3, 9, 15, 21), now=at(9, 10))             # a missed slot runs at the next check
+    assert not eng._slot("distributor_scouts", (2,), weekday=6, now=at(9, 3))   # Wednesday: not its day
+    assert eng._slot("distributor_scouts", (2,), weekday=6, now=at(13, 3))      # Sunday
