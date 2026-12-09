@@ -144,17 +144,28 @@ def _browser():
     return browser
 
 
-GOOGLE_UA = {"User-Agent": "Lynx/2.9.0 libwww-FM/2.14", "Accept-Language": "en-US,en;q=0.9"}
-BING_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                         "Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 PAUSE = 1.0
 BLOCKED_PAGE = re.compile(r"unusual traffic|/sorry/|captcha|are you a robot|verify you are human", re.I)
 
 
-def _fetch(url, headers):
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=20) as r:          # noqa: S310 fixed search-engine hosts
-        return r.read(2_000_000).decode("utf-8", "replace")
+def _robots():
+    from . import demand_feeds
+    return demand_feeds._robots()
+
+
+def _fetch(url, headers=None):
+    """Owner: never scan sites that block bots. robots.txt first (Google's and Bing's disallow /search for bots, so
+    those pages are skipped and the free search APIs answer instead); honest agent name, no disguise."""
+    rb = _robots()
+    if not rb.allowed(url):
+        return ""
+    req = urllib.request.Request(url, headers=rb.UA)
+    with urllib.request.urlopen(req, timeout=20) as r:          # noqa: S310 pages robots.txt allows
+        page = r.read(2_000_000).decode("utf-8", "replace")
+    if BLOCKED_PAGE.search(page[:5000]):
+        rb.block(url)
+        return ""
+    return page
 
 
 def _txt(h):
@@ -166,7 +177,7 @@ def google(q, n=10, fetch=None):
     """Google's top results (its plain-HTML page). A CAPTCHA / block page returns [] (never worked around)."""
     import urllib.parse as up
     page = (fetch or _fetch)("https://www.google.com/search?" + up.urlencode({"q": q, "num": n, "hl": "en", "gl": "us"}),
-                             GOOGLE_UA)
+                             None) or ""
     if BLOCKED_PAGE.search(page[:5000]) and "/url?q=" not in page:
         return []
     out, seen = [], set()
@@ -185,7 +196,7 @@ def bing(q, n=10, fetch=None):
     """Bing's top results (b_algo blocks). A block page returns []."""
     import urllib.parse as up
     page = (fetch or _fetch)("https://www.bing.com/search?" + up.urlencode({"q": q, "count": n, "setlang": "en-US",
-                                                                              "cc": "US"}), BING_UA)
+                                                                              "cc": "US"}), None) or ""
     if BLOCKED_PAGE.search(page[:5000]) and "b_algo" not in page:
         return []
     out = []
@@ -584,12 +595,9 @@ def feeds(db, ch, fn=None, cats=None):
         from . import demand_feeds
         cats = cats if cats is not None else category_slice(db, advance=False)
         names = [demand_feeds.CATEGORIES[c] for c in cats][:4]          # department searches on Walmart/eBay/Etsy
-        demand_feeds.HEALTH.clear()
-        demand_feeds.HEALTH.update(db.get_setting("feed_health") or {})
         items = fn(ch) if fn else demand_feeds.collect(ch, focus(db)[:8] + names, cats=cats)
         if ch == "walmart" and not fn:
             items += demand_feeds.trends()
-        db.set_setting("feed_health", dict(demand_feeds.HEALTH))
         return items
     except Exception as e:  # noqa: BLE001
         db.log("warn", "research", f"{ch} feeds failed: {str(e)[:100]}")
@@ -618,6 +626,20 @@ def _walmart_rows(items):
 
 
 def run_site(db, ch, **kw):
+    rb = None
+    try:
+        rb = _robots()
+        rb.BLOCKED.update(db.get_setting("blocked_hosts") or [])     # sites that blocked bots stay off for good
+    except Exception:
+        pass
+    try:
+        return _run_site(db, ch, **kw)
+    finally:
+        if rb is not None:
+            db.set_setting("blocked_hosts", sorted(rb.BLOCKED))
+
+
+def _run_site(db, ch, **kw):
     mk = market(db, ch, ebay=kw.get("ebay"), wio=kw.get("wio"))
     lists = feeds(db, ch, kw.get("feeds"), kw.get("cats"))
     if ch == "walmart" and not mk:
@@ -709,8 +731,7 @@ def brief(db):
     from .demand_feeds import CATEGORIES
     return {"focus": focus(db), "keywords": sorted(keywords(db))[:60], "sites": out,
             "categories": [{"slug": k, "name": v, "on": k in categories(db)} for k, v in CATEGORIES.items()],
-            "resting": {h: round((v.get("until", 0) - time.time()) / 3600, 1)
-                        for h, v in (db.get_setting("feed_health") or {}).items() if v.get("until", 0) > time.time()},
+            "blocked": sorted(db.get_setting("blocked_hosts") or []),
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),
             "spend_today": sp.get("usd", 0) if sp.get("day") == time.strftime("%Y-%m-%d") else 0,
             "budget": float(BUDGET_USD if db.get_setting("research_budget_usd") is None

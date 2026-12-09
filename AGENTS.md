@@ -108,7 +108,10 @@ For / Hot New Releases (8 categories), Walmart best sellers + search per niche w
 (`restock_leads` = out of stock with 200+ reviews at 4.0+, also demand proof for restock), eBay "N sold" counts, Etsy
 Bestseller badges, Google Trends + Slickdeals. They count in the demand score (`on_lists`, +2 each, max +4) and fill
 Walmart's market rows when walmart.io keys are missing. Every department is an option (`demand_feeds.CATEGORIES`; owner setting `research_categories`,
-default all; 8 per run, rotating via `research_cat_cursor`, so all are read daily; dashboard chips). Block/CAPTCHA
-pages return [] (never worked around) and that site rests 6 h x times blocked in a row (max 48 h, `feed_health`),
-then is retried; sites that work keep running every slot.
+default all; 8 per run, rotating via `research_cat_cursor`, so all are read daily; dashboard chips). Owner rule: never scan sites
+that block bots. Every page read goes through `hq/robots.py`: robots.txt is checked for our honest agent name
+(`MintMogulResearch`, no browser disguise) and disallowed pages are never fetched; unreachable robots.txt = skip
+this run; a site that answers with a block/CAPTCHA page is added to `blocked_hosts` and never read again. Google's
+and Bing's /search disallow bots, so the free search APIs answer instead. Keyed APIs (`_fetch(api=True)`) aren't
+scraping and skip the robots check.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

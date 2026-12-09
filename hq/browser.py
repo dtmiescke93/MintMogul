@@ -29,20 +29,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from hq import freebrain, obscura  # noqa: E402
+from hq import freebrain, obscura, robots  # noqa: E402
 
-UA = {"User-Agent": "Mozilla/5.0 (compatible; Goldloop-research/1.0; read-only)"}
+UA = robots.UA                                               # honest name; robots.txt respected for every page
 _last = [0.0]
 
 
-def _fetch(url, timeout=25, headers=None):
+def _fetch(url, timeout=25, headers=None, api=False):
+    """api=True only for keyed/official JSON APIs (GitHub, HN Algolia). Every page read checks robots.txt first;
+    owner rule: never scan sites that block bots."""
+    if not api and not robots.allowed(url):
+        raise PermissionError(f"{robots.host(url)} blocks bots")
     wait = 1.0 - (time.time() - _last[0])                    # polite: at most one request a second
     if wait > 0:
         time.sleep(wait)
     _last[0] = time.time()
     req = urllib.request.Request(url, headers={**UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 https public pages only (checked by callers)
-        return r.read(3_000_000).decode("utf-8", "replace")
+        page = r.read(3_000_000).decode("utf-8", "replace")
+    if not api and robots.is_block_page(page):
+        robots.block(url)
+        raise PermissionError(f"{robots.host(url)} blocks bots")
+    return page
 
 
 def _strip(h):
@@ -162,16 +170,23 @@ def search(q, n=8):
 
 
 def read(url, chars=12000):
-    if not str(url).startswith(("https://", "http://")):
+    if not robots.allowed(url):                                # never scan a site that blocks bots
         return ""
     page = obscura.fetch(url, dump="markdown", chars=chars) if obscura.available() else ""
     if len(page) > 200:                                        # Obscura first: renders JS, obeys robots.txt
         return page[:chars]
     dom = chrome_dom(url)
+    if robots.is_block_page(dom):
+        robots.block(url)
+        return ""
     if "<body" in dom.lower() and _strip(dom):
         return _strip(dom)[:chars]
     try:
-        return _fetch("https://r.jina.ai/" + url, timeout=45)[:chars]
+        text = _fetch("https://r.jina.ai/" + url, timeout=45, api=True)   # robots.txt of the page was checked above
+        if robots.is_block_page(text):
+            robots.block(url)
+            return ""
+        return text[:chars]
     except Exception:
         try:
             return _strip(_fetch(url))[:chars]
@@ -182,6 +197,7 @@ def read(url, chars=12000):
 def scan(urls, chars=12000):
     """Read many pages at once (Obscura in parallel; the rest one by one with read())."""
     urls = [u for u in dict.fromkeys(urls) if str(u).startswith(("https://", "http://"))]
+    urls = [u for u in urls if robots.allowed(u)]               # never scan a site that blocks bots
     got = obscura.scan(urls, chars=chars) if obscura.available() else {}
     for u in urls:
         if u not in got:
@@ -196,7 +212,7 @@ def github(q, n=10, min_stars=20):
     try:
         d = json.loads(_fetch("https://api.github.com/search/repositories?" + urllib.parse.urlencode(
             {"q": f"{q} stars:>={min_stars}", "sort": "stars", "order": "desc", "per_page": n}),
-            headers={"Accept": "application/vnd.github+json"}))
+            headers={"Accept": "application/vnd.github+json"}, api=True))
     except Exception:
         return []
     return [{"repo": r["full_name"], "url": r["html_url"], "stars": r["stargazers_count"],
@@ -220,7 +236,7 @@ def recent(topic, days=30):
     try:
         since = int(time.time() - days * 86400)
         d = _j.loads(_fetch("https://hn.algolia.com/api/v1/search?" + urllib.parse.urlencode(
-            {"query": topic, "tags": "story", "numericFilters": f"created_at_i>{since}"})))
+            {"query": topic, "tags": "story", "numericFilters": f"created_at_i>{since}"}), api=True))
         out["hn"] = [{"title": h["title"], "points": h.get("points", 0),
                       "url": h.get("url") or f"https://news.ycombinator.com/item?id={h['objectID']}"} for h in d.get("hits", [])[:8]]
     except Exception:

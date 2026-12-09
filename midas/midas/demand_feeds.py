@@ -18,10 +18,8 @@ import time
 import urllib.parse as up
 import urllib.request
 
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9"}
 BLOCKED = re.compile(r"captcha|robot check|are you a robot|verify you are human|unusual traffic|access denied|"
-                     r"press (&amp; |and )?hold", re.I)
+                     r"press (&amp; |and )?hold|pardon our interruption", re.I)
 CATEGORIES = {   # every department, as an option (Amazon best-seller slug -> name; the name drives Walmart/eBay/Etsy)
     "amazon-devices": "Amazon Devices", "appliances": "Appliances", "arts-crafts": "Arts, Crafts & Sewing",
     "automotive": "Automotive", "baby-products": "Baby", "beauty": "Beauty & Personal Care",
@@ -37,11 +35,17 @@ AMAZON_CATS = ["home-garden", "kitchen", "sporting-goods", "pet-supplies", "hpc"
 AMAZON_LISTS = {"bestsellers": "bestseller", "movers-and-shakers": "mover", "most-wished-for": "wished",
                 "new-releases": "new"}
 PAUSE = 1.0
-HEALTH = {}        # host -> {"fails": n, "until": ts}; loaded/saved by research_teams (setting feed_health)
 
 
 class Skipped(Exception):
     pass
+
+
+def _robots():
+    from . import llm
+    llm._freebrain()                                   # puts the project root (hq) on the path
+    from hq import robots
+    return robots
 
 
 def _host(url):
@@ -49,24 +53,22 @@ def _host(url):
 
 
 def _mark(url, blocked):
-    """Owner: skip what blocks us, keep what works. A blocked site rests 6 h x times blocked in a row (max 48 h),
-    then gets tried again; one good read clears it."""
-    h = _host(url)
+    """Owner: never scan sites that block bots. A site that answers with a block page is never read again."""
     if blocked:
-        f = HEALTH.get(h, {}).get("fails", 0) + 1
-        HEALTH[h] = {"fails": f, "until": time.time() + min(48, 6 * f) * 3600}
-    elif h in HEALTH:
-        HEALTH.pop(h, None)
+        _robots().block(url)
 
 
 def _get(url, fetch=None):
-    if HEALTH.get(_host(url), {}).get("until", 0) > time.time():
-        raise Skipped(_host(url))
-    if fetch:
+    if fetch:                                          # tests / injected readers
+        if _host(url) in _robots().BLOCKED:
+            raise Skipped(_host(url))
         return fetch(url)
+    rb = _robots()
+    if not rb.allowed(url):                            # blocked before, or robots.txt says no bots here
+        raise Skipped(_host(url))
     time.sleep(PAUSE)
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=25) as r:      # noqa: S310 fixed public store pages
+    req = urllib.request.Request(url, headers=rb.UA)   # honest name, no browser disguise
+    with urllib.request.urlopen(req, timeout=25) as r:      # noqa: S310 public pages robots.txt allows
         return r.read(4_000_000).decode("utf-8", "replace")
 
 
@@ -111,7 +113,7 @@ def amazon(fetch=None, cats=None, kinds=None):
             try:
                 out += amazon_list(kind, cat, fetch)
             except Skipped:
-                return out                                   # Amazon is resting: skip the rest this run
+                return out                                   # Amazon blocks bots: not scanned
             except Exception:
                 continue
     return out
@@ -132,8 +134,8 @@ def _walk(obj, found):
 def walmart_page(url, signal, fetch=None, niche=None):
     page = _get(url, fetch)
     m = re.search(r'(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', page)
-    _mark(url, not m)
     if not m:
+        _mark(url, bool(BLOCKED.search(page[:8000])))
         return []
     found = []
     try:

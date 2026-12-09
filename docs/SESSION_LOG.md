@@ -27,3 +27,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
 - Owner: use the top search pages -> research searches Google + Bing first pages (merged, from Fly, free); fallback DDG/Mojeek.
 - Owner: keep all sources, add more -> demand_feeds.py (Amazon 4 lists, Walmart best sellers + out-of-stock leads, eBay sold, Etsy bestsellers, Google Trends, Slickdeals).
 - Owner: every category is an option (30 departments, all on by default, 8 per run rotating; dashboard chips); blocked sites are skipped and retried later, working ones keep running.
+- 2026-12-09: Owner: do not scan sites that block bots. Added hq/robots.py (robots.txt checked before every page read, honest agent name, sites that show a block page never read again, `blocked_hosts`). Google/Bing result pages are disallowed for bots, so search falls back to the free APIs.

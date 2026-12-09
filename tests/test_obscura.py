@@ -88,4 +88,5 @@ def test_browser_read_uses_obscura_first(fake_bin, monkeypatch):
     from hq import browser
     monkeypatch.setattr(obscura, "fetch", lambda url, **kw: "obscura page " * 40)
     monkeypatch.setattr(browser, "chrome_dom", lambda url: pytest.fail("chrome should not run"))
+    monkeypatch.setattr(browser.robots, "allowed", lambda url: True)
     assert browser.read("https://example.com/r").startswith("obscura page")

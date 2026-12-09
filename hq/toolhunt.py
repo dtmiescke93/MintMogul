@@ -140,7 +140,7 @@ def from_catalog(k=15):
         meta = {}
         if m:
             try:
-                r = json.loads(browser._fetch(f"https://api.github.com/repos/{m.group(1)}", headers={"Accept": "application/vnd.github+json"}))
+                r = json.loads(browser._fetch(f"https://api.github.com/repos/{m.group(1)}", headers={"Accept": "application/vnd.github+json"}, api=True))
                 meta = {"stars": r.get("stargazers_count", 0), "license": (r.get("license") or {}).get("spdx_id") or "none",
                         "pushed": (r.get("pushed_at") or "")[:10]}
             except Exception:
