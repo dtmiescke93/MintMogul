@@ -545,7 +545,7 @@ def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
     assert n8n.handle(db, "video", {"n": 2})["videos"] == []                         # book ad shorts are gone
     r = n8n.handle(db, "demand", {"terms": [{"term": "dinosaur", "count": 9}, {"term": "spiderman", "count": 50}, {"term": "x", "count": 3}],
                                   "source": "reddit"})
-    assert r["ideas"] == ["Dinosaur Printable Planner"]                              # brand blocked, junk skipped
+    assert r["ideas"] == ["Dinosaur Template Kit"]                              # brand blocked, junk skipped
     assert n8n.handle(db, "demand", {"terms": [{"term": "dinosaur", "count": 9}]})["ideas"] == []   # no duplicates
     b = n8n.handle(db, "backup", {})
     assert b["ok"] and b["filename"].startswith("midas-backup-")
@@ -1032,7 +1032,7 @@ def test_replica_engine_mines_every_line_and_feeds_makers(tmp_path):
         site = q.split()[0].replace("site:", "")
         return [{"url": f"https://{site}/r/{i}", "snippet": f"{t} ({site} review)"} for i, t in enumerate(texts[key])]
     assert all(p[0] != "saas_micro_tools" for p in RP._pairs(db))                   # app clones locked before revenue
-    db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("digital_products", "printable budget planner")))
+    db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("digital_products", "budget spreadsheet")))
     r = RP.scout(db, per_run=1, search=search)
     o = db.one("SELECT * FROM opportunities WHERE id=?", (r["opportunities"][0],))
     b = json.loads(o["data"])["fix_brief"]

@@ -7,7 +7,7 @@ Reports go to the status page, the morning page and the assistant ("sectors" too
   sector      watches                                       may do alone (everything else is a recommendation)
   products    ideas, launches, sales by line, each line     nothing (the engine + guardrails act)
               scout's ideas this week (18 line scouts)
-  digital     software tools + printables live              nothing
+  digital     software tools live                           nothing
   affiliate   programs live, affiliate content, clicks      nothing
   channels    videos, approvals, subscribers, payout goals  more videos where audiences grow, fewer where not
   ads         wallet (20% of profit), spend, ROAS           nothing beyond the ad team's own rules

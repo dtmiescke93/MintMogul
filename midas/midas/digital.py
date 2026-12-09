@@ -1,21 +1,14 @@
-"""Digital products: everything MIDAS sells as a download, made in-house with no inventory and no shipping.
+"""Digital products: the software MIDAS sells as a download (owner, 2026-12-09: "add all digital software products to
+MIDAS"; printables removed the same day). No inventory, no shipping.
 
-Two kinds, both built here (owner, 2026-12-09: "add all digital software products to MIDAS"):
-  * printables (avenue digital_products): planners, budgets, trackers, checklists, logs. Each becomes a print-ready
-    US Letter PDF plus a cover picture, drawn in code (studio/draw.py, no AI art, nothing copied).
-  * software tools (avenue software_tools): the 15 tested Python tools in midas/catalog (moved from MintMogul). Each
-    becomes a zip (source, tests, README, LICENSE, usage example) after its own tests pass.
-
-Where they sell: Gumroad and Payhip (their APIs can't create products, so MIDAS prepares the file and copy and puts a
-2-minute "publish this" task in Needs you) and Etsy for printables (draft listing by API once the Etsy key is in).
-Only demand-checked ideas reach here: printables come through the normal research and guardrails pipeline.
+The 15 tested Python tools in midas/catalog (moved from MintMogul) each become a zip (source, tests, README, LICENSE,
+usage example), only after the tool's own tests pass. They sell on Gumroad and Payhip: those APIs can't create
+products, so MIDAS prepares the file and listing copy and puts a 2-minute "Publish ..." task in Needs you.
 
     catalog()            -> the software tools (from each product.toml)
-    kind_for(name)       -> which printable layout fits a product name, or None
-    build_printable(...) -> {"pdf", "image", "pages"} for one printable
-    package_tool(slug)   -> zip path for one software tool (None if its tests fail)
+    package_tool(tool)   -> zip path for one software tool (None if its tests fail)
     seed_tools(db)       -> each software tool becomes a MIDAS product once
-    tick(db)             -> daily: seed tools, build missing files, queue the publish tasks
+    tick(db)             -> every 6 h: seed tools, package missing ones, queue the publish tasks
 """
 import json
 import secrets
@@ -27,7 +20,6 @@ import zipfile
 from pathlib import Path
 
 from . import config
-from .studio.draw import Page, render_raster, write_pdf
 
 CATALOG = Path(__file__).resolve().parent.parent / "catalog"
 BRAND = "Northvale Supply Co"
@@ -49,7 +41,7 @@ Liability is limited to the price paid.
 # price by what the tool saves a developer; every tool is tested, documented and dependency-free
 TOOL_PRICE = {"payments-infra": 29.0, "onchain-data": 24.0, "agent-security": 24.0, "web-search-research": 15.0,
               "data-utility": 12.0}
-STORES = {"digital_products": ["Etsy", "Gumroad", "Payhip"], "software_tools": ["Gumroad", "Payhip"]}
+STORES = {"software_tools": ["Gumroad", "Payhip"]}
 
 
 def _dir(db=None):
@@ -128,138 +120,6 @@ def seed_tools(db):
     return added
 
 
-# ------------------------------------------------------------------------------------------------ printables
-KINDS = {   # key: (keywords, title on the page, layout)
-    "budget": (("budget", "expense", "spending", "finance", "money"), "Monthly Budget", "budget"),
-    "savings": (("savings", "debt", "payoff", "sinking fund"), "Savings Tracker", "tracker"),
-    "habit": (("habit",), "Habit Tracker", "habit"),
-    "meal": (("meal", "grocery", "recipe"), "Weekly Meal Planner", "week"),
-    "chore": (("chore", "cleaning", "household"), "Chore Chart", "habit"),
-    "workout": (("workout", "fitness", "exercise", "gym"), "Workout Log", "log"),
-    "reading": (("reading", "book log", "books read"), "Reading Log", "log"),
-    "checklist": (("checklist", "packing", "moving", "to do", "to-do", "todo"), "Checklist", "checklist"),
-    "weekly": (("weekly planner", "week planner", "weekly"), "Weekly Planner", "week"),
-    "daily": (("daily planner", "day planner", "daily"), "Daily Planner", "day"),
-    "planner": (("planner", "organizer", "schedule", "calendar"), "Planner", "week"),
-}
-TINT = (232, 236, 250)
-
-
-def kind_for(name):
-    n = (name or "").lower()
-    for k, (words, _t, _l) in KINDS.items():
-        if any(w in n for w in words):
-            return k
-    return "planner" if any(w in n for w in ("printable", "template", "tracker", "log", "sheet")) else None
-
-
-def _header(pg, title, sub=""):
-    pg.fillrect(36, 36, 540, 54, TINT)
-    pg.line(36, 90, 576, 90, w=2)
-    pg.label(54, 72, 24, title, bold=True)
-    if sub:
-        pg.label(54, 108, 11, sub)
-
-
-def _rows(pg, y0, y1, step, x0=36, x1=576, w=0.8):
-    y = y0
-    while y <= y1:
-        pg.line(x0, y, x1, y, w=w)
-        y += step
-
-
-def _page(kind, title, i):
-    pg = Page()
-    layout = KINDS[kind][2]
-    if layout == "budget":
-        _header(pg, title, "Month: ____________    Income: ____________")
-        for col, x in (("Category", 40), ("Planned", 330), ("Actual", 420), ("Left", 510)):
-            pg.label(x, 140, 12, col, bold=True)
-        _rows(pg, 150, 740, 24)
-        for x in (320, 410, 500):
-            pg.line(x, 128, x, 740, w=0.8)
-    elif layout == "habit":
-        _header(pg, title, "Month: ____________")
-        pg.label(40, 140, 11, "Habit", bold=True)
-        for d in range(31):
-            pg.label(196 + d * 12.5, 140, 7, str(d + 1))
-        for r in range(18):
-            y = 150 + r * 32
-            pg.line(36, y, 576, y, w=0.8)
-            for d in range(32):
-                pg.line(192 + d * 12.5, y, 192 + d * 12.5, y + 32, w=0.4)
-        pg.line(36, 726, 576, 726, w=0.8)
-    elif layout == "week":
-        _header(pg, title, "Week of: ____________")
-        days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Notes"]
-        for k, d in enumerate(days):
-            x, y = 36 + (k % 2) * 276, 130 + (k // 2) * 152
-            pg.rect(x, y, 264, 140, w=1)
-            pg.label(x + 10, y + 20, 12, d, bold=True)
-            _rows(pg, y + 44, y + 128, 21, x + 10, x + 254, w=0.5)
-    elif layout == "day":
-        _header(pg, title, "Date: ____________")
-        pg.label(40, 140, 12, "Schedule", bold=True)
-        for h in range(16):
-            y = 160 + h * 34
-            pg.label(40, y + 20, 10, f"{(h + 6) % 12 or 12}{'am' if h + 6 < 12 else 'pm'}")
-            pg.line(80, y + 30, 330, y + 30, w=0.6)
-        pg.label(350, 140, 12, "Top 3", bold=True)
-        _rows(pg, 170, 260, 30, 350, 576)
-        pg.label(350, 300, 12, "To do", bold=True)
-        for r in range(12):
-            pg.rect(350, 318 + r * 34, 12, 12, w=0.8)
-            pg.line(370, 330 + r * 34, 576, 330 + r * 34, w=0.5)
-    elif layout == "checklist":
-        _header(pg, title, "For: ____________")
-        for r in range(24):
-            y = 140 + r * 25
-            pg.rect(44, y, 14, 14, w=0.9)
-            pg.line(70, y + 14, 576, y + 14, w=0.5)
-    elif layout == "log":
-        _header(pg, title, "Started: ____________")
-        cols = [("Date", 40), ("Item", 120), ("Details", 330), ("Notes", 470)]
-        for c, x in cols:
-            pg.label(x, 140, 12, c, bold=True)
-        _rows(pg, 150, 740, 24)
-        for _, x in cols[1:]:
-            pg.line(x - 8, 128, x - 8, 740, w=0.6)
-    else:   # tracker
-        _header(pg, title, "Goal: ____________    Target date: ____________")
-        for r in range(10):
-            for c in range(10):
-                pg.rect(66 + c * 48, 150 + r * 48, 40, 40, w=0.8)
-                pg.label(76 + c * 48, 176 + r * 48, 9, str(r * 10 + c + 1))
-        pg.label(66, 660, 11, "Color one box for every step toward your goal.")
-    pg.label(36, 770, 8, f"{title} · {BRAND} · personal use")
-    return pg
-
-
-def build_printable(product, out_dir, pages=None):
-    """Print-ready PDF (US Letter) + a cover picture for one printable product. -> {"pdf", "image", "pages"}"""
-    kind = kind_for(product["name"]) or "planner"
-    title = KINDS[kind][1]
-    n = pages or (12 if KINDS[kind][2] in ("budget", "habit") else 8)
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    pgs = [_page(kind, title, i) for i in range(n)]
-    pdf = out / "printable.pdf"
-    write_pdf(pgs, str(pdf), title=product["name"], author=BRAND)
-    img = render_raster(pgs[0], 1000)
-    cover = out / "cover.png"
-    img.save_png(str(cover))
-    return {"pdf": str(pdf), "image": str(cover), "pages": n, "kind": kind}
-
-
-def printable_listing(product, kind):
-    t = KINDS[kind][1]
-    return {"title": f"{product['name']} | Printable PDF, US Letter, Instant Download"[:140],
-            "description": (f"{product['name']}: a clean, printable {t.lower()} you can download and print at home today.\n\n"
-                            "What you get: a high-quality PDF (US Letter, 8.5 x 11 in) with ready-to-use pages. Print as "
-                            "many copies as you need for personal use.\n\nThis is a digital download: nothing is shipped."),
-            "tags": [t.lower(), "printable", "pdf", "instant download", "planner", "organization", "us letter"][:13]}
-
-
 # ------------------------------------------------------------------------------------------------ the daily job
 def _register(db, pid, d, kind):
     bid = f"d{pid}"
@@ -280,7 +140,7 @@ def _task(db, pid, name, stores, bid, file):
 
 
 def tick(db, check_tools=True):
-    """Seed the software tools, build every digital product's files that are missing, queue the publish steps."""
+    """Seed the software tools, package the ones that have no file yet, queue the publish steps."""
     from . import sellsites
     chosen = db.get_setting("sell_sites")
     if isinstance(chosen, list) and not db.get_setting("_digital_sites_added"):   # owner turned digital on (2026-12-09)
@@ -289,26 +149,20 @@ def tick(db, check_tools=True):
     seed_tools(db)
     made = 0
     tools = {t["name"]: t for t in catalog()}
-    for p in db.q("SELECT * FROM products WHERE avenue IN ('digital_products','software_tools') "
-                  "AND status NOT IN ('killed','rejected') ORDER BY id"):
+    for p in db.q("SELECT * FROM products WHERE avenue='software_tools' AND status NOT IN ('killed','rejected') ORDER BY id"):
         d = json.loads(p["data"] or "{}")
         if (d.get("files") or {}).get("download"):
             continue
         out = _dir(db) / f"p{p['id']}"
         try:
-            if p["avenue"] == "software_tools":
-                t = tools.get(p["name"])
-                if not t:
-                    continue
-                z = package_tool(t, out, check=check_tools)
-                if not z:
-                    db.log("warn", "digital", f"'{p['name']}' held back: its own tests failed")
-                    continue
-                files, kind = {"download": z}, "software_tool"
-            else:
-                b = build_printable(p, out)
-                files, kind = {"download": b["pdf"], "pdf": b["pdf"], "image": b["image"]}, b["kind"]
-                d.setdefault("listing", printable_listing(p, kind))
+            t = tools.get(p["name"])
+            if not t:
+                continue
+            z = package_tool(t, out, check=check_tools)
+            if not z:
+                db.log("warn", "digital", f"'{p['name']}' held back: its own tests failed")
+                continue
+            files, kind = {"download": z}, "software_tool"
         except Exception as e:  # noqa: BLE001
             db.log("warn", "digital", f"build failed for '{p['name']}': {type(e).__name__}: {e}")
             continue
@@ -321,5 +175,5 @@ def tick(db, check_tools=True):
             _task(db, p["id"], p["name"], stores, bid, files["download"])
         made += 1
     if made:
-        db.log("info", "digital", f"built files for {made} digital products")
+        db.log("info", "digital", f"packaged {made} software tools")
     return made

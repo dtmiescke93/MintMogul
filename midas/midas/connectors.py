@@ -111,7 +111,7 @@ def _form(method, url, headers, fields, timeout=30):
 
 
 class Etsy(Connector):
-    """Etsy Open API v3: digital-download listings (printables, classroom packs, bundles).
+    """Etsy Open API v3: digital-download listings (files MIDAS made).
     createDraftListing -> uploadListingImage -> uploadListingFile -> type=download.
     Listings stay DRAFT (free) unless ETSY_AUTO_ACTIVATE=1, because Etsy charges a listing fee on activation."""
     name, kind, keys = "etsy", "store", ["ETSY_API_KEY", "ETSY_TOKEN", "ETSY_SHOP_ID", "ETSY_TAXONOMY_ID"]

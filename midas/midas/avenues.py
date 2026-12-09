@@ -8,15 +8,15 @@ zero-cost organic channels it can push before any ad money exists.
 AVENUES = {
     "digital_products": {
         "label": "Digital Products",
-        "desc": "Templates, planners, prompt packs, ebooks, printables, Notion/Canva kits. AI creates the file; 95%+ margin.",
+        "desc": "Templates, prompt packs, ebooks, Notion/Canva kits, spreadsheets. AI creates the file; 95%+ margin (no printables).",
         "price": (7, 49), "unit_cost": 0.0, "fee_pct": 0.10, "base_cvr": 0.025, "base_cpc": 0.55,
         "speed": 1.0, "upfront": 0, "supply": "AI-generated (in-house)",
         "stores": ["Gumroad", "Etsy (digital)", "Shopify digital", "Lemon Squeezy", "Payhip"],
         "organic": ["Pinterest pins", "TikTok/Reels faceless videos", "SEO blog posts", "Reddit value posts"],
-        "types": ["Notion template", "Canva template pack", "printable planner", "budget spreadsheet",
+        "types": ["Notion template", "Canva template pack", "budget spreadsheet",
                   "ChatGPT prompt pack", "mini ebook guide", "SOP template bundle", "resume template kit",
-                  "social media content calendar", "wedding planner printable", "meal planner printable",
-                  "Lightroom preset pack", "study guide bundle", "business plan template", "invoice template kit"],
+                  "social media content calendar", "Lightroom preset pack", "study guide bundle",
+                  "business plan template", "invoice template kit"],
     },
     "print_on_demand": {
         "label": "Print on Demand",
@@ -317,9 +317,5 @@ for _k, _v in AVENUES.items():
     _v.setdefault("marketplaces", MARKETPLACES.get(_k, []))
 
 
-AVENUES["digital_products"]["types"] += [
-    "printable kids coloring pages", "preschool tracing worksheets", "kids activity printables", "printable mazes for kids",
-    "printable dot to dot pages"]
-MARKETPLACES["digital_products"] = MARKETPLACES["digital_products"] + ["Teachers Pay Teachers"]
 AVENUES["digital_products"]["marketplaces"] = MARKETPLACES["digital_products"]
 NICHES += ["parents of toddlers", "preschool teachers", "grandparents", "daycare providers", "kindergarten teachers"]

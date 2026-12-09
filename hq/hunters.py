@@ -31,7 +31,7 @@ from hq import browser, freebrain, learn, scout  # noqa: E402
 
 # line: (what the products are called, where they sell)
 LINE_TERMS = {
-    "digital_products": ("printables and digital templates", "Etsy"),
+    "digital_products": ("digital templates and kits", "Etsy and Gumroad"),
     "printables_3d_audio": ("3D print files and sound packs", "Printables and Cults3D"),
     "stock_assets": ("clipart, SVG bundles and Canva templates", "Creative Market"),
     "prompts_and_ai_tools": ("AI prompt packs and AI workflows", "PromptBase and Gumroad"),

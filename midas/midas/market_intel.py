@@ -391,7 +391,7 @@ def counter_products(topic):
     """Rule-based complements and differentiated takes (the analyst agent improves on these when an LLM is up)."""
     t = topic.title()
     return [f"{t} starter kit bundle", f"{t} accessories set", f"{t} storage and organizer",
-            f"{t} printable planner and checklist", f"Personalized {t} gift"]
+            f"Personalized {t} gift"]
 
 
 def analyst(db, tops, ask=None):

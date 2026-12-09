@@ -9,7 +9,7 @@ Paid tools like Helium 10 read the same Amazon endpoint; we just do it ourselves
 
 Method ("alphabet soup"): every seed is expanded with a-z and buyer modifiers. A phrase that appears
 for many prefixes and in several marketplaces is a strong demand signal. Each phrase is mapped to the
-avenue that can sell it (book, printable, print-on-demand, course, affiliate...) and queued as an
+avenue that can sell it (digital, print-on-demand, course, affiliate...) and queued as an
 opportunity, ranked by demand, buyer intent and how cheap it is to make (no ad money needed).
 """
 import json
@@ -27,9 +27,8 @@ EBAY = "https://autosug.ebay.com/autosug?kwd={q}&sId=0&_rs=1&_richres=1&callback
 
 # Seeds span everything MIDAS can make or sell with zero inventory and zero ad money.
 SEEDS = {
-    "digital_products": ["printable", "template", "planner printable", "worksheets", "svg", "canva template",
-                         "digital planner", "budget spreadsheet", "chore chart", "lesson plan", "flashcards printable",
-                         "wall art printable", "party printable", "invitation template", "checklist printable"],
+    "digital_products": ["template", "canva template", "notion template", "budget spreadsheet", "spreadsheet template",
+                         "invitation template", "resume template", "prompt pack", "lightroom presets"],
     "print_on_demand": ["shirt for", "funny shirt", "mug for", "sticker", "tote bag", "hoodie for", "gift for",
                         "teacher gift", "nurse gift", "dad gift", "mom gift", "poster for", "phone case",
                         "sweatshirt", "tumbler", "water bottle", "canvas wall art", "blanket", "throw pillow", "puzzle",
@@ -40,10 +39,10 @@ SEEDS = {
     "stock_assets": ["clipart", "coloring pages", "png bundle", "seamless pattern", "icons pack"],
     "affiliate": ["best", "review", "vs", "for beginners"],
 }
-INTENT = ["for kids", "for toddlers", "for adults", "for girls", "for boys", "gift", "printable", "book", "set", "bundle",
+INTENT = ["for kids", "for toddlers", "for adults", "for girls", "for boys", "gift", "template", "set", "bundle",
           "for teachers", "for women", "for men", "personalized", "funny", "cute", "2027", "christmas", "birthday"]
 FORMAT_RULES = [   # (regex, avenue, est_price)
-    (r"printable|template|worksheet|svg|planner|flashcard|chart|checklist|invitation|lesson plan|wall art|clipart|png|pattern|coloring pages", "digital_products", 4.99),
+    (r"template|spreadsheet|notion|canva|preset|invitation|resume|svg|clipart|png|pattern", "digital_products", 4.99),
     (r"shirt|tee|mug|sticker|tote|hoodie|poster|phone case|sweatshirt|hat|blanket", "print_on_demand", 21.99),
     (r"prompt|notion|ai tool", "prompts_and_ai_tools", 9.0),
     (r"how to|learn|guide|course|tutorial", "online_courses", 27.0),

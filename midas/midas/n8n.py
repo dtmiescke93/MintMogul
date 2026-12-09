@@ -169,7 +169,7 @@ def demand_signals(db, terms, source):
         if len(term) < 3:
             continue
         if avenue == "digital_products" and not t.get("title"):
-            title = f"{term[:40].title()} Printable Planner"
+            title = f"{term[:40].title()} Template Kit"
         else:
             title = " ".join(str(t.get("title") or term).split())[:90]
         if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (title,)) or \

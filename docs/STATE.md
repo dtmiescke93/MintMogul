@@ -46,10 +46,9 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   (coffee/candles), white label, books (KDP line, book factory/studio, Wigglebee store pages, Lulu, faith books, book
   ad team), MintMogul (package, x402 storefront, Moltbook team, freelance desk). MIDAS now serves the public address
   (fly.toml http_service -> 8787; old /midas/ links redirect).
-- Digital products (midas/midas/digital.py, every 6 h): 15 tested software tools in midas/catalog (moved from
-  MintMogul, Northvale Commercial License) zipped after their own tests pass; printables (planners, budgets,
-  trackers, logs, checklists) drawn as PDFs. Gumroad/Payhip have no create API: files + copy ready, a "Publish ..."
-  task goes to Needs you; Etsy printables become draft listings once the Etsy key is in.
+- Digital products (midas/midas/digital.py, every 6 h): the 15 tested software tools in midas/catalog (moved from
+  MintMogul, Northvale Commercial License), zipped after their own tests pass. Gumroad/Payhip have no create API:
+  file + copy ready, a "Publish ..." task goes to Needs you. Printables removed (owner 2026-12-09).
 - Restock finder (midas/restock.py): every 90 min; $5 min profit ($2.50 for scarce high-demand + 100+ units);
   out-of-stock pages at Walmart's price, in-stock top sellers $3 under; market-following + weekly sales tuning;
   anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,

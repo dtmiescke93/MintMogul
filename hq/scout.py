@@ -40,7 +40,7 @@ from hq import freebrain, learn  # noqa: E402
 UA = {"User-Agent": "Goldloop-scout/1.0 (read-only research; contact: owner)"}
 # every MIDAS product line gets scanned: what people type when they want to buy
 AVENUE_SEEDS = {
-    "digital_products": ["printable", "template for", "planner for"],
+    "digital_products": ["template for", "notion template", "spreadsheet template"],
     "printables_3d_audio": ["3d print files", "sound effects for", "stl for"],
     "stock_assets": ["clipart", "svg bundle", "canva templates for"],
     "prompts_and_ai_tools": ["ai prompts for", "chatgpt prompts for", "ai workflow for"],

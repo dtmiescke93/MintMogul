@@ -23,8 +23,8 @@ import re
 import time
 
 LINES = {
-    "digital_products": ["digital planner", "printable budget planner", "meal planner printable", "habit tracker printable",
-                         "wedding planner printable", "homeschool printables"],
+    "digital_products": ["notion template", "budget spreadsheet", "canva template", "resume template",
+                         "lightroom presets", "invoice template"],
     "print_on_demand": ["graphic t-shirt", "custom mug", "tote bag", "sticker pack", "greeting card", "wall art poster"],
     "dropshipping": ["pet water fountain", "posture corrector", "led strip lights", "car phone mount", "portable blender",
                      "massage gun"],
