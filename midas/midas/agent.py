@@ -563,31 +563,6 @@ def t_find_tools(need):
             "note": "Audit before using: license, access, sandbox, secrets."}
 
 
-def t_channels():
-    """The AI channels and the videos waiting for the owner's yes."""
-    from . import channels
-    q = channels.queue(get_db())
-    return {"channels": channels.channels(get_db()),
-            "waiting": [{k: i[k] for k in ("id", "channel", "title", "seconds")} for i in q if i["status"] == "needs_yes"][-10:],
-            "approved_not_uploaded": len([i for i in q if i["status"] == "approved"])}
-
-
-def t_approve_video(id, approve=True):
-    """Owner's yes/no on a channel video (only the owner talks to this assistant)."""
-    from . import channels
-    return channels.decide(get_db(), str(id), bool(approve))
-
-
-def t_make_video(channel, topic=""):
-    """Make one channel video now (calm / comedy / explainer); it waits for the owner's yes."""
-    from . import channels, llm
-    db = get_db()
-    if channel == "calm":
-        return channels.make_calm(db, hours=1)
-    return channels.make_short(db, channel, topic or channels.topics(db)[0],
-                               lambda p: llm.ask_json(p, system="Answer with one JSON object only."))
-
-
 def t_markets():
     """Every store, marketplace, affiliate program and channel Goldloop can use, and what each still needs."""
     _scout()
@@ -596,17 +571,10 @@ def t_markets():
 
 
 def t_sectors():
-    """The 8 sector overseers' latest reports: numbers, flags, what they did, next moves."""
+    """The sector overseers' latest reports: numbers, flags, what they did, next moves."""
     _scout()
     from hq import overseers
     return overseers.run(get_db())
-
-
-def t_channel_stats(channel, platform, subscribers=0, views=0):
-    """Record subscribers/followers and views the owner reads off TikTok, Instagram, Facebook or YouTube."""
-    from . import channels
-    channels.record_stats(get_db(), [{"channel": channel, "platform": platform, "subscribers": subscribers, "views": views}])
-    return channels.progress(get_db())
 
 
 def t_hunt_line(line):
@@ -1005,15 +973,9 @@ TOOLS = {
     "browse": (t_browse, "research a question on the web by yourself: searches, reads pages, answers with sources",
                {"goal": "str", "steps": "optional int 1-8"}),
     "find_tools": (t_find_tools, "find free open-source repos/MCP servers for a need (permissive licenses only)", {"need": "str"}),
-    "channels": (t_channels, "the AI channels (calm sounds, comedy, explainers) and videos waiting for your yes", {}),
-    "approve_video": (t_approve_video, "approve or reject a channel video by id", {"id": "str", "approve": "bool"}),
-    "make_video": (t_make_video, "make a channel video now", {"channel": "calm|comedy|explainer", "topic": "optional str"}),
     "markets": (t_markets, "all selling places + affiliate programs + channels, which are live, and the season/market now", {}),
-    "sectors": (t_sectors, "reports from the 8 sector overseers (products, books, affiliate, channels, ads, research, "
-                           "MintMogul, money): numbers, problems, what they did, next moves", {}),
-    "channel_stats": (t_channel_stats, "record a channel's subscribers/followers and views for a platform; shows payout progress",
-                      {"channel": "calm|comedy|explainer", "platform": "youtube|tiktok|instagram|facebook",
-                       "subscribers": "int", "views": "int"}),
+    "sectors": (t_sectors, "reports from the sector overseers (products, digital, affiliate, ads, research, money): "
+                           "numbers, problems, what they did, next moves", {}),
     "hunt_line": (t_hunt_line, "run a product line's 2 product hunters now (Winners: what already sells; Gaps: unmet demand)",
                   {"line": "a product line, e.g. dropshipping, digital_products, saas_micro_tools"}),
     "apps_tools": (t_apps_tools, "list tools on a connected app hub", {"server": "zapier | composio | custom name"}),

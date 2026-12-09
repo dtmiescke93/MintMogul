@@ -9,7 +9,6 @@ Reports go to the status page, the morning page and the assistant ("sectors" too
               scout's ideas this week (18 line scouts)
   digital     software tools live                           nothing
   affiliate   programs live, affiliate content, clicks      nothing
-  channels    videos, approvals, subscribers, payout goals  more videos where audiences grow, fewer where not
   ads         wallet (20% of profit), spend, ROAS           nothing beyond the ad team's own rules
   research    scans, lessons, tool candidates               nothing
   money       revenue, profit kept (80%), growth fund       nothing
@@ -59,15 +58,6 @@ def collect(mdb, status=None):
     s["affiliate"] = {"programs_live": [m["name"] for m in mk if m["line"] in ("affiliate", "social_commerce_affiliate") and m["state"] == "live"],
                       "programs_waiting_on_you": [m["name"] for m in mk if m["line"] in ("affiliate", "social_commerce_affiliate") and m["state"] != "live"],
                       "affiliate_products": int(_one(mdb, "SELECT COUNT(*) n FROM products WHERE avenue LIKE '%affiliate%'").get("n") or 0)}
-    q = _jd(mdb.get_setting("channel_queue"), []) or []
-    try:
-        from midas import channels
-        prog = channels.progress(mdb)
-    except Exception:
-        prog = []
-    s["channels"] = {"waiting_for_yes": len([i for i in q if i.get("status") == "needs_yes"]),
-                     "uploaded_total": len([i for i in q if i.get("status") in ("sent", "uploaded")]),
-                     "made_7d": len([i for i in q if i.get("ts", 0) > week]), "audiences": prog}
     w = {}
     try:
         from midas import config
@@ -121,17 +111,6 @@ def check(s):
         f["digital"].append("No digital product is live yet: publish the ready files (Needs you).")
     if s["affiliate"]["programs_waiting_on_you"] and not s["affiliate"]["programs_live"]:
         f["affiliate"].append("No affiliate program connected yet: join Amazon Associates first (AMAZON_ASSOC_TAG).")
-    c = s["channels"]
-    if c["waiting_for_yes"] >= 5:
-        f["channels"].append(f"{c['waiting_for_yes']} videos wait for your yes; new videos pause until you look.")
-    if not c["audiences"]:
-        f["channels"].append("No subscriber numbers yet: add YOUTUBE_API_KEY and each channel's youtube_channel_id.")
-    for a in c["audiences"]:
-        best = max(a["programs"], key=lambda g: g["pct"], default=None)
-        if best and best["pct"] >= 100:
-            f["channels"].append(f"{a['channel']} on {a['platform']} qualifies for {best['program']}: apply now.")
-        elif best:
-            f["channels"].append(f"{a['channel']} {a['platform']}: {best['pct']}% of {best['program']} ({a['growth_7d']:+} this week).")
     if s["research"]["pending_lessons"]:
         f["research"].append(f"{s['research']['pending_lessons']} lessons wait for a free AI brain: add a GEMINI_API_KEY.")
     return f
@@ -140,12 +119,6 @@ def check(s):
 def act(mdb, s):
     """The only levers overseers pull alone."""
     done = {k: [] for k in s}
-    try:
-        from midas import channels
-        channels.fetch_youtube_stats(mdb)
-        done["channels"] += channels.tune_cadence(mdb)
-    except Exception as e:
-        mdb.log("warn", "overseers", f"channels: {e}")
     return done
 
 

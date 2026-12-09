@@ -18,7 +18,7 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
 - Not set (needed later): WALMART_CLIENT_ID/SECRET + WALMART_IO_* (after LLC), AMAZON_CREATORS_* (after 3 sales),
   ETSY_API_KEY, EBAY_REFRESH_TOKEN; optional research: KEEPA_KEY, YOUTUBE_API_KEY, GOOGLE_SEARCH_API_KEY,
   BESTBUY_API_KEY, TAVILY_API_KEY (Composio covers search).
-- Composio (COMPOSIO_CONNECT_KEY on the server): Facebook Page, Instagram, Pinterest, Gmail, YouTube (on hold),
+- Composio (COMPOSIO_CONNECT_KEY on the server): Facebook Page, Instagram, Pinterest, Gmail, YouTube (unused),
   Printful, Tavily (instant account, ~$0.004/search; research web search uses it when TAVILY_API_KEY is absent).
 - Amazon Associates northvalesupp-20 (product API opens after 3 sales). eBay dev keys + Partner Network; eBay seller
   account not yet activated (Seller Hub registration incomplete).
@@ -44,7 +44,8 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   Everything else ON HOLD (kept, re-addable): midas/sellsites.py.
 - REMOVED from the code (owner 2026-12-09; git history keeps it): Goldloop cycle (hq/loop + 12 modules), brand line
   (coffee/candles), white label, books (KDP line, book factory/studio, Wigglebee store pages, Lulu, faith books, book
-  ad team), MintMogul (package, x402 storefront, Moltbook team, freelance desk). MIDAS now serves the public address
+  ad team), MintMogul (package, x402 storefront, Moltbook team, freelance desk), the YouTube channel studio
+  (videos, uploads, subscriber tracking). MIDAS now serves the public address
   (fly.toml http_service -> 8787; old /midas/ links redirect).
 - Digital products (midas/midas/digital.py, every 6 h): the 15 tested software tools in midas/catalog (moved from
   MintMogul, Northvale Commercial License), zipped after their own tests pass. Gumroad/Payhip have no create API:

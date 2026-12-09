@@ -1,7 +1,7 @@
 """MIDAS <-> n8n bridge (n8n Community Edition: free when self-hosted for your own business).
 
 n8n has ready-made nodes for apps MIDAS has no direct key for (Gmail, Google Sheets, Facebook/Instagram Graph,
-Pinterest, YouTube, Buffer...). The bridge lets each side do what it's best at:
+Pinterest, Buffer...). The bridge lets each side do what it's best at:
 
   MIDAS -> n8n   emit(event, data): POSTs JSON to N8N_WEBHOOK_URL, signed with HMAC-SHA256 (X-Midas-Signature).
                  Events: sale, book_ready, task, ad_brief, post_ready (a social post with a public image link).
@@ -76,18 +76,6 @@ def handle(db, action, data, engine=None):
         old = db.get_setting("trend_seeds") or []
         db.set_setting("trend_seeds", (old + seeds)[-20:])
         return {"ok": True, "saved": len(seeds)}
-    if action == "channel_stats":                       # subscribers/followers/views from n8n or other platforms
-        from . import channels
-        channels.record_stats(db, data.get("stats") or [])
-        return {"ok": True, "progress": channels.progress(db)}
-    if action in ("channel_videos", "channel_uploaded", "channel_decide"):
-        from . import channels
-        if action == "channel_videos":                      # n8n workflow 4: what to upload next
-            return {"ok": True, "videos": channels.next_uploads(db, int(data.get("n", 2) or 2))}
-        if action == "channel_uploaded":
-            channels.mark_uploaded(db, str(data.get("id", "")), str(data.get("url", ""))[:300])
-            return {"ok": True}
-        return {"ok": True, "item": channels.decide(db, str(data.get("id", "")), bool(data.get("approve")))}
     if action == "re_reply":                            # replies to deal emails, forwarded by n8n
         from . import realestate
         return realestate.reply(db, str(data.get("deal_id", "")), text=str(data.get("text", ""))[:4000],
@@ -103,10 +91,8 @@ def handle(db, action, data, engine=None):
         return _post_result(db, data)
     if action == "content":
         return {"posts": next_posts(db, int(data.get("n", 3)))}
-    if action == "video":                        # approved channel videos (each handed out once)
-        from . import channels
-        n = int(data.get("n", 1) or 1)
-        return {"videos": next_videos(db, n) + channels.next_uploads(db, n, claim=True)}
+    if action == "video":                        # the channel studio (YouTube) was removed: nothing to upload
+        return {"videos": []}
     if action == "demand":
         return demand_signals(db, data.get("terms") or [], str(data.get("source") or "n8n")[:30])
     if action == "backup":
@@ -148,11 +134,6 @@ def next_posts(db, n=3):
 def subscriber_context(db, email, source):
     """What the welcome emails need."""
     return {"email": email, "source": source}
-
-
-def next_videos(db, n=1):
-    """Book ad shorts were removed with the books; channel videos come from channels.next_uploads."""
-    return []
 
 
 def demand_signals(db, terms, source):

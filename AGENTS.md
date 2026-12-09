@@ -61,7 +61,7 @@ while MIDAS is stuck, so the site stays up.
 ## Selling sites: the owner's focus (midas/sellsites.py)
 Walmart, Amazon, eBay and Etsy are ON, plus Gumroad and Payhip for digital products (midas/midas/digital.py: the 15
 software tools in midas/catalog; no printables). Every other selling site (Shopify, TikTok Shop, the Printify
-Pop-Up store, the YouTube channel studio) is ON HOLD: code,
+Pop-Up store) is ON HOLD: code,
 connections and data stay as a backup, but nothing is built, listed or published for them. `sellsites.on(site, db)`
 is the one check; the owner setting `sell_sites` (a list) overrides ON. Anything new that sells somewhere must ask it.
 

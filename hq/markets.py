@@ -28,8 +28,6 @@ M = [
     ("PartnerStack (SaaS programs)", "affiliate", "signup", [], "Recurring SaaS commissions."),
     ("TikTok Shop affiliate", "social_commerce_affiliate", "signup", [], "Needs a TikTok account that qualifies."),
     # ---- creators & channels
-    ("YouTube (AI channels, Shorts, book ads)", "content_monetization", "n8n", ["N8N_WEBHOOK_URL", "N8N_SHARED_SECRET"],
-     "Upload via n8n's YouTube node (OAuth inside n8n). Partner Program: 1,000 subs + 4,000 h or 10M Shorts views."),
     ("TikTok / Instagram Reels / Facebook", "content_monetization", "n8n", ["N8N_WEBHOOK_URL"], "Posting via n8n; Creator Rewards need 10k followers."),
     ("Free media: Cloudflare AI voices + images, Pollinations, Openverse, NASA, espeak", "content_monetization", "api", [],
      "Free voices, pictures and CC/public-domain media, no key (Cloudflare uses your existing key)."),
@@ -62,8 +60,6 @@ M = [
      "Apply at marketplace.walmart.com (needs a US business ID). Wholesale-sourced brand goods only, with invoices."),
     ("eBay (supplier dropshipping only)", "dropshipping", "signup", [],
      "eBay allows dropshipping only from WHOLESALE suppliers, never buying from another retailer like Amazon/Walmart."),
-    ("Sleep-sound music distribution (Spotify, Apple Music)", "content_monetization", "signup", [],
-     "Calm-sound tracks via a distributor (e.g. RouteNote's free tier); real royalties per stream, never fake plays."),
     ("Flashloop (premium AI video, voice, music)", "content_monetization", "signup", [],
      "Connected in your Claude app. Needs Flashloop credits: buy them only from the AI share of real revenue. See docs/flashloop.md."),
     ("Pinterest", "affiliate", "api", ["PINTEREST_TOKEN", "PINTEREST_BOARD_ID"], "Pins for books, printables, affiliate."),

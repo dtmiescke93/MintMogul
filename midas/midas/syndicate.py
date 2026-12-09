@@ -60,7 +60,6 @@ SITES = {
     "Walmart gaps (Assortment Growth)": ("api", {"dropshipping", "b2b_brokerage"},
                                         "WALMART_CLIENT_ID / SECRET; gaps sourced from wholesale, your yes per item.",
                                         "Referral fee only"),
-    "YouTube": ("n8n", {"content_monetization", "affiliate"}, "n8n workflow 4 posts approved videos.", "Free"),
     "TikTok / Reels / Facebook posts": ("n8n", {"content_monetization", "affiliate", "social_commerce_affiliate"},
                                         "n8n workflow 2.", "Free"),
     "Blog / review site (WordPress)": ("api", {"affiliate", "content_monetization", "lead_gen"},

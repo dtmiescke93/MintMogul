@@ -48,7 +48,7 @@ LINE_TERMS = {
     "service_arbitrage": ("done-for-you services", "agencies and small businesses"),
     "lead_gen": ("local lead generation niches", "local service businesses"),
     "b2b_brokerage": ("wholesale and sourcing deals", "B2B buyers"),
-    "content_monetization": ("faceless channel niches", "YouTube and TikTok"),
+    "content_monetization": ("blog and newsletter niches", "Blogs and beehiiv"),
 }
 # How the best TikTok Shop affiliates pick (from the creator videos): a product whose views are rising while few
 # creators post it beats a famous product 600 creators already push. High-ticket official shops (big brands) pay

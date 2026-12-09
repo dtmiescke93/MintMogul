@@ -56,8 +56,7 @@ AVENUE_SEEDS = {
     "service_arbitrage": ["outsource", "done for you"],
     "lead_gen": ["near me", "quotes for"],
     "b2b_brokerage": ["wholesale supplier for", "bulk"],
-    "content_monetization": ["faceless youtube channel ideas", "niche blog ideas", "faceless documentary channel niche",
-                             "sleep sounds spotify playlist"],
+    "content_monetization": ["niche blog ideas", "newsletter niche ideas"],
 }
 AVENUE_SEEDS["print_on_demand"] += ["two word sweatshirt", "personalized blanket", "new mom mug", "sticker pack",
                                      "funny sticker", "greeting card", "birthday card", "thank you card", "postcard set",
@@ -85,7 +84,7 @@ LINE_SCOUTS = {
     "service_arbitrage": ("Service Arbitrage Scout", ["agency", "smallbusiness"], "service arbitrage with AI"),
     "lead_gen": ("Lead Gen Scout", ["LeadGeneration", "smallbusiness"], "local lead generation business"),
     "b2b_brokerage": ("B2B Brokerage Scout", ["sourcing", "supplychain", "ecommerce"], "b2b sourcing broker"),
-    "content_monetization": ("Content & Channels Scout", ["NewTubers", "PartneredYoutube", "youtubers"], "faceless youtube channel niches"),
+    "content_monetization": ("Content Sites Scout", ["Blogging", "Newsletters", "juststart"], "niche blog and newsletter ideas"),
 }
 SEEDS = AVENUE_SEEDS["digital_products"]
 SUBS = ["Entrepreneur", "sidehustle", "smallbusiness", "passive_income", "juststart", "Etsy", "SaaS", "freelance",

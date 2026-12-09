@@ -15,7 +15,6 @@ HELD = {
     "tiktok": "TikTok Shop",
     "printify_popup": "Printify Pop-Up store",
     "storefront": "Northvale storefront (direct checkout)",
-    "youtube": "YouTube / Shorts / Reels channel studio",
 }
 
 # store and channel names used around the code -> the site key above
@@ -24,7 +23,7 @@ ALIASES = {"amazon kdp": "amazon", "kdp": "amazon", "amazon_kdp": "amazon", "ama
            "walmart": "walmart", "walmart creator": "walmart", "gumroad": "gumroad", "payhip": "payhip",
            "shopify": "shopify", "tiktok": "tiktok", "tiktok shop": "tiktok", "custom_integration": "printify_popup",
            "printify pop-up store": "printify_popup", "northvale storefront (direct)": "storefront",
-           "storefront": "storefront", "youtube": "youtube"}
+           "storefront": "storefront"}
 
 
 def key(name):

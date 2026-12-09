@@ -558,69 +558,8 @@ def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
 
 
 
-def test_channel_studio_makes_original_videos_that_wait_for_a_yes(tmp_path, monkeypatch):
-    import numpy as np
-    from midas import channels as C, config, n8n
-    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
-    monkeypatch.setenv("PUBLIC_URL", "https://midas.example")
-    from midas.db import DB
-    db = DB(tmp_path / "m.db", quiet=True)
-    a = C.soundscape({"rain": 1, "thunder": .5}, 8, 1)
-    assert a.shape == (8 * C.SR, 2) and 0.3 < np.abs(a).max() <= .61
-    calm = C.make_calm(db, recipe="ocean", hours=0.003, seed=3)
-    assert calm["status"] == "needs_yes" and calm["synthetic"] and not calm["made_for_kids"]
-    brain = lambda p: {"title": "Monday Mood", "hook": "Monday be like", "lines": ["Alarm", "Snooze", "Alarm again", "Coffee"], "tags": ["monday"]}
-    short = C.make_short(db, "comedy", "mondays", brain, seed=2)
-    assert short and short["seconds"] <= 60
-    assert C.make_short(db, "comedy", "x", lambda p: {"title": "Elon Musk cooks", "hook": "x", "lines": ["a", "b"]}) is None
-    assert n8n.handle(db, "video", {"n": 2})["videos"] == []                 # nothing goes out without the owner's yes
-    C.decide(db, short["id"], True)
-    C.decide(db, calm["id"], False)
-    vids = n8n.handle(db, "video", {"n": 2})["videos"]
-    assert [v["id"] for v in vids] == [short["id"]] and "/ch/" in vids[0]["video_url"] and vids[0]["shorts"]
-    assert n8n.handle(db, "video", {"n": 2})["videos"] == []                 # handed out once
-    assert not __import__("pathlib").Path(calm["file"]).exists()             # rejected video deleted
 
 
-
-
-
-def test_long_form_documentary_and_hook_testing(tmp_path, monkeypatch):
-    import wave as _w
-    import numpy as _np
-    from pathlib import Path
-    from midas import channels, config
-    from midas.db import DB
-    from midas.studio import freemedia
-    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
-    db = DB(tmp_path / "m.db", quiet=True)
-
-    def speak(text, out, voice=None):                      # a short fake voice track per part
-        p = Path(out).with_suffix(".wav")
-        with _w.open(str(p), "wb") as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
-            w.writeframes((_np.sin(_np.arange(16000) / 9) * 3000).astype("<i2").tobytes())
-        return str(p), "test"
-    monkeypatch.setattr(freemedia, "speak", speak)
-    monkeypatch.setattr(freemedia, "fetch", lambda *a, **k: None)
-    ch = next(c for c in channels.DEFAULT_CHANNELS if c["id"] == "doc_sea")
-
-    def brain(p):
-        return {"title": "The Incredible Engineering of the Lighthouse", "thumbnail_text": "LIGHT KEEPERS",
-                "hook": "Why did one tower stand for two hundred years when every other one fell?",
-                "chapters": [{"heading": f"Part {i}", "narration": "Builders stacked granite blocks that locked together.",
-                              "image_query": "old lighthouse", "source": "Wikipedia: Eddystone Lighthouse"} for i in range(8)],
-                "outro": "Which lighthouse should we cover next?", "tags": ["history"], "description": "A documentary."}
-    it = channels.make_documentary(db, ch, brain, seed=4)
-    assert it and it["long_form"] and it["status"] == "needs_yes" and Path(it["file"]).stat().st_size > 20_000
-    assert "Eddystone" in it["description"] and Path(it["thumbnail"]).exists() and it["seconds"] >= 9
-    assert channels.make_documentary(db, ch, lambda p: {"title": "x", "chapters": []}) is None     # thin script refused
-    q = channels.queue(db)                                  # hook testing picks the style with the most views
-    q += [{"id": f"h{i}", "channel": "comedy", "status": "uploaded", "hook_style": s, "views": v}
-          for i, (s, v) in enumerate([("question", 900), ("question", 1100), ("question", 1000),
-                                      ("number", 50), ("number", 70), ("number", 60)])]
-    channels._save_queue(db, q)
-    assert channels.best_hook_style(db) == "question"
 
 
 

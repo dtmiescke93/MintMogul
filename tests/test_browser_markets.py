@@ -77,9 +77,3 @@ def test_tool_hunter_keeps_only_permissive_active_repos(monkeypatch, tmp_path):
     assert "status: candidate" in note and "voice for channels" in note and (tmp_path / "kb" / "Tools.base").exists()
 
 
-def test_trend_seeds_reach_the_channels(tmp_path):
-    from midas.db import DB
-    from midas import channels, n8n
-    db = DB(tmp_path / "m.db", quiet=True)
-    assert n8n.handle(db, "trend_seed", {"seeds": [{"name": "Rain Diaries", "format": "60s rain + one calm line", "hashtag": "#RainDiaries", "channel": "calm"}]})["saved"] == 1
-    assert channels.topics(db)[0].startswith("Rain Diaries")

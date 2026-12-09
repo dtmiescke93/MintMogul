@@ -477,8 +477,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(500, {"error": str(e)})
         if u.path.startswith("/files/") or u.path.startswith("/pub/"):
             return self._serve_build_file(u.path)
-        if u.path.startswith("/ch/"):
-            return self._serve_channel_file(u.path)
         if u.path == "/login":
             if _dashboard_password() and self._auth():
                 return self._redirect("./")
@@ -556,30 +554,6 @@ class Handler(BaseHTTPRequestHandler):
         ctype = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".json": "application/json",
                  ".wav": "audio/wav"}.get(f.suffix, "application/octet-stream")
         return self._send(200, f.read_bytes(), ctype)
-
-    def _serve_channel_file(self, path):
-        """/ch/<token>/<file>: an APPROVED channel video (or its thumbnail) for n8n to upload. Streamed in chunks,
-        because long calm videos are hundreds of MB."""
-        from . import channels
-        parts = path.strip("/").split("/")
-        if len(parts) != 3 or not _re.match(r"^[\w-]{20,}$", parts[1]) or not _re.match(r"^[\w.-]+\.(mp4|png)$", parts[2]):
-            return self._send(404, {"error": "not found"})
-        item = next((i for i in channels.queue(get_db()) if i.get("token") == parts[1]
-                     and i["status"] in ("approved", "sent")), None)
-        f = Path(item["file"] if parts[2].endswith(".mp4") else item.get("thumb") or "") if item else None
-        if not f or f.name != parts[2] or not f.is_file():
-            return self._send(404, {"error": "not found"})
-        size = f.stat().st_size
-        self.send_response(200)
-        self.send_header("Content-Type", "video/mp4" if f.suffix == ".mp4" else "image/png")
-        self.send_header("Content-Length", str(size))
-        self.end_headers()
-        with f.open("rb") as fh:
-            while True:
-                chunk = fh.read(1 << 20)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
 
     def _hook(self, action):
         """n8n -> MIDAS. Only HMAC-signed requests are accepted (shared secret N8N_SHARED_SECRET)."""
