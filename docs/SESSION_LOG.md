@@ -18,3 +18,4 @@ Same idea as claude-mem (thedotmack/claude-mem), kept in the repo so cloud sessi
   (needs a local machine; this sandbox has no package installs); revisit when the owner has a PC.
 - Waiting: research deploy + audit (AI keys, first research run).
 - Audit 2026-12-09: 30 keys connected, brain OK via router; eBay API 401, Printify create 403; research deploy pending.
+- Deployed 4dc98f5 at 2026-12-09 13:10 UTC (research teams live; first run right after deploy, then midnight/6/noon/6 Central).
