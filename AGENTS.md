@@ -124,4 +124,9 @@ pre-scan. Pages that never help are never kept.
 All search options, none skipped: `research_teams._search` asks Google's and Bing's pages (robots permitting) plus
 `hq.browser.search_all` = every configured keyed API (`hq.searchpool.search_every`, each within its free cap) plus
 DuckDuckGo and Mojeek; results are interleaved by rank. Per-engine totals: setting `search_engine_counts`.
+Next-winners team (`midas/next_winners.py`, runs at the end of every research slot): TREND SCOUT (research history
+momentum + early lists: movers, new releases, most wished, trends), EARLY SIGNALS (8 searches on what's next, every
+search option, names only if in page text), DEMAND CHECKER (stores x momentum x early lists x web, bonus for rising
+but not crowded), JUDGE (council, may only pick found candidates). Saves `next_winners` (products + companies),
+adds top 3 to the research focus, writes a lesson. Advice only.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

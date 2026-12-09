@@ -329,9 +329,14 @@ async function researchPage() {
   const cats = `<section class="card panel"><div class="panel-h"><div><h2>Categories</h2><div class="sub">Every department is an option. Tap to switch one on or off; 8 are read per run, all of them every day.</div></div><button class="btn sm ghost" id="catall">All</button></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px">${(d.categories || []).map(c => `<button class="chip ${c.on ? "live" : "draft"}" data-cat="${c.slug}" style="cursor:pointer">${esc(c.name)}</button>`).join("")}</div></section>`;
   const cross = (d.cross || []).length ? `<section class="card panel"><h2>Cross-store winners</h2><div class="sub">Selling on 2+ stores: the strongest signal</div><ul>${d.cross.map(c => `<li><b>${esc(c.product)}</b> <span class="muted">${esc(c.sites.join(", "))}</span></li>`).join("")}</ul></section>` : "";
+  const nw = d.next_winners || {};
+  const next = (nw.products || []).length ? `<section class="card panel"><div class="panel-h"><h2>Next winners</h2><span class="muted">${esc(nw.at || "")} · ${nw.candidates || 0} candidates checked</span></div>
+    <div class="sub">The next-winners bots: rising products and fast-growing companies to sell next</div>
+    <ul>${nw.products.map(p => `<li><b>${esc(p.product)}</b> <span class="muted">${esc((p.stores || []).join(", "))}</span><div class="sub">${esc(p.why_now || "")}${p.first_step ? ` · Next: ${esc(p.first_step)}` : ""}</div></li>`).join("")}</ul>
+    ${(nw.companies || []).length ? `<b>Companies / brands growing fast</b><ul>${nw.companies.map(c => `<li><b>${esc(c.name)}</b> <span class="muted">${esc(c.why || "")}</span></li>`).join("")}</ul>` : ""}</section>` : "";
   const sites = Object.keys(names).filter(k => d.sites[k]);
   if (!sites.length) return head + cats + `<section class="card panel"><div class="empty">No research yet. It runs at the next slot.</div></section>`;
-  return head + cats + cross + sites.map(k => { const s = d.sites[k], top = (d.sellers || {})[k] || [];
+  return head + cats + next + cross + sites.map(k => { const s = d.sites[k], top = (d.sellers || {})[k] || [];
     const proven = (s.proven || []).map(x => `<li>${esc(x.product)} ${chip(x.confidence)}</li>`).join("") || L(s.winning_products);
     const tr = (s.trends || []).filter(t => t.state !== "steady").slice(0, 6).map(t => `<li>${esc(t.product)} <span class="chip ${t.state === "fading" ? "draft" : "live"}">${t.state}</span></li>`).join("");
     return `<section class="card panel"><div class="panel-h"><h2>${names[k]}</h2><span class="muted">${ago(s.ts)} · ${(s.sources || []).length} pages</span></div>

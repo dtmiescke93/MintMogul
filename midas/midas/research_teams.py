@@ -601,7 +601,16 @@ def tick(db, channel=None, **kw):
     if "scan_map" not in kw:
         kw["scan_map"] = scan_check(db)                      # scan before the scan: which sites let bots in
     sites = [run_site(db, ch, **kw) for ch in CHANNELS]
-    return {"sites": sites, "cross": synthesize(db, sites)}
+    cross = synthesize(db, sites)
+    nxt = None
+    try:
+        from . import next_winners                            # the next-winners team works on what was just found
+        nxt = next_winners.tick(db, search=kw.get("search"), read=kw.get("extract") and
+                                (lambda urls, q, d=None: kw["extract"](urls, q)), ask=kw.get("ask_json"),
+                                council_ask=kw.get("council_ask"))
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "next_winners", f"skipped: {str(e)[:100]}")
+    return {"sites": sites, "cross": cross, "next": nxt}
 
 
 LIST_LABEL = {"bestseller": "best seller", "mover": "top selling mover", "wished": "most wished for",
@@ -796,6 +805,7 @@ def brief(db):
             "blocked": sorted(db.get_setting("blocked_hosts") or []),
             "scan_map": db.get_setting("scan_map") or {},
             "engines": db.get_setting("search_engine_counts") or {},
+            "next_winners": db.get_setting("next_winners") or {},
             "useful_sources": [{"host": _robots().host(d["url"]), "title": d["title"], "hits": d["hits"],
                                 "channel": d["channel"]} for d in discovered(db, None, 15)],
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),
