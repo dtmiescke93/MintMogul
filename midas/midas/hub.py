@@ -43,37 +43,6 @@ def _since(days, offset=0):
     return time.time() - (days * (offset + 1)) * DAY if days else 0
 
 
-def _storefront_rows(real, lo, hi, path=None):
-    """Money taken by the storefront's own checkout (MintMogul's ledger, a separate database), shaped like MIDAS
-    ledger rows so it shows up as its own store. Read-only; missing database = nothing."""
-    path = Path(path or Path(os.environ.get("MINTMOGUL_DATA") or Path(__file__).resolve().parents[2] / "var") / "mintmogul.db")
-    if not path.exists():
-        return []
-    out = []
-    try:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
-        con.row_factory = sqlite3.Row
-        try:
-            for r in con.execute("""SELECT l.ts, l.kind, l.amount, l.memo, p.slug FROM ledger l
-                                    LEFT JOIN products p ON p.id=l.product_id WHERE l.simulated=?""", (0 if real else 1,)):
-                try:
-                    ts = datetime.fromisoformat(str(r["ts"])).timestamp()
-                except ValueError:
-                    continue
-                if not (lo <= ts < hi):
-                    continue
-                kind = "revenue" if r["kind"] in ("revenue", "refund") else "fee"
-                item = (r["slug"] or "").replace("-", " ") or "storefront item"
-                verb = "reversed" if r["kind"] == "refund" else "sale"
-                out.append({"ts": ts, "kind": kind, "amount": float(r["amount"] or 0), "note": f"storefront {verb}: {item}",
-                            "product_id": None, "name": None, "avenue": None, "channel": "storefront"})
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return []
-    return out
-
-
 def _store_of(r, real):
     return _name(earnings._source(r["note"])) if real or (r["channel"] == "storefront") else _practice_store(r)
 
@@ -85,7 +54,6 @@ def _money(db, days, real, offset=0):
     rows = [dict(r) for r in db.q("""SELECT l.ts, l.kind, l.amount, l.note, l.product_id, p.name, p.avenue, p.channel
                    FROM ledger l LEFT JOIN products p ON p.id=l.product_id
                    WHERE l.simulated=? AND l.ts>=? AND l.ts<?""", (0 if real else 1, lo, hi))]
-    rows += _storefront_rows(real, lo, hi)
     stores, costs = {}, 0.0
     for r in rows:
         amt = float(r["amount"] or 0)
@@ -125,20 +93,6 @@ def _pod_kinds():
     bps = podcatalog._load().get("blueprints") or []
     n = sum(1 for k in podcatalog.KINDS if podcatalog._candidates(bps, k)) if bps else 0
     return n or len(podcatalog.KINDS)
-
-
-def _storefront_status():
-    try:
-        import tomllib
-        pol = tomllib.loads((Path(__file__).resolve().parents[2] / "policy.toml").read_text())
-        live = bool(pol.get("live_payments") or (pol.get("autonomy") or {}).get("live_payments"))
-    except Exception:  # noqa: BLE001
-        live = False
-    if not os.environ.get("MINTMOGUL_PAY_TO_EVM"):
-        return "Needs your wallet address"
-    if (os.environ.get("MINTMOGUL_X402_NETWORK") or "eip155:84532") in ("eip155:84532", "eip155:11155111", "base-sepolia"):
-        return "On a test network (no real money)"
-    return "Live" if live else "Off until you say go"
 
 
 def stores(db, days=7, real=True, money=None, tr=None):
@@ -195,8 +149,6 @@ def sources(db, days=7, real=True, money=None, tr=None):
         ("Printify", 0, ("Connected" if _secret("PRINTIFY_SHOP_ID") else "Needs shop ID") if _secret("PRINTIFY_TOKEN")
          else "Not set up", f"Prints and ships {_pod_kinds()} kinds of products in the US. Sales show under the store "
                             "the buyer paid on."),
-        ("Northvale storefront (direct)", None, _storefront_status(),
-         "Direct checkout for digital products and APIs (paid in USDC to your wallet)."),
     ]
     from . import sellsites
     rows, seen = [], set()

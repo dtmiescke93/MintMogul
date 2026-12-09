@@ -1,4 +1,4 @@
-"""Goldloop sector overseers: one agent per sector, every day, looped into the Goldloop cycle.
+"""MIDAS sector overseers: one agent per sector, run on request (assistant "sectors" tool).
 
 Each overseer reads its sector's real numbers, checks them against rules, pulls the few levers it is allowed to
 pull alone, and the chief of staff (one free-brain call for all sectors) writes each sector's next moves.
@@ -7,15 +7,12 @@ Reports go to the status page, the morning page and the assistant ("sectors" too
   sector      watches                                       may do alone (everything else is a recommendation)
   products    ideas, launches, sales by line, each line     nothing (the engine + guardrails act)
               scout's ideas this week (18 line scouts)
-  books       builds, KDP quota, quality                    nothing
+  digital     software tools + printables live              nothing
   affiliate   programs live, affiliate content, clicks      nothing
   channels    videos, approvals, subscribers, payout goals  more videos where audiences grow, fewer where not
   ads         wallet (20% of profit), spend, ROAS           nothing beyond the ad team's own rules
   research    scans, lessons, tool candidates               nothing
-  mintmogul   AI-to-AI sales, approvals                     nothing
   money       revenue, profit kept (80%), growth fund       nothing
-  freelance   jobs found, proposals, bids, deliveries, pay  nothing (bids/deliveries wait for your yes unless
-                                                            you turn on Freelancer.com auto-bid)
 Nothing here spends money, publishes, or changes your ad share.
 """
 import json
@@ -52,9 +49,8 @@ def collect(mdb, status=None):
                      "scout_ideas_7d": {r["avenue"]: r["n"] for r in mdb.q(
                          "SELECT avenue, COUNT(*) n FROM opportunities WHERE source LIKE 'scout:%' AND created>? GROUP BY avenue", (week,))},
                      "lines_selling": len([r for r in lines if r["revenue"] > 0])}
-    s["books"] = {"builds_7d": int(_one(mdb, "SELECT COUNT(*) n FROM builds WHERE created>?", week).get("n") or 0)
-                  if _has(mdb, "builds", "created") else None,
-                  "digital_live": int(_one(mdb, "SELECT COUNT(*) n FROM products WHERE avenue IN ('digital_products','saas_micro_tools') AND status!='killed'").get("n") or 0)}
+    s["digital"] = {"live": int(_one(mdb, "SELECT COUNT(*) n FROM products WHERE avenue IN ('digital_products','software_tools') "
+                                      "AND status NOT IN ('killed','rejected')").get("n") or 0)}
     try:
         from hq import markets
         mk = markets.status()
@@ -87,15 +83,6 @@ def collect(mdb, status=None):
         pass
     s["research"] = {"lessons": len(kb), "lessons_7d": len([r for r in kb if r.get("learned", "") >= time.strftime("%Y-%m-%d", time.localtime(week))]),
                      "pending_lessons": len([r for r in kb if r.get("pending")])}
-    mm = ((status.get("businesses") or {}).get("mintmogul") or {}).get("pnl") or {}
-    s["mintmogul"] = {"revenue": mm.get("revenue", 0), "net_profit": mm.get("net_profit", 0),
-                      "up": not ((((status.get("businesses") or {}).get("mintmogul") or {}).get("health") or {}).get("error"))}
-    try:
-        from hq import freelance
-        mmdb = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "mintmogul.db"
-        s["freelance"] = freelance.summary(mmdb) if mmdb.exists() else {"pipeline": {}, "earned": 0}
-    except Exception:
-        s["freelance"] = {"pipeline": {}, "earned": 0}
     rev24 = float(_one(mdb, "SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue' AND simulated=0 AND ts>?", day).get("s") or 0)
     comp = status.get("company") or {}
     share = s["ads"]["ad_share_of_profit"]
@@ -117,7 +104,7 @@ def check(s):
     f = {k: [] for k in s}
     p = s["products"]
     if p["queued_ideas"] < 5:
-        f["products"].append("Idea queue is low: the scout should run (Actions > Goldloop scout).")
+        f["products"].append("Idea queue is low: the scout should run (the research teams refill it).")
     try:
         from hq.scout import LINE_SCOUTS
         quiet = [LINE_SCOUTS[a][0] for a in LINE_SCOUTS if not p.get("scout_ideas_7d", {}).get(a)]
@@ -130,8 +117,8 @@ def check(s):
         pass
     if p["by_line"] and not p["lines_selling"]:
         f["products"].append("No product line has a real sale yet: keep everything on free channels.")
-    if (s["books"].get("builds_7d") or 0) == 0:
-        f["books"].append("No book built this week.")
+    if not s["digital"]["live"]:
+        f["digital"].append("No digital product is live yet: publish the ready files (Needs you).")
     if s["affiliate"]["programs_waiting_on_you"] and not s["affiliate"]["programs_live"]:
         f["affiliate"].append("No affiliate program connected yet: join Amazon Associates first (AMAZON_ASSOC_TAG).")
     c = s["channels"]
@@ -145,19 +132,8 @@ def check(s):
             f["channels"].append(f"{a['channel']} on {a['platform']} qualifies for {best['program']}: apply now.")
         elif best:
             f["channels"].append(f"{a['channel']} {a['platform']}: {best['pct']}% of {best['program']} ({a['growth_7d']:+} this week).")
-    fp = s.get("freelance", {}).get("pipeline", {})
-    if fp.get("needs_yes", 0) >= 5:
-        f["freelance"].append(f"{fp['needs_yes']} freelance proposals wait for your yes (MintMogul approvals).")
-    if fp.get("send_yourself"):
-        f["freelance"].append(f"{fp['send_yourself']} approved proposals are ready for you to paste on their site.")
-    if fp.get("deliver_now"):
-        f["freelance"].append(f"{fp['deliver_now']} approved deliveries are ready to send to clients.")
-    if not os.environ.get("FREELANCER_OAUTH_TOKEN"):
-        f["freelance"].append("Add FREELANCER_OAUTH_TOKEN so approved Freelancer.com bids go out by themselves.")
     if s["research"]["pending_lessons"]:
         f["research"].append(f"{s['research']['pending_lessons']} lessons wait for a free AI brain: add a GEMINI_API_KEY.")
-    if not s["mintmogul"]["up"]:
-        f["mintmogul"].append("MintMogul is not answering its health check.")
     return f
 
 

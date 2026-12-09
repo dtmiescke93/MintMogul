@@ -1,8 +1,6 @@
-"""Goldloop, one loop: MintMogul (AI-to-AI storefront) + MIDAS (kids' books, Wigglebee Books) + the Goldloop cycle (hq/).
-
-Closed loop: both run forever; if either crashes it is restarted with backoff, and a hung MIDAS dashboard
-(no answer for 3 checks) is restarted too. MintMogul keeps the public port (Fly health check /health);
-MIDAS serves its dashboard on 8787 (reachable from the internet only when DASHBOARD_PASSWORD is set).
+"""Supervisor: runs MIDAS forever (restart with backoff if it crashes; a hung dashboard, no answer for 3 checks,
+is restarted too). MIDAS serves the public address and its dashboard on 8787 (Fly health check /health; reachable
+from the internet only when DASHBOARD_PASSWORD is set). Optional: the SEO data service when its login is set.
 """
 import os
 import signal
@@ -14,7 +12,6 @@ import urllib.request
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIDAS_PORT = os.environ.get("MIDAS_PORT", "8787")
 PROCS = {
-    "mintmogul": [sys.executable, "-m", "mintmogul", "run"],
     "midas": [sys.executable, os.path.join(HERE, "midas", "run.py"), "--port", MIDAS_PORT],
 }
 # MintMogul's own SEO data service (DataForSEO-compatible), only once its login is set. Listens on this machine only:

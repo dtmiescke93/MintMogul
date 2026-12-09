@@ -17,7 +17,7 @@ def _keys(monkeypatch, **vals):
 def test_feeds_cover_every_channel_midas_sells_on():
     channels = " ".join(f["channel"] for f in bs.FEEDS.values())
     for c in ("Walmart", "Amazon", "Etsy", "eBay", "TikTok", "Google Shopping", "Pinterest", "Redbubble", "Gumroad",
-              "Facebook", "KDP", "Best Buy"):
+              "Facebook", "Best Buy"):
         assert c in channels
     assert all(f["kind"] in ("api", "assist", "via market_intel") for f in bs.FEEDS.values())
 

@@ -1,11 +1,11 @@
 # Project state: read this first (updated 2026-12-09)
 
-Every Claude session working on MintMogul / MIDAS reads this before acting, and updates it before finishing when
+Every Claude session working on MIDAS reads this before acting, and updates it before finishing when
 something here changes (keys, accounts, decisions, open items). It is the project's long-term memory: chat sessions
 get summarized and forget details; this file doesn't.
 
 ## Owner
-Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Software: Goldloop (runs MIDAS + MintMogul).
+Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Software: MIDAS (the repo and Fly app keep the old name mintmogul).
 
 ## Keys and accounts (owner confirmed; server audit 2026-12-09)
 - Owner: all his API keys are GitHub secrets (2026-12-09). Don't ask again; check with the read-only audit (branch
@@ -40,7 +40,16 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   TopDawg (Walmart integration). Ask each: Walmart allowed? blind ship? feed/API with UPC + stock? order/tracking flow?
 
 ## What runs (see AGENTS.md for detail)
-- Selling sites ON: Walmart, Amazon, eBay, Etsy. Everything else ON HOLD (kept, re-addable): midas/sellsites.py.
+- Selling sites ON: Walmart, Amazon, eBay, Etsy + Gumroad and Payhip for digital products (owner 2026-12-09).
+  Everything else ON HOLD (kept, re-addable): midas/sellsites.py.
+- REMOVED from the code (owner 2026-12-09; git history keeps it): Goldloop cycle (hq/loop + 12 modules), brand line
+  (coffee/candles), white label, books (KDP line, book factory/studio, Wigglebee store pages, Lulu, faith books, book
+  ad team), MintMogul (package, x402 storefront, Moltbook team, freelance desk). MIDAS now serves the public address
+  (fly.toml http_service -> 8787; old /midas/ links redirect).
+- Digital products (midas/midas/digital.py, every 6 h): 15 tested software tools in midas/catalog (moved from
+  MintMogul, Northvale Commercial License) zipped after their own tests pass; printables (planners, budgets,
+  trackers, logs, checklists) drawn as PDFs. Gumroad/Payhip have no create API: files + copy ready, a "Publish ..."
+  task goes to Needs you; Etsy printables become draft listings once the Etsy key is in.
 - Restock finder (midas/restock.py): every 90 min; $5 min profit ($2.50 for scarce high-demand + 100+ units);
   out-of-stock pages at Walmart's price, in-stock top sellers $3 under; market-following + weekly sales tuning;
   anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,
@@ -51,8 +60,7 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   seller tracking, cross-store winners that grow the focus list; store lists (Amazon best sellers/movers/wished/new,
   Walmart best sellers + stock status -> restock_leads, eBay sold counts, Etsy bestsellers, Google Trends, Slickdeals). Free by default (searches + page reads on our Fly server); paid search only if research_budget_usd > 0. Only popular, high-demand products count. Dashboard:
   Research page.
-- Brand line (Northvale Coffee Co / Candle Company + mugs, tumblers, pet) via Printify; affiliate Top 10s on FB/IG/
-  Pinterest.
+- Affiliate Top 10s on FB/IG/Pinterest (drafts while those platforms are on hold).
 
 ## Owner rules (never break)
 Keys only in GitHub secrets, never in chat or code. Never log in for him or handle passwords/2FA. Nothing public or
@@ -69,5 +77,8 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 ## Open items
 - Owner: LLC + new EIN + S-Corp election; Walmart application; distributor applications; eBay seller activation
   (and Save on the eBay Marketplace Account Deletion page).
-- Claude: verify research output + AI brain on the server (audit); distributor order routing + tracking upload to
+- Owner: decide on a bigger Fly machine (CPU throttled: shared-cpu-2x $13.39/mo or performance-1x $33/mo);
+  upgrade Oracle to Pay As You Go so the free-server grab can succeed; publish the digital products (Needs you).
+- Claude: retune job timings if the owner says yes (prices 3-4x/day, scouts weekly, Top 10s + comment replies off);
+  verify research output + AI brain on the server (audit); distributor order routing + tracking upload to
   Walmart; customer-message auto-replies; profit tracker; speed up midas/tests/test_midas.py (CI near its limit).

@@ -22,8 +22,8 @@ def test_markets_registry_reports_what_is_missing(monkeypatch):
     monkeypatch.setenv("GUMROAD_TOKEN", "x")
     st = {m["name"]: m for m in markets.status()}
     assert st["Gumroad"]["state"] == "live" and st["Etsy"]["state"] == "add keys"
-    assert st["Amazon KDP (paperbacks)"]["state"] == "needs you"
-    assert len(markets.M) >= 25
+    assert st["Payhip / Lemon Squeezy / Whop"]["state"] == "needs you"
+    assert len(markets.M) >= 20 and not any("KDP" in m[0] or "Lulu" in m[0] for m in markets.M)
 
 
 def test_browser_prefers_google_then_free_engines(monkeypatch, tmp_path):

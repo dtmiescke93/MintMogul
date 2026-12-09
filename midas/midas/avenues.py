@@ -300,7 +300,7 @@ MARKETPLACES = {
     "content_monetization": ["YouTube", "TikTok", "Blog", "beehiiv"],
     "ai_services": ["Fiverr", "Upwork", "Contra", "Own site"],
     "saas_micro_tools": ["Chrome Web Store", "Product Hunt", "AppSumo", "Own site"],
-    "software_tools": ["Gumroad", "Payhip", "Lemon Squeezy"],
+    "software_tools": ["Gumroad", "Payhip"],
     "lead_gen": ["Local landing pages", "Google Business guides", "Lead marketplaces"],
     "stock_assets": ["Adobe Stock", "Creative Market", "Envato", "Freepik", "Etsy"],
     "prompts_and_ai_tools": ["PromptBase", "Gumroad", "Etsy", "n8n templates"],

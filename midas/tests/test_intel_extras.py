@@ -12,7 +12,7 @@ def test_calendar_dates_and_deadlines():
     assert ev["Easter"] == dt.date(2026, 4, 5) and ev["Father's Day"] == dt.date(2026, 6, 21)
     up = lc.upcoming(dt.date(2026, 12, 1), 60)
     xmas = next(e for e in up if e["event"] == "Christmas")
-    assert xmas["build_by"]["print_on_demand"] == "2026-12-04" and xmas["build_by"]["kdp_books"] == "2026-11-13"
+    assert xmas["build_by"]["print_on_demand"] == "2026-12-04" and xmas["build_by"]["digital_products"] == "2026-12-11"
     week = lc.this_week(dt.date(2026, 12, 1))
     assert any(t["event"] == "Christmas" and t["channel"] == "print_on_demand" for t in week)
 

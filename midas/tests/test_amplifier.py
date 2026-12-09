@@ -74,9 +74,7 @@ def test_spinoffs_for_winners_but_not_books(tmp_path, monkeypatch):
     from midas import council
     monkeypatch.setattr(council, "providers", lambda: [])
     mug = db.insert("products", name="Retro Camping Mug", avenue="print_on_demand", niche="camping", status="live", price=18)
-    book = db.insert("products", name="Dino Coloring Book", avenue="kdp_books", niche="dinosaurs", status="live")
     assert amplifier.spinoffs(db, mug) == 3 and amplifier.spinoffs(db, mug) == 0        # once per 14 days
-    assert amplifier.spinoffs(db, book) == 0
     rows = db.q("SELECT title,source,status FROM opportunities")
     assert len(rows) == 3 and all(r["source"] == "spinoff" and r["status"] == "queued" for r in rows)
 

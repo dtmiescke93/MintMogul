@@ -354,38 +354,8 @@ class Reach(unittest.TestCase):
             organic.record_action(p, d, "marketplace", 1, rng, marketplace=m)
 
 
-class Studio(unittest.TestCase):
-    """Kids books, covers, listings, videos and print fulfillment."""
-
-    @classmethod
-    def setUpClass(cls):
-        import tempfile
-        from midas.studio import factory
-        cls.tmp = Path(tempfile.mkdtemp())
-        cls.books = {k: factory.build_book(k, "things that go", pages=24, seed=11, out_dir=cls.tmp / k)
-                     for k in ("toddler_coloring", "mazes", "abc_tracing", "dot_to_dot", "activity_mix", "journal")}
-
-    def test_pdfs_are_valid_and_kdp_sized(self):
-        import re as _re
-        for k, b in self.books.items():
-            pdf = (Path(b["dir"]) / "interior.pdf").read_bytes()
-            self.assertTrue(pdf.startswith(b"%PDF-1.4") and pdf.rstrip().endswith(b"%%EOF"), k)
-            count = int(_re.search(rb"/Type /Pages /Kids \[.*?\] /Count (\d+)", pdf, _re.S).group(1))
-            self.assertEqual(count, b["pages"])
-            self.assertGreaterEqual(count, 24)            # KDP minimum
-            self.assertEqual(count % 2, 0)
-            self.assertIn(b"/MediaBox [0 0 612.00 792.00]", pdf)   # 8.5 x 11 in
-            cov = b["listing"]["covers"]["kdp"]
-            self.assertAlmostEqual(cov["width_in"], 0.25 + 17 + b["pages"] * 0.002252, places=3)
-            self.assertAlmostEqual(cov["height_in"], 11.25, places=3)
-
-
-
-
-    def test_png_writer(self):
-        png = (Path(self.books["mazes"]["dir"]) / "cover_front.png").read_bytes()
-        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
-
+class KidsRules(unittest.TestCase):
+    """Ads and products aimed at families follow the kids' rules (no pester-power, no franchise characters)."""
 
     def test_kids_ad_rules(self):
         self.assertFalse(guardrails.check_ad("Hey kids!", "Ask your mom to buy it")[0])
@@ -539,10 +509,10 @@ def test_starter_ad_money_is_capped_focused_and_one_time():
 
 
 def test_n8n_bridge_is_signed_and_feeds_the_loop(monkeypatch):
-    """Only correctly signed n8n calls are accepted; email sales book once; organic results teach the ad team."""
+    """Only correctly signed n8n calls are accepted; email sales book once; organic results land on the product."""
     import hashlib
     import hmac as _h
-    from midas import adteam, n8n, sales_sync
+    from midas import n8n, sales_sync
     db, eng = fresh()
     monkeypatch.setattr(n8n.config, "secret", lambda k, d=None: {"N8N_SHARED_SECRET": "s3cret", "PUBLIC_URL": "https://m.example"}.get(k, d))
     body = b'{"sale_id":"gmail-1","title":"Ocean Coloring Book","amount":4.5,"channel":"etsy"}'
@@ -555,7 +525,7 @@ def test_n8n_bridge_is_signed_and_feeds_the_loop(monkeypatch):
     assert n8n.handle(db, "sale", _j.loads(body))["duplicate"]
     assert not n8n.handle(db, "sale", {"title": "x", "amount": 3})["ok"]          # no id -> refused (no double counts)
     n8n.handle(db, "post_result", {"angle": "gift", "views": 1000, "clicks": 30, "product_id": pid})
-    assert adteam._state(db)["angles"]["gift"]["clicks"] > 0
+    assert _j.loads(db.one("SELECT data FROM products WHERE id=?", (pid,))["data"])["org_stats"]["n8n"]["clicks"] == 30
     assert n8n.handle(db, "nope", {})["ok"] is False
 
 
@@ -570,16 +540,12 @@ def test_n8n_videos_ideas_and_backup(monkeypatch, tmp_path):
     from midas import n8n
     db, eng = fresh()
     monkeypatch.setattr(n8n.config, "secret", lambda k, d=None: {"N8N_SHARED_SECRET": "s", "PUBLIC_URL": "https://m.example"}.get(k, d))
-    db.insert("builds", build_id="bX", product_id=0, token="tok123", kind="story_coloring", title="Space Pals", pages=30, dir=str(tmp_path),
-              status="ready", listing=_j.dumps({"description": "Big easy pages", "keywords": ["space", "kids"]}),
-              videos=_j.dumps([{"file": "ad_916.mp4", "ratio": "9:16", "seconds": 15, "hook": "Blast off!"},
-                               {"file": "ad_45.mp4", "ratio": "4:5", "seconds": 15}]))
-    v = n8n.handle(db, "video", {"n": 2})["videos"]
-    assert len(v) == 1 and v[0]["video_url"] == "https://m.example/pub/tok123/ad_916.mp4" and v[0]["title"].endswith("#shorts")
-    assert n8n.handle(db, "video", {})["videos"] == []                               # each video uploaded once
+    db.insert("builds", build_id="bX", product_id=0, token="tok123", kind="printable", title="Space Pals", pages=8,
+              dir=str(tmp_path), status="ready", listing="{}", videos="[]")
+    assert n8n.handle(db, "video", {"n": 2})["videos"] == []                         # book ad shorts are gone
     r = n8n.handle(db, "demand", {"terms": [{"term": "dinosaur", "count": 9}, {"term": "spiderman", "count": 50}, {"term": "x", "count": 3}],
                                   "source": "reddit"})
-    assert r["ideas"] == ["Dinosaur Coloring Book for Kids"]                         # brand blocked, junk skipped
+    assert r["ideas"] == ["Dinosaur Printable Planner"]                              # brand blocked, junk skipped
     assert n8n.handle(db, "demand", {"terms": [{"term": "dinosaur", "count": 9}]})["ideas"] == []   # no duplicates
     b = n8n.handle(db, "backup", {})
     assert b["ok"] and b["filename"].startswith("midas-backup-")
@@ -1066,11 +1032,11 @@ def test_replica_engine_mines_every_line_and_feeds_makers(tmp_path):
         site = q.split()[0].replace("site:", "")
         return [{"url": f"https://{site}/r/{i}", "snippet": f"{t} ({site} review)"} for i, t in enumerate(texts[key])]
     assert all(p[0] != "saas_micro_tools" for p in RP._pairs(db))                   # app clones locked before revenue
-    db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("kdp_books", "coloring book for adults")))
+    db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("digital_products", "printable budget planner")))
     r = RP.scout(db, per_run=1, search=search)
     o = db.one("SELECT * FROM opportunities WHERE id=?", (r["opportunities"][0],))
     b = json.loads(o["data"])["fix_brief"]
-    assert o["avenue"] == "kdp_books" and "Thin paper, ink bleeds through" in b["fixes"] and b["evidence"][0]["quotes"][0]["url"].startswith("https://")
+    assert o["avenue"] == "digital_products" and "Thin paper, ink bleeds through" in b["fixes"] and b["evidence"][0]["quotes"][0]["url"].startswith("https://")
     prod = {"name": o["title"], "niche": o["niche"], "avenue": o["avenue"], "data": json.dumps({"fix_brief": b})}
     assert "bleeds through" in RP.listing_lines(prod)
     db.set_setting("replica_cursor", [p for p in RP._pairs(db)].index(("real_estate", "we buy houses company")))

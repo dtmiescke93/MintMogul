@@ -142,7 +142,7 @@ if pt:
                                  "created": o.get("created_at")} for o in get(f"https://api.printify.com/v1/shops/{sid}/orders.json?limit=10", h).get("data", [])])
 
 section("Public routes")
-base = "http://127.0.0.1:8080"
+base = "http://127.0.0.1:8787"
 for p in ("/", "/books/", "/midas/login", "/robots.txt"):
     def hit(p=p):
         try:

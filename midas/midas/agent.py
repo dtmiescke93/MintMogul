@@ -618,61 +618,6 @@ def t_hunt_line(line):
     return [{"hunter": h["hunter"], "products": h["products"]} for h in hunters.hunt_line(line)]
 
 
-def _mm_db():
-    import os
-    from pathlib import Path
-    return Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "mintmogul.db"
-
-
-def t_freelance(status=""):
-    """MintMogul's freelance desk: jobs found, proposals waiting for your yes, bids, wins, deliveries, earnings."""
-    _scout()
-    import sqlite3
-    from hq import freelance
-    con = freelance._db(_mm_db())
-    q = "SELECT id, site, title, url, score, budget, status, proposal FROM freelance_jobs"
-    rows = [dict(r) for r in con.execute(q + (" WHERE status=?" if status else "") + " ORDER BY updated_at DESC LIMIT 15",
-                                          (status,) if status else ())]
-    con.close()
-    return {"summary": freelance.summary(_mm_db()), "jobs": rows}
-
-
-def t_freelance_decide(id, approve=True, reason=""):
-    """Owner's yes/no on a freelance proposal or delivery (by job id). A 'no' with a reason teaches the specialist."""
-    _scout()
-    import datetime as dt
-    from hq import freelance
-    con = freelance._db(_mm_db())
-    r = con.execute("SELECT approval_id, delivery_approval, status FROM freelance_jobs WHERE id=?", (str(id),)).fetchone()
-    if not r:
-        return {"error": "unknown job"}
-    aid = r["delivery_approval"] if r["status"] == "delivery_needs_yes" else r["approval_id"]
-    import json as _j
-    row = con.execute("SELECT payload FROM approvals WHERE id=?", (aid,)).fetchone()
-    pay = _j.loads(row["payload"]) if row else {}
-    if reason:
-        pay["owner_reason"] = str(reason)[:400]
-    con.execute("UPDATE approvals SET status=?, decided_at=?, decided_by='owner', payload=? WHERE id=? AND status='pending'",
-                ("approved" if approve else "rejected", dt.datetime.now(dt.timezone.utc).isoformat(), _j.dumps(pay), aid))
-    con.commit()
-    con.close()
-    return freelance.run(_mm_db(), queries=[]) if approve else {"ok": True, "rejected": id}
-
-
-def t_specialists():
-    """Freelance specialists' records: proposals, wins, pay, the job bar each learned, rules learned."""
-    _scout()
-    from hq import specialists
-    return {"specialists": list(specialists.SPECS), "records": specialists.memory()}
-
-
-def t_freelance_mark(id, status, paid=0):
-    """Mark a freelance job won / delivered / paid (books MintMogul revenue) / lost."""
-    _scout()
-    from hq import freelance
-    return freelance.mark(_mm_db(), str(id), str(status), float(paid or 0))
-
-
 def _bridges():
     _scout()
     from hq import bridges
@@ -1071,14 +1016,6 @@ TOOLS = {
                        "subscribers": "int", "views": "int"}),
     "hunt_line": (t_hunt_line, "run a product line's 2 product hunters now (Winners: what already sells; Gaps: unmet demand)",
                   {"line": "a product line, e.g. dropshipping, digital_products, saas_micro_tools"}),
-    "freelance": (t_freelance, "MintMogul's freelance desk: jobs, proposals waiting for your yes, bids, wins, earnings",
-                  {"status": "optional needs_yes|bid|send_yourself|won|delivery_needs_yes|deliver_now|paid"}),
-    "freelance_decide": (t_freelance_decide, "approve or reject a freelance proposal or delivery by job id; a reason teaches that specialist",
-                         {"id": "str", "approve": "bool", "reason": "optional str"}),
-    "specialists": (t_specialists,
-                    "the freelance specialists' records: proposals, wins, pay, their job bar and rules learned", {}),
-    "freelance_mark": (t_freelance_mark, "mark a freelance job won, delivered, paid (with amount) or lost",
-                       {"id": "str", "status": "won|delivered|paid|lost", "paid": "optional float USD"}),
     "apps_tools": (t_apps_tools, "list tools on a connected app hub", {"server": "zapier | composio | custom name"}),
     "apps_call": (t_apps_call, "use a connected app via Zapier/Composio (writes wait for the owner's yes)",
                   {"server": "zapier | composio", "tool": "tool name or slug", "args": "object", "why": "reason"}),

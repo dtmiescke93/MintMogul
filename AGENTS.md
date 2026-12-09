@@ -1,4 +1,4 @@
-# MintMogul / Goldloop: project rules for anyone (person or AI) changing this repo
+# MIDAS: project rules for anyone (person or AI) changing this repo
 
 ## Whole-project rule
 Anything added to the project is added for ALL of it. A new skill, tool, data source or learning loop must reach
@@ -9,7 +9,7 @@ every brain and worker, not one module:
   and Sellbird's free brain.
 - Learning: report results with midas.toolsense.record (MIDAS) or hq.skillmesh.observe (anywhere else). toolsense
   learns from them daily and its brief reaches every brain through skillmesh.
-- Public text goes through midas/voice.py (humanizer). Public pages are checked by midas/design_check.py (Hallmark).
+- Public text goes through midas/voice.py (humanizer).
 - CI and deploy check out submodules, so linked skill repos ship with the code.
 
 ## Coding: Ponytail
@@ -31,10 +31,8 @@ always obeyed. Nothing public or paid without the owner's yes.
 midas/midas/janitor.py runs daily, keep-first: expired caches, temp files, old log rows and the files of dead products with no sales or orders are deleted; money, products, learning, subscribers, backups (7 newest) and every file of a live or sold product are kept. It measures every kind of data daily, learns how fast each grows (MB/day), forecasts days until full, and cleans only as hard as that forecast needs, squeezing the fastest-growing deletable kind first. Switches: JANITOR, JANITOR_DRY_RUN, DATA_BUDGET_MB (800), DEAD_DAYS (90). Agent tool: storage (usage|forecast|last|preview|clean).
 
 ## Websites
-Every public page uses midas/midas/webkit.py (shadcn/ui look as plain CSS: tokens, light + dark, themes "northvale"
-and "wigglebee", labelled forms, skip link, 44px targets). Skill: vendor/playbooks/northvale/website-kit (job
-"website"). Checks: tools/site-quality/render.py (offline lint) and the site-quality workflow (Lighthouse,
-axe, phone/desktop screenshots in light and dark). The shadcn MCP is in .mcp.json for React work.
+Every public page uses midas/midas/webkit.py via midas/midas/pages.py (tokens, light + dark, theme "northvale",
+labelled forms, skip link, 44px targets). Skill: vendor/playbooks/northvale/website-kit (job "website").
 
 ## Free GPU for ad pictures and clips
 midas/midas/studio/gpu_kaggle.py sends batches to the owner's ONE Kaggle account (free weekly GPU; budget
@@ -44,27 +42,26 @@ free clip before any paid one. Never rotate or create extra free accounts (again
 gpu_media. Secrets: KAGGLE_USERNAME + KAGGLE_API_TOKEN (or the older KAGGLE_KEY).
 
 ## Owner dashboard
-https://<app>/midas/ (forwarded by the public server; MIDAS serves it at its own root). Sign-in page + 30-day signed
+https://<app>/ (MIDAS serves the public address itself; old /midas/ links redirect). Sign-in page + 30-day signed
 cookie (no key in links). Pages: Overview, Products, Stores, Traffic, Sales, Needs you, Settings. Data: midas/midas/hub.py
 (real and practice money never mixed; every store listed, set up or not). Traffic: midas/midas/traffic.py (daily counts of
-visits by source and Buy-button clicks via /out/<token>/<store>; no cookies, no IPs, bots skipped; only saved store links
-are redirect targets). The old screens live at classic.html ("Advanced engine screens" in Settings).
+visits by source; no cookies, no IPs, bots skipped). The old screens live at classic.html ("Advanced engine screens" in Settings).
 
 ## Sales routing and add-by-link
 Real sales are read in every mode (sales_sync every 10 min; practice mode never blocks real bookkeeping). Every sale is
 booked once (by sale id), on its product (listing title, saved store link, or name), under its store; refunds and
-chargebacks are booked back out once. KDP/Associates reports come in on Sales → Add sales (re-exports book only the
-change). The storefront's own checkout (MintMogul ledger) shows as "Northvale storefront (direct)"; the live server never
-takes payment on a test network. Add a product by link (Products page, chat tool `add_link`, POST /api/hub/link,
-midas/midas/linkdrop.py): own listings become a book's Buy link or their own product (status owner_listed); someone
+chargebacks are booked back out once. Store/Associates reports come in on Sales → Add sales (re-exports book only the
+change). Add a product by link (Products page, chat tool `add_link`, POST /api/hub/link,
+midas/midas/linkdrop.py): own listings become a product's store link or their own product (status owner_listed); someone
 else's product goes to the commission lane and its quality bar. Amazon pages are never fetched; Gumroad and Printify
 are read through their APIs only. Background work runs at low CPU priority and the public server answers "busy" at once
 while MIDAS is stuck, so the site stays up.
 
 
 ## Selling sites: the owner's focus (midas/sellsites.py)
-Walmart, Amazon, eBay and Etsy are ON. Every other selling site (Gumroad, Payhip, Lulu, Shopify, TikTok Shop, the
-Printify Pop-Up store, the direct storefront, the YouTube channel studio, the book/video factory) is ON HOLD: code,
+Walmart, Amazon, eBay and Etsy are ON, plus Gumroad and Payhip for digital products (midas/midas/digital.py: the 15
+software tools in midas/catalog and printable PDFs). Every other selling site (Shopify, TikTok Shop, the Printify
+Pop-Up store, the YouTube channel studio) is ON HOLD: code,
 connections and data stay as a backup, but nothing is built, listed or published for them. `sellsites.on(site, db)`
 is the one check; the owner setting `sell_sites` (a list) overrides ON. Anything new that sells somewhere must ask it.
 

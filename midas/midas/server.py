@@ -354,6 +354,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/midas" or u.path.startswith("/midas/"):   # old links from when MintMogul forwarded /midas/
+            return self._redirect((u.path[len("/midas"):] or "/") + (f"?{u.query}" if u.query else ""))
         if u.path == "/deals/":            # public buyer sign-up page (owner shares the link in groups and posts)
             from . import pages as site, re_desk
             cfg = re_desk._cfg(get_db())

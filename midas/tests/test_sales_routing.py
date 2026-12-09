@@ -92,27 +92,6 @@ def test_associates_report_and_hand_entries_go_to_the_right_place(db, tmp_path):
     assert names["Amazon Associates"] == 1.2 and names["Amazon KDP"] == 4.0
 
 
-def test_storefront_checkout_money_shows_as_its_own_store(db, tmp_path, monkeypatch):
-    p = tmp_path / "mm"
-    p.mkdir()
-    con = sqlite3.connect(p / "mintmogul.db")
-    con.executescript("""CREATE TABLE products (id INTEGER PRIMARY KEY, slug TEXT);
-        CREATE TABLE ledger (id INTEGER PRIMARY KEY, ts TEXT, kind TEXT, amount REAL, order_id INTEGER, product_id INTEGER,
-                             marketplace TEXT, simulated INTEGER NOT NULL, memo TEXT);
-        INSERT INTO products VALUES (1, 'csv-cleaner-api');""")
-    from datetime import UTC, datetime
-    t = datetime.now(UTC).isoformat(timespec="seconds")
-    con.executemany("INSERT INTO ledger (ts,kind,amount,product_id,simulated,memo) VALUES (?,?,?,?,?,?)",
-                    [(t, "revenue", 3.0, 1, 0, "payment 0x1"), (t, "marketplace_fee", -0.1, 1, 0, "fee"),
-                     (t, "revenue", 50.0, 1, 1, "paper")])
-    con.commit()
-    con.close()
-    monkeypatch.setenv("MINTMOGUL_DATA", str(p))
-    o = hub.overview(db, 7)
-    sf = next(s for s in o["sources"] if s["store"] == "Northvale storefront (direct)")
-    assert sf["revenue"] == 3.0 and o["totals"]["costs"] == 0.1              # paper money never shows as real
-    assert any(s["store"] == "Northvale storefront (direct)" for s in o["sales"])
-
 
 def test_sales_are_read_even_in_practice_mode(db, monkeypatch, tmp_path):
     from midas import engine as eng

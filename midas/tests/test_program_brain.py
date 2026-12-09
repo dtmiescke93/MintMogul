@@ -19,7 +19,6 @@ def test_programs_are_classified_by_type():
     assert pb.classify("Redbubble / TeePublic / Zazzle") == "pod_network"
     assert pb.classify("Partnerize", "Retail and brand partnership programs") == "affiliate_network"
     assert pb.classify("Gumroad / Payhip") == "digital_store"
-    assert pb.classify("Barnes & Noble Press") == "book_platform"
 
 
 def test_profile_measures_real_results_per_site(tmp_path):

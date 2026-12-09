@@ -7,16 +7,15 @@ primary_region = "iad"
 
 [env]
   MINTMOGUL_DATA = "/data"
-  PORT = "8080"
 
 [[mounts]]
   source = "mintmogul_data"
   destination = "/data"
 
 [http_service]
-  internal_port = 8080
+  internal_port = 8787          # MIDAS serves the public address too (MintMogul removed 2026-12-09)
   force_https = true
-  auto_stop_machines = "off"   # the company runs continuously (hourly cycle + social team)
+  auto_stop_machines = "off"   # MIDAS runs continuously
   auto_start_machines = true
   min_machines_running = 1
 
@@ -27,7 +26,7 @@ primary_region = "iad"
     path = "/health"
     timeout = "5s"
 
-# MIDAS dashboard: https://<app>.fly.dev:8787 (only opens to the internet when MIDAS_DASHBOARD_PASSWORD is set)
+# MIDAS dashboard, also on https://<app>.fly.dev:8787 (only opens to the internet when MIDAS_DASHBOARD_PASSWORD is set)
 [[services]]
   internal_port = 8787
   protocol = "tcp"
