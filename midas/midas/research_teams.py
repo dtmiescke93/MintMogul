@@ -291,6 +291,13 @@ def web(ch, search=None, db=None, extract=None, deep=6):
     out = out[:30]
     back = [{"title": d["title"], "url": d["url"], "text": "", "official": False, "returning": True}
             for d in (discovered(db, ch) if db is not None else []) if d["url"] not in seen]
+    if db is not None and not search:                    # the research resource pages, 4 per run in rotation
+        from . import demand_feeds
+        res = demand_feeds.RESOURCE_PAGES
+        cur = int(db.get_setting("resource_cursor") or 0)
+        db.set_setting("resource_cursor", (cur + 4) % max(1, len(res)))
+        back += [{"title": u, "url": u, "text": "", "official": any(o in u for o in OFFICIAL[ch]), "returning": True}
+                 for u in (res + res)[cur:cur + 4] if u not in seen]
     out += back                                          # sites that proved useful before: read again in full
     top = [p for p in out if p["url"].startswith("http") and not p.get("returning")][:deep] + back
     if top:                                              # deep read: full text of the best pages

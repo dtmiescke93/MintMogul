@@ -226,6 +226,83 @@ RSS = [   # public feeds of what's trending / selling (feeds are published for m
     ("https://www.reddit.com/r/BuyItForLife/top/.rss?t=week", "trend"),
     ("https://www.reddit.com/r/AmazonTopRated/top/.rss?t=week", "trend"),
     ("https://www.retailmenot.com/blog/feed", "deal"),
+    # --- owner 2026-12-09: 50+ research resources. Trend / product-discovery feeds ("trend" counts as list evidence)
+    ("https://explodingtopics.com/blog/feed", "trend"),
+    ("https://www.trendhunter.com/rss", "trend"),
+    ("https://www.producthunt.com/feed", "trend"),
+    ("https://www.reddit.com/r/shutupandtakemymoney/top/.rss?t=week", "trend"),
+    ("https://www.reddit.com/r/gadgets/top/.rss?t=week", "trend"),
+    ("https://www.reddit.com/r/HomeImprovement/top/.rss?t=week", "trend"),
+    ("https://www.reddit.com/r/Cooking/top/.rss?t=week", "trend"),
+    ("https://www.reddit.com/r/dogs/top/.rss?t=week", "trend"),
+    ("https://www.reddit.com/r/BuyItForLife/new/.rss", "trend"),
+    ("https://9to5toys.com/feed/", "deal"),
+    ("https://www.engadget.com/rss.xml", "news"),
+    ("https://techcrunch.com/category/commerce/feed/", "news"),
+    ("https://www.theverge.com/rss/index.xml", "news"),
+    # seller communities: what sells, what's restricted, what's changing
+    ("https://www.reddit.com/r/FulfillmentByAmazon/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/AmazonSeller/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/Etsy/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/EtsySellers/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/Flipping/top/.rss?t=week", "sold"),
+    ("https://www.reddit.com/r/Ebay/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/ecommerce/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/dropship/top/.rss?t=week", "news"),
+    ("https://www.reddit.com/r/WalmartSellers/top/.rss?t=week", "news"),
+    # marketplace + retail industry news
+    ("https://www.marketplacepulse.com/feed", "news"),
+    ("https://www.modernretail.co/feed/", "news"),
+    ("https://www.retaildive.com/feeds/news/", "news"),
+    ("https://www.digitalcommerce360.com/feed/", "news"),
+    ("https://www.practicalecommerce.com/feed", "news"),
+    ("https://www.ecommercebytes.com/feed/", "news"),
+    ("https://tamebay.com/feed", "news"),
+    ("https://www.retailtouchpoints.com/feed", "news"),
+    ("https://retailwire.com/feed/", "news"),
+    ("https://www.glossy.co/feed/", "news"),
+    ("https://www.pymnts.com/feed/", "news"),
+    ("https://www.supplychaindive.com/feeds/news/", "news"),
+    ("https://www.grocerydive.com/feeds/news/", "news"),
+    ("https://www.cnbc.com/id/10000116/device/rss/rss.html", "news"),
+    # category trade press (what's new in each department)
+    ("https://www.beautyindependent.com/feed/", "news"),
+    ("https://toybook.com/feed/", "news"),
+    ("https://www.petproductnews.com/rss/", "news"),
+    ("https://www.petfoodindustry.com/rss", "news"),
+    ("https://www.homeworldbusiness.com/feed/", "news"),
+    ("https://www.outdoorretailer.com/feed/", "news"),
+    ("https://www.twice.com/feed", "news"),
+    # seller tools' research blogs
+    ("https://www.junglescout.com/feed/", "news"),
+    ("https://www.helium10.com/blog/feed/", "news"),
+    ("https://www.sellerapp.com/blog/feed/", "news"),
+    ("https://www.shopify.com/blog/feed", "news"),
+    ("https://www.bigcommerce.com/blog/feed/", "news"),
+    ("https://www.repricerexpress.com/feed/", "news"),
+    # the stores' own newsrooms
+    ("https://corporate.walmart.com/news/rss", "news"),
+    ("https://www.aboutamazon.com/news/rss", "news"),
+    ("https://www.ebayinc.com/stories/news/feed/", "news"),
+    ("https://www.etsy.com/news/rss", "news"),
+    # legacy store best-seller feeds (kept only if the store's robots.txt still lets bots read them)
+    ("https://www.amazon.com/gp/rss/bestsellers/kitchen", "bestseller"),
+    ("https://www.amazon.com/gp/rss/movers-and-shakers/home-garden", "mover"),
+    ("https://www.amazon.com/gp/rss/new-releases/toys-and-games", "new"),
+    ("https://camelcamelcamel.com/top_drops/feed?bn=&t=daily", "deal"),
+]
+
+# Pages (not feeds) worth reading in full: seller guides, trend reports and the stores' own selling resources.
+# A slice is read every run (rotating), alongside what search finds; robots.txt is checked for each.
+RESOURCE_PAGES = [
+    "https://marketplacelearn.walmart.com/guides", "https://marketplace.walmart.com/news/",
+    "https://sell.amazon.com/blog", "https://www.ebay.com/sellercenter/resources/seller-updates",
+    "https://www.etsy.com/seller-handbook", "https://www.marketplacepulse.com/articles",
+    "https://explodingtopics.com/blog/trending-products", "https://www.junglescout.com/resources/articles/",
+    "https://www.helium10.com/blog/", "https://www.shopify.com/blog/trending-products",
+    "https://www.nrf.com/research-insights", "https://www.census.gov/retail/index.html",
+    "https://trends.pinterest.com/", "https://www.thinkwithgoogle.com/consumer-insights/",
+    "https://www.etsy.com/trends", "https://www.ebay.com/trending",
 ]
 
 # Every source the research may use, with a sample of the exact kind of URL it reads. preflight() checks each
@@ -241,9 +318,18 @@ SOURCES = {
     "bing": "https://www.bing.com/search?q=best+sellers",
     "duckduckgo": "https://html.duckduckgo.com/html/?q=best+sellers",
     "mojeek": "https://www.mojeek.com/search?q=best+sellers",
-    **{"rss_" + up.urlparse(u).netloc.replace("www.", "").split(".")[0] + (
-        "_" + u.split("/r/")[1].split("/")[0].lower() if "/r/" in u else ""): u for u, _ in RSS},
 }
+for _u, _ in RSS:
+    _n = "rss_" + up.urlparse(_u).netloc.replace("www.", "").split(".")[0] + (
+        "_" + _u.split("/r/")[1].split("/")[0].lower() if "/r/" in _u else "")
+    while _n in SOURCES:
+        _n += "+"
+    SOURCES[_n] = _u
+for _u in RESOURCE_PAGES:
+    _n = "page_" + up.urlparse(_u).netloc.replace("www.", "").split(".")[0]
+    while _n in SOURCES:
+        _n += "+"
+    SOURCES[_n] = _u
 
 
 def preflight(load=None, extra=None):

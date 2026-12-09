@@ -137,7 +137,8 @@ def test_free_first_and_never_paid_without_budget(tmp_path, monkeypatch):
         def search_all(self, q, n):
             return [], {}
     monkeypatch.setattr(rt, "_browser", lambda: NoWeb())
-    assert rt.web("ebay", db=db) == []                                    # free search empty + $0 budget: no paid call
+    assert all(p.get("returning") for p in rt.web("ebay", db=db))        # free search empty + $0 budget: no paid call
+                                                                           # (only the free resource pages are read)
 
 
 def test_council_moves_become_the_edge(tmp_path, monkeypatch):

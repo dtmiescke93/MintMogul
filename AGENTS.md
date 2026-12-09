@@ -129,4 +129,8 @@ momentum + early lists: movers, new releases, most wished, trends), EARLY SIGNAL
 search option, names only if in page text), DEMAND CHECKER (stores x momentum x early lists x web, bonus for rising
 but not crowded), JUDGE (council, may only pick found candidates). Saves `next_winners` (products + companies),
 adds top 3 to the research focus, writes a lesson. Advice only.
+Research resources (owner: 50+): `demand_feeds.RSS` (65 feeds: trend/product discovery, seller communities, marketplace
+and retail news, category trade press, seller-tool blogs, store newsrooms, legacy best-seller feeds) read every slot,
+and `demand_feeds.RESOURCE_PAGES` (16 guides/trend pages, 4 read in full per run, rotating). All go through the
+pre-scan and robots.txt; feeds that fail or say no bots are skipped.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.
