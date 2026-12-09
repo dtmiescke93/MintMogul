@@ -63,12 +63,13 @@ def test_reads_official_seller_pages_first_never_shopping_pages():
     def s(q, domains=None):
         return [{"url": "https://www.walmart.com/ip/123", "title": "shop", "content": "x"},
                 {"url": "https://www.amazon.com/Some-Thing/dp/B0X", "title": "shop", "content": "x"},
+                {"url": "https://www.walmart.com/shop/best-sellers", "title": "shop", "content": "x"},
                 {"url": "https://randomblog.example/post", "title": "blog", "content": "x"},
                 {"url": "https://www.marketplacepulse.com/articles/a", "title": "data", "content": "x"},
                 {"url": "https://marketplacelearn.walmart.com/guides/x", "title": "official", "content": "x"}]
     urls = [p["url"] for p in rt.web("walmart", search=s)]
     assert urls[0].startswith("https://marketplacelearn.walmart.com") and "marketplacepulse" in urls[1]
-    assert not any("/ip/" in u or "/dp/" in u for u in urls)
+    assert not any("/ip/" in u or "/dp/" in u or "www.walmart.com" in u for u in urls)
 
 
 def test_runs_at_midnight_6_noon_6_central_once_per_slot(tmp_path, monkeypatch):

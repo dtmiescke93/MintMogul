@@ -81,8 +81,15 @@ def due(db, now=None):
 
 
 def _usable(url):
+    """Seller/corporate pages of Amazon and Walmart are fine; their shopping site (www.amazon.com, www.walmart.com,
+    incl. best-seller lists) never is."""
     u = (url or "").lower()
-    return bool(u) and not any(b in u for b in BLOCKED) and not SHOP_PAGES.search(u)
+    host = re.sub(r"^https?://", "", u).split("/")[0].split(":")[0]
+    if not u or any(b in u for b in BLOCKED) or SHOP_PAGES.search(u):
+        return False
+    if host.endswith(("amazon.com", "walmart.com")):
+        return any(host == d or host.endswith("." + d) for ch in ("walmart", "amazon") for d in OFFICIAL[ch])
+    return True
 
 
 def web(ch, search=None, db=None):
