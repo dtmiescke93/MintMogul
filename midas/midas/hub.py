@@ -347,4 +347,6 @@ def distributors(db, limit=60):
                       "score": r["score"], "us": bool(r["us_confirmed"]), "status": r["status"],
                       "signals": sig[:6], "flags": flags[:4], "notes": r["notes"] or ""})
     runs = db.q("SELECT COUNT(*) n, MAX(last_run) last FROM scout_runs")[0]
-    return {"items": items, "scouts_run": runs["n"] or 0, "last_run": runs["last"], "total": len(items)}
+    from . import distributor_fit
+    return {"items": items, "scouts_run": runs["n"] or 0, "last_run": runs["last"], "total": len(items),
+            "fit": distributor_fit.board(db)}

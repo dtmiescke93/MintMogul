@@ -30,6 +30,9 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   S-Corp, Partnership, LLC-C-Corp, LLC-S-Corp only; entity type can't change after onboarding).
 - Plan: Wisconsin LLC -> new EIN -> S-Corp election (Form 2553) -> wait ~2 weeks for IRS records -> apply.
   Then WALMART_CLIENT_ID / WALMART_CLIENT_SECRET, walmart.io keys (WALMART_IO_*), distributor feeds.
+- Distributor fit check (distributor_fit.py) runs daily with the scouts: fits/partly/no per distributor + documents
+  needed; owner ticks paperwork on the Distributors page. Apply under the LLC's name + new EIN; get the WI seller's
+  permit + resale certificate (S-211) under the LLC first.
 - Known dropship distributors list (41, midas/known_distributors.py, seeded into the distributor scouts as leads,
   triple-checked like any lead). Start with: TopDawg + Doba (Walmart-approved integrations), Kole, BryBelly, HomeRoots,
   D&H, Essential Pet Products, Pet Stores USA.

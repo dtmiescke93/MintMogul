@@ -134,3 +134,14 @@ and retail news, category trade press, seller-tool blogs, store newsrooms, legac
 and `demand_feeds.RESOURCE_PAGES` (16 guides/trend pages, 4 read in full per run, rotating). All go through the
 pre-scan and robots.txt; feeds that fail or say no bots are skipped.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.
+
+
+## Distributor fit check (owner, 2026-12-09: "it needs to do exactly what we set this up to do")
+`midas/known_distributors.py` (41 known US dropship distributors/platforms, owner TOP10 first) is seeded into the
+distributor scouts every daily round (`scout_teams.run`). `midas/distributor_fit.py` then checks each one for
+EXACTLY our model: US, single-unit dropship, blind ship, Walmart/Amazon/eBay/Etsy allowed, stock+price feed (UPC),
+orders+tracking flow; plus fees, brand limits and the documents needed to apply. Every search option + pages that
+allow bots; the free brain answers only with quotes really in the pages (else "unknown"). Verdict fits / partly /
+no, re-checked every 30 days. Owner ticks paperwork (LLC, EIN, seller's permit, resale cert, bank) on the
+Distributors page; each fitting distributor shows "Ready to apply" or what's missing. It never applies or contacts
+anyone: applying is the owner's (accounts + agreements).

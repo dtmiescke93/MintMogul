@@ -929,6 +929,14 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": False, "error": "unknown action"}
         if path == "/api/hub/distributor":          # owner approves / rejects a distributor, or runs the scouts now
             from . import distributor_scouts as ds
+            if b.get("action") == "paperwork":       # owner ticks the documents they have (LLC, EIN, permit...)
+                from . import distributor_fit
+                have = {k: bool((b.get("paperwork") or {}).get(k)) for k in distributor_fit.PAPERS}
+                db.set_setting("owner_paperwork", have)
+                return {"ok": True, "paperwork": have}
+            if b.get("action") == "fitcheck":        # run the fit check now
+                from . import distributor_fit
+                return {"ok": True, "job": _run_job("fitcheck", lambda: distributor_fit.tick(db, n=6))}
             if b.get("action") == "scout":
                 from . import scout_teams
 

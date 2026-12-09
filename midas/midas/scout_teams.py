@@ -332,6 +332,11 @@ def run(db, search=None, teams=None, rng=None, reader=None, ask=None):
     rng = rng or random.Random()
     search = search or ds._search
     ds.sync_niche_scouts(db)
+    try:
+        from . import known_distributors                   # owner's dropship distributors, checked like any lead
+        known_distributors.seed(db)
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "scouts", f"known list skipped: {str(e)[:100]}")
     budget = ds.Budget(db)
     learn(db)
     rechecked = ds.recheck(db, search, budget)               # suppliers that pass today can still go bad later
@@ -358,8 +363,13 @@ def run(db, search=None, teams=None, rng=None, reader=None, ask=None):
     promoted = promote(db, picks, ask=ask)
     db.set_setting("scout_teams_last", {"ts": time.time(), "teams": [r["industry"] for r in rounds],
                                         "promoted": [p["title"] for p in promoted]})
+    try:
+        from . import distributor_fit                      # does it do EXACTLY our model? (top 10 first)
+        fit = distributor_fit.tick(db, search=(lambda q: search(q, 8)) if search is not ds._search else None)
+    except Exception as e:  # noqa: BLE001
+        fit = {"error": str(e)[:100]}
     return {"teams": rounds, "promoted": promoted, "rechecked": rechecked, "searches_used": budget.used,
-            "bots": len(all_bots())}
+            "bots": len(all_bots()), "fit": fit}
 
 
 def best(db, limit=20):

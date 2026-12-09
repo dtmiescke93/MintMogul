@@ -303,13 +303,25 @@ async function distributorsPage() {
   const d = await api("api/hub/distributors");
   const head = `<section class="card panel"><div class="panel-h"><div><h2>Dropship rules every supplier must meet</h2><div class="sub">US warehouse · ships blind (your name on the slip, never theirs) · written reseller agreement · product feed for live stock and prices · genuine products only</div></div><button class="btn sm" id="scoutnow">Run scouts now</button></div>
     <div class="sub">${d.scouts_run ? `${d.scouts_run} scouts have run${d.last_run ? ", last " + ago(d.last_run) : ""}.` : "The scouts haven't run yet. They now run daily, or tap Run scouts now."}</div></section>`;
-  if (!d.items.length) return head + `<section class="card panel"><div class="empty">No distributors found yet. Results show here as the scouts check each one.</div></section>`;
-  return head + `<section class="card panel"><div class="list">${d.items.map(x => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(x.name || x.url)}</b> <span class="chip ${x.us ? "live" : "draft"}">${x.us ? "US confirmed" : "US not confirmed"}</span><br>
+  const f = d.fit || { items: [], paperwork: {}, counts: {} };
+  const PN = { llc: "LLC", ein: "EIN (LLC's)", seller_permit: "WI seller's permit", resale_cert: "Resale certificate", bank: "Business bank" };
+  const QN = { us_based: "US", single_unit_dropship: "Ships single units", blind_ship: "Blind ship", marketplaces: "Walmart/Amazon/eBay OK", feed: "Stock feed", orders_tracking: "Orders + tracking" };
+  const mark = v => v === "yes" ? "✓" : v === "no" ? "✗" : "?";
+  const fit = `<section class="card panel"><div class="panel-h"><div><h2>Does it do exactly our model?</h2><div class="sub">Fit check from their own pages: ${f.counts.fits || 0} fit · ${f.counts.partly || 0} need questions · ${f.counts.no || 0} don't fit</div></div><button class="btn sm" id="fitnow">Check now</button></div>
+    <div class="sub"><b>Your paperwork</b> (tap what you have): ${Object.keys(PN).map(k => `<label style="margin-right:10px"><input type="checkbox" data-paper="${k}" ${f.paperwork[k] ? "checked" : ""}> ${PN[k]}</label>`).join("")}</div>
+    ${f.items.length ? `<div class="list">${f.items.map(x => `<div class="li"><span><b>${esc(x.name)}</b> <span class="chip ${x.verdict === "fits" ? "live" : "draft"}">${x.verdict === "fits" ? "Fits" : x.verdict === "partly" ? "Ask them" : "Doesn't fit"}</span>${x.verdict !== "no" ? ` <span class="chip ${x.ready ? "live" : "draft"}">${x.ready ? "Ready to apply" : "Needs: " + esc(x.needs.filter(n => !f.paperwork[n]).map(n => PN[n]).join(", "))}</span>` : ""}<br>
+      <span class="muted" style="font-size:13px">${Object.keys(QN).map(k => `${mark((x.answers[k] || {}).value)} ${QN[k]}`).join(" · ")}</span>
+      ${(x.answers.fees || {}).answer ? `<div class="sub">Fees: ${esc(x.answers.fees.answer)}</div>` : ""}${(x.answers.brand_restrictions || {}).answer ? `<div class="sub">Limits: ${esc(x.answers.brand_restrictions.answer)}</div>` : ""}
+      ${x.apply_url ? `<a href="${esc(x.apply_url)}" target="_blank" rel="noopener" style="font-size:13px">Apply page</a>` : ""}</span></div>`).join("")}</div>` : `<div class="empty">The fit check runs daily with the scouts (top 10 first), or tap Check now.</div>`}</section>`;
+  if (!d.items.length) return head + fit + `<section class="card panel"><div class="empty">No distributors found yet. Results show here as the scouts check each one.</div></section>`;
+  return head + fit + `<section class="card panel"><div class="list">${d.items.map(x => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(x.name || x.url)}</b> <span class="chip ${x.us ? "live" : "draft"}">${x.us ? "US confirmed" : "US not confirmed"}</span><br>
       <span class="muted" style="font-size:13px">${esc((x.areas || []).slice(0, 4).join(", "))} · score ${num(x.score)}${x.flags.length ? " · ⚠ " + esc(x.flags.join(", ")) : ""}</span><br>
       <a href="${esc(x.url)}" target="_blank" rel="noopener" style="font-size:13px">${esc(x.url)}</a></span>
       <span style="display:flex;gap:6px;align-items:center">${x.status === "approved" ? `<span class="chip live">Approved</span>` : `<button class="btn sm" data-dist="${x.id}" data-st="approved">Approve</button><button class="btn sm ghost" data-dist="${x.id}" data-st="rejected">Reject</button>`}</span></div>`).join("")}</div></section>`;
 }
 function wireDistributors() {
+  const fn = $("#fitnow"); if (fn) fn.onclick = async () => { fn.disabled = true; await api("api/hub/distributor", { action: "fitcheck" }); toast("Checking distributors. Results show here in a few minutes."); };
+  $$("[data-paper]").forEach(c => c.onchange = async () => { const p = {}; $$("[data-paper]").forEach(x => p[x.dataset.paper] = x.checked); await api("api/hub/distributor", { action: "paperwork", paperwork: p }); toast("Saved"); render(); });
   const s = $("#scoutnow"); if (s) s.onclick = async () => { s.disabled = true; s.textContent = "Scouting…"; await api("api/hub/distributor", { action: "scout" }); toast("Scouts are searching. Check back in a few minutes."); };
   $$("[data-dist]").forEach(b => b.onclick = async () => { const r = await api("api/hub/distributor", { id: +b.dataset.dist, status: b.dataset.st }); toast(r.ok ? (b.dataset.st === "approved" ? "Approved" : "Rejected") : r.error); render(); });
 }
