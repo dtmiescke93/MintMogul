@@ -187,6 +187,22 @@ class WalmartIO:
                 "rating": _f(it.get("customerRating"))}
 
 
+    def search(self, query, n=25, get=None):
+        """Keyword search (walmart.io affiliate Search API) -> [{title, price, reviews, rating, in_stock, seller}]."""
+        import urllib.parse
+        from . import config
+        from .connectors import _req
+        q = {"query": query, "numItems": min(25, n)}
+        if config.secret("WALMART_IO_PUBLISHER_ID"):
+            q["publisherId"] = config.secret("WALMART_IO_PUBLISHER_ID")
+        url = self.URL.rsplit("/", 1)[0] + "/search?" + urllib.parse.urlencode(q)
+        r = (get or (lambda u, h: _req("GET", u, h)))(url, self._headers()) or {}
+        return [{"title": it.get("name") or "", "price": _f(it.get("salePrice")), "reviews": int(_f(it.get("numReviews"))),
+                 "rating": _f(it.get("customerRating")), "seller": it.get("sellerInfo") or "Walmart",
+                 "in_stock": str(it.get("stock") or "").lower() not in ("", "not available", "out of stock"),
+                 "upc": it.get("upc") or ""} for it in r.get("items") or []]
+
+
 def high_demand(wal, hot=()):
     """In-stock pages worth joining: Walmart lists the item as a high-demand / Customer Favorite recommendation, or
     shoppers buy it a lot (many reviews, well rated). -> (bool, reason)"""
@@ -269,14 +285,24 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
             "msrp_cap": min([x for x in (wal.get("msrp"), item.get("msrp")) if x] or [0]) or None,
             "comp": (wal.get("price") or None) if kind == "topseller" else None, "bump": 0.0,
             "kind": kind, "why": reason, "walmart_pick": d_why == "Walmart's high-demand list",
+            "research_pick": _research_hit(item["title"], db),
             "sweet_spot": SWEET_LO <= price <= SWEET_HI}
     return not why, why, plan
 
 
+def _research_hit(title, db):
+    try:
+        from . import research_teams
+        return research_teams.matches(title, db) if db else False
+    except Exception:
+        return False
+
+
 def rank(t):
-    """Listing order (strategy, 2026-12-08): queued first; Walmart's own high-demand picks (Assortment Growth /
-    Customer Favorites) first; then the $15-$50 sweet spot (sells steadily, fewer price wars); then highest profit."""
-    return (t.get("status") != "queued", not t.get("walmart_pick"), not t.get("sweet_spot"), -t.get("profit", 0))
+    """Listing order: queued first; Walmart's own high-demand picks (Assortment Growth / Customer Favorites); then
+    what the research teams found selling; then the $15-$50 sweet spot (fewer price wars); then highest profit."""
+    return (t.get("status") != "queued", not t.get("walmart_pick"), not t.get("research_pick"),
+            not t.get("sweet_spot"), -t.get("profit", 0))
 
 
 def scan(db, feeds=None, wio=None, limit=None, wm=None):

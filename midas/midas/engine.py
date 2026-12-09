@@ -244,6 +244,9 @@ class Engine:
             if self._due("restock_sync", 90 * 60):         # listed offers follow the supplier's stock (no oversell)
                 from . import restock
                 g("restock_sync", restock.sync, db)
+            if self._due("research_teams", 6 * 3600):      # one site's research team per run: Walmart/Amazon/eBay/Etsy
+                from . import research_teams
+                g("research_teams", research_teams.tick, db)
             if self._due("distributor_scouts", 86400):     # distributor bot team: search + triple-check only, buys nothing
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products

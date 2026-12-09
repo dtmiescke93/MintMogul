@@ -83,7 +83,8 @@ def ebay(query, limit=50, lo=None, hi=None, get=None, token=None):
             link = affiliate.tag_url(link)[0]
         out.append({"source": "eBay", "id": it.get("itemId"), "title": (it.get("title") or "").strip(), "price": price,
                     "image": ((it.get("image") or {}).get("imageUrl") or ""), "url": link,
-                    "seller_pct": float(s.get("feedbackPercentage") or 0), "seller_score": int(s.get("feedbackScore") or 0)})
+                    "seller_pct": float(s.get("feedbackPercentage") or 0), "seller_score": int(s.get("feedbackScore") or 0),
+                    "seller": s.get("username") or ""})
     return out
 
 

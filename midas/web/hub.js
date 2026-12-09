@@ -31,6 +31,7 @@ const PAGES = {
   sales: ["Sales", "Every order and which store it came from"],
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
   programs: ["Programs", "Every seller, affiliate and fulfillment program you can join, and which are worth it now"],
+  research: ["Research", "What sells on Walmart, Amazon, eBay and Etsy, who the top sellers are, and our edge"],
   distributors: ["Distributors", "US suppliers the scout teams found and checked for dropshipping to your buyers"], needs: ["Needs you", "Only what MIDAS can't or shouldn't do alone"],
   settings: ["Settings", "Engine, sign-in and the advanced screens"] };
 function go(p) {
@@ -312,7 +313,17 @@ function wireDistributors() {
   const s = $("#scoutnow"); if (s) s.onclick = async () => { s.disabled = true; s.textContent = "Scouting…"; await api("api/hub/distributor", { action: "scout" }); toast("Scouts are searching. Check back in a few minutes."); };
   $$("[data-dist]").forEach(b => b.onclick = async () => { const r = await api("api/hub/distributor", { id: +b.dataset.dist, status: b.dataset.st }); toast(r.ok ? (b.dataset.st === "approved" ? "Approved" : "Rejected") : r.error); render(); });
 }
-const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, needs, settings };
+async function researchPage() {
+  const d = await api("api/hub/research"), L = a => (a || []).map(x => `<li>${esc(typeof x === "object" ? `${x.name}: ${x.strategy || ""}` : x)}</li>`).join("");
+  const names = { walmart: "Walmart", amazon: "Amazon", ebay: "eBay", etsy: "Etsy" };
+  const head = `<section class="card panel"><h2>Research focus</h2><div class="sub">${esc(d.focus.join(" · "))}</div><div class="sub muted">A research team studies one site every 6 hours. Products matching what they find list first on Walmart.</div></section>`;
+  const sites = Object.keys(names).filter(k => d.sites[k]);
+  if (!sites.length) return head + `<section class="card panel"><div class="empty">No research yet. The first team runs within 6 hours of the deploy.</div></section>`;
+  return head + sites.map(k => { const s = d.sites[k]; return `<section class="card panel"><div class="panel-h"><h2>${names[k]}</h2><span class="muted">${ago(s.ts)}</span></div>
+    <b>Selling now</b><ul>${L(s.winning_products)}</ul><b>Top sellers</b><ul>${L(s.top_sellers)}</ul>
+    <b>Their weak spots</b><ul>${L(s.weaknesses)}</ul><b>Our edge</b><ul>${L(s.edge)}</ul></section>`; }).join("");
+}
+const RENDER = { overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render() {
   const el = $("#page");
   try { el.innerHTML = await RENDER[S.page](); }

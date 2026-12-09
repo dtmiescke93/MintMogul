@@ -228,7 +228,7 @@ def all_lessons(include_live=True):
     """Lessons in the repo plus newer ones pulled from GitHub by the live app (same id: the newest wins)."""
     rows = {r.get("id"): r for r in _read(KB / "lessons.jsonl")}
     if include_live:
-        for r in _read(LIVE):
+        for r in _read(LIVE) + _read(LIVE.parent / "research.jsonl"):   # + MIDAS research teams' market lessons
             rows[r.get("id")] = r
     # Notes without a step-by-step tool are still real advice: keep them visible to agents, just labelled.
     # (Marking them "pending" hid every summary-only lesson, including fresh ones pulled from the live learner.)
