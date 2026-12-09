@@ -217,23 +217,81 @@ def etsy(niches, fetch=None):
 
 
 # ------------------------------------------------------------------------------------------------- everyone
+RSS = [   # public feeds of what's trending / selling (feeds are published for machines; robots.txt still checked)
+    ("https://trends.google.com/trending/rss?geo=US", "trend"),
+    ("https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1", "deal"),
+    ("https://www.dealnews.com/?rss=1", "deal"),
+    ("https://www.bensbargains.com/rss.php", "deal"),
+    ("https://www.reddit.com/r/deals/top/.rss?t=week", "deal"),
+    ("https://www.reddit.com/r/BuyItForLife/top/.rss?t=week", "trend"),
+    ("https://www.reddit.com/r/AmazonTopRated/top/.rss?t=week", "trend"),
+    ("https://www.retailmenot.com/blog/feed", "deal"),
+]
+
+# Every source the research may use, with a sample of the exact kind of URL it reads. preflight() checks each
+# one BEFORE a run: only sources whose robots.txt lets bots in (and that haven't blocked us) are scanned.
+SOURCES = {
+    "amazon_lists": "https://www.amazon.com/gp/bestsellers/kitchen",
+    "amazon_movers": "https://www.amazon.com/gp/movers-and-shakers/kitchen",
+    "walmart_best": "https://www.walmart.com/shop/best-sellers",
+    "walmart_search": "https://www.walmart.com/search?q=air+fryer",
+    "ebay_search": "https://www.ebay.com/sch/i.html?_nkw=air+fryer",
+    "etsy_search": "https://www.etsy.com/search?q=mug",
+    "google": "https://www.google.com/search?q=best+sellers",
+    "bing": "https://www.bing.com/search?q=best+sellers",
+    "duckduckgo": "https://html.duckduckgo.com/html/?q=best+sellers",
+    "mojeek": "https://www.mojeek.com/search?q=best+sellers",
+    **{"rss_" + up.urlparse(u).netloc.replace("www.", "").split(".")[0] + (
+        "_" + u.split("/r/")[1].split("/")[0].lower() if "/r/" in u else ""): u for u, _ in RSS},
+}
+
+
+def preflight(load=None):
+    """Scan BEFORE the scan: which sources allow bots right now. -> {name: {"url", "ok", "why"}}"""
+    rb = _robots()
+    out = {}
+    for name, url in SOURCES.items():
+        h = _host(url)
+        if h in rb.BLOCKED:
+            out[name] = {"url": url, "ok": False, "why": "showed a block page before"}
+            continue
+        try:
+            ok = rb.allowed(url, load=load)
+        except Exception:
+            ok = False
+        out[name] = {"url": url, "ok": ok, "why": "robots.txt allows bots" if ok else
+                     ("robots.txt says no bots" if h in rb._cache else "robots.txt unreachable (retried next run)")}
+    return out
+
+
+def source_ok(scan_map, name):
+    """No map (tests / first run) = let the per-page robots check decide."""
+    return True if not scan_map or name not in scan_map else scan_map[name]["ok"]
+
+
 def trends(fetch=None):
     out = []
-    for url, sig in (("https://trends.google.com/trending/rss?geo=US", "trend"),
-                     ("https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1",
-                      "deal")):
+    for url, sig in RSS:
         try:
             page = _get(url, fetch)
         except Exception:
             continue
-        for t in re.findall(r"(?s)<item>.*?<title>(.*?)</title>", page)[:40]:
+        for t in (re.findall(r"(?s)<item>.*?<title>(.*?)</title>", page) or
+                  re.findall(r"(?s)<entry>.*?<title[^>]*>(.*?)</title>", page))[:40]:
             out.append({"title": _t(re.sub(r"<!\[CDATA\[|\]\]>", "", t)), "store": "all", "signal": sig, "url": url})
     return out
 
 
-def collect(store, niches, fetch=None, cats=None):
+STORE_SOURCES = {"amazon": ["amazon_lists", "amazon_movers"], "walmart": ["walmart_best", "walmart_search"],
+                 "ebay": ["ebay_search"], "etsy": ["etsy_search"]}
+
+
+def collect(store, niches, fetch=None, cats=None, scan_map=None):
     """Every demand feed for one store. -> [{title, store, signal, ...}] (empty when a site blocks us).
-    cats: Amazon category slugs for this run (the research teams rotate through every chosen category)."""
+    cats: Amazon category slugs for this run (the research teams rotate through every chosen category).
+    scan_map: preflight() result; a store whose pages don't allow bots isn't touched at all."""
+    if not any(source_ok(scan_map, n) for n in STORE_SOURCES.get(store, [])):
+        return []
     if store == "amazon":
         return amazon(fetch, cats=cats)
     if store == "walmart":

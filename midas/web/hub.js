@@ -319,7 +319,11 @@ async function researchPage() {
   const chip = c => `<span class="chip ${c === "high" ? "live" : "draft"}">${c}</span>`;
   const head = `<section class="card panel"><h2>Research focus</h2><div class="sub">${esc(d.focus.join(" · "))}</div>
     <div class="sub muted">All four stores are researched at midnight, 6 am, noon and 6 pm. Web spend today $${(d.spend_today || 0).toFixed(2)} of $${(d.budget || 0).toFixed(2)}.</div>
-    ${(d.blocked || []).length ? `<div class="sub muted">Not scanned (these sites block bots): ${d.blocked.map(esc).join(" · ")}</div>` : ""}</section>`;
+    ${(() => { const m = (d.scan_map || {}).sources || {}; const ok = Object.entries(m).filter(([, v]) => v.ok).map(([k]) => k);
+      const no = Object.entries(m).filter(([, v]) => !v.ok);
+      return Object.keys(m).length ? `<div class="sub">Pre-scan check (${esc(d.scan_map.at || "")}): ${ok.length} of ${Object.keys(m).length} sources allow bots and are scanned: ${ok.map(esc).join(", ")}</div>
+        ${no.length ? `<div class="sub muted">Skipped (they say no bots): ${no.map(([k, v]) => `${esc(k)} (${esc(v.why)})`).join(" · ")}</div>` : ""}` : ""; })()}
+    ${(d.blocked || []).length ? `<div class="sub muted">Never scanned again (showed a block page): ${d.blocked.map(esc).join(" · ")}</div>` : ""}</section>`;
   const cats = `<section class="card panel"><div class="panel-h"><div><h2>Categories</h2><div class="sub">Every department is an option. Tap to switch one on or off; 8 are read per run, all of them every day.</div></div><button class="btn sm ghost" id="catall">All</button></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px">${(d.categories || []).map(c => `<button class="chip ${c.on ? "live" : "draft"}" data-cat="${c.slug}" style="cursor:pointer">${esc(c.name)}</button>`).join("")}</div></section>`;
   const cross = (d.cross || []).length ? `<section class="card panel"><h2>Cross-store winners</h2><div class="sub">Selling on 2+ stores: the strongest signal</div><ul>${d.cross.map(c => `<li><b>${esc(c.product)}</b> <span class="muted">${esc(c.sites.join(", "))}</span></li>`).join("")}</ul></section>` : "";

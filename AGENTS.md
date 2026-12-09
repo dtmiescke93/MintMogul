@@ -114,4 +114,8 @@ that block bots. Every page read goes through `hq/robots.py`: robots.txt is chec
 this run; a site that answers with a block/CAPTCHA page is added to `blocked_hosts` and never read again. Google's
 and Bing's /search disallow bots, so the free search APIs answer instead. Keyed APIs (`_fetch(api=True)`) aren't
 scraping and skip the robots check.
+Scan before the scan: each research slot starts with `research_teams.scan_check` -> `demand_feeds.preflight`, which
+checks every source in `demand_feeds.SOURCES` (store lists, search pages, RSS feeds in `RSS`) against robots.txt and
+the blocked list, saves `scan_map`, and the run scans every source that allows bots and skips the rest. Add new
+sources to SOURCES/RSS; the dashboard shows which are scanned and why others are skipped.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

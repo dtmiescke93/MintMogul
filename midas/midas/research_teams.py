@@ -557,6 +557,8 @@ def tick(db, channel=None, **kw):
     if channel:
         return run_site(db, channel, **kw)
     kw.setdefault("cats", category_slice(db))                # same category share for all four teams this run
+    if "scan_map" not in kw:
+        kw["scan_map"] = scan_check(db)                      # scan before the scan: which sites let bots in
     sites = [run_site(db, ch, **kw) for ch in CHANNELS]
     return {"sites": sites, "cross": synthesize(db, sites)}
 
@@ -588,14 +590,30 @@ def category_slice(db, advance=True):
     return out
 
 
-def feeds(db, ch, fn=None, cats=None):
+def scan_check(db, load=None):
+    """Owner: before each research run, check every source for whether it allows bots, so the run scans every site
+    it can and skips only the ones that say no. Saved as scan_map for the dashboard and the run."""
+    try:
+        from . import demand_feeds
+        rb = _robots()
+        rb.BLOCKED.update(db.get_setting("blocked_hosts") or [])
+        m = demand_feeds.preflight(load=load)
+    except Exception as e:
+        db.log("warn", "research", f"scan check failed: {str(e)[:100]}")
+        return {}
+    db.set_setting("scan_map", {"at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "sources": m})
+    return m
+
+
+def feeds(db, ch, fn=None, cats=None, scan_map=None):
     """The store's own public lists (demand_feeds): best sellers, movers, most wished, new releases, sold counts,
     Walmart stock status. Google Trends + Slickdeals ride along with the Walmart run (once per slot)."""
     try:
         from . import demand_feeds
         cats = cats if cats is not None else category_slice(db, advance=False)
         names = [demand_feeds.CATEGORIES[c] for c in cats][:4]          # department searches on Walmart/eBay/Etsy
-        items = fn(ch) if fn else demand_feeds.collect(ch, focus(db)[:8] + names, cats=cats)
+        items = fn(ch) if fn else demand_feeds.collect(ch, focus(db)[:8] + names, cats=cats,
+                                                                scan_map=scan_map)
         if ch == "walmart" and not fn:
             items += demand_feeds.trends()
         return items
@@ -641,7 +659,7 @@ def run_site(db, ch, **kw):
 
 def _run_site(db, ch, **kw):
     mk = market(db, ch, ebay=kw.get("ebay"), wio=kw.get("wio"))
-    lists = feeds(db, ch, kw.get("feeds"), kw.get("cats"))
+    lists = feeds(db, ch, kw.get("feeds"), kw.get("cats"), kw.get("scan_map"))
     if ch == "walmart" and not mk:
         mk = _walmart_rows(lists)
     pages = web(ch, search=kw.get("search"), db=db, extract=kw.get("extract"))
@@ -732,6 +750,7 @@ def brief(db):
     return {"focus": focus(db), "keywords": sorted(keywords(db))[:60], "sites": out,
             "categories": [{"slug": k, "name": v, "on": k in categories(db)} for k, v in CATEGORIES.items()],
             "blocked": sorted(db.get_setting("blocked_hosts") or []),
+            "scan_map": db.get_setting("scan_map") or {},
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),
             "spend_today": sp.get("usd", 0) if sp.get("day") == time.strftime("%Y-%m-%d") else 0,
             "budget": float(BUDGET_USD if db.get_setting("research_budget_usd") is None

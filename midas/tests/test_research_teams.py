@@ -1,3 +1,4 @@
+import pytest
 import json
 
 from midas import demand_feeds as df
@@ -270,3 +271,23 @@ def test_every_category_is_an_option_and_rotates(tmp_path, monkeypatch):
     db.set_setting("research_categories", ["pet-supplies", "kitchen"])
     assert set(rt.category_slice(db)) == {"pet-supplies", "kitchen"}
     assert any(c["slug"] == "pet-supplies" and c["on"] for c in rt.brief(db)["categories"])
+
+
+def test_scan_before_the_scan_finds_every_site_that_allows_bots(tmp_path, monkeypatch):
+    import urllib.robotparser as rp
+    from hq import robots
+    db = _db(tmp_path, monkeypatch)
+    robots.BLOCKED.clear()
+    robots._cache.clear()
+
+    def load(scheme, h):
+        p = rp.RobotFileParser()
+        p.parse(["User-agent: *", "Disallow: /search" if h in ("www.google.com", "www.etsy.com") else "Allow: /"])
+        return p
+    m = rt.scan_check(db, load=load)
+    assert set(m) == set(df.SOURCES) and m["google"]["ok"] is False and m["etsy_search"]["ok"] is False
+    assert m["amazon_lists"]["ok"] and m["rss_dealnews"]["ok"]                           # every allowed one is kept
+    assert db.get_setting("scan_map")["sources"]["google"]["why"] == "robots.txt says no bots"
+    assert df.collect("etsy", ["mug"], fetch=lambda u: pytest.fail("etsy says no bots"), scan_map=m) == []
+    robots.BLOCKED.clear()
+    robots._cache.clear()
