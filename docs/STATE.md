@@ -30,6 +30,9 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   S-Corp, Partnership, LLC-C-Corp, LLC-S-Corp only; entity type can't change after onboarding).
 - Plan: Wisconsin LLC -> new EIN -> S-Corp election (Form 2553) -> wait ~2 weeks for IRS records -> apply.
   Then WALMART_CLIENT_ID / WALMART_CLIENT_SECRET, walmart.io keys (WALMART_IO_*), distributor feeds.
+- Known dropship distributors list (42, midas/known_distributors.py, seeded into the distributor scouts as leads,
+  triple-checked like any lead). Start with: TopDawg + Doba (Walmart-approved integrations), Kole, BryBelly, HomeRoots,
+  D&H, Essential Pet Products, Pet Stores USA.
 - Distributors to apply to: Kole Imports, BryBelly, Essential Pet Products, Pet Stores USA, PetDropshipper; later
   TopDawg (Walmart integration). Ask each: Walmart allowed? blind ship? feed/API with UPC + stock? order/tracking flow?
 
