@@ -66,45 +66,6 @@ def shutdown(*_):
         p.terminate()
 
 
-HQ_EVERY = int(os.environ.get("HQ_EVERY_SECONDS", "300"))
-HQ_TIMEOUT = int(os.environ.get("HQ_TIMEOUT_SECONDS", "1200"))   # a slow first cycle (daily batch) gets time to finish
-_hq_last = [0.0]
-_hq = {"proc": None, "t0": 0.0}
-_HQ_ERR = "/tmp/goldloop_cycle.err"
-
-
-def company_cycle():
-    """The Goldloop cycle (one P&L, growth fund, one event stream). Separate process: a crash can't hurt either engine.
-    Runs in the background, so the supervisor keeps watching (and restarting) the two engines while it works."""
-    p = _hq["proc"]
-    if p is not None:
-        if p.poll() is None:
-            if time.time() - _hq["t0"] > HQ_TIMEOUT:
-                p.kill()
-                log(f"Goldloop cycle stopped after {HQ_TIMEOUT}s (still running); next one starts on schedule")
-                _hq["proc"] = None
-            return
-        if p.returncode:
-            try:
-                err = open(_HQ_ERR).read()[-300:]
-            except OSError:
-                err = ""
-            log(f"Goldloop cycle failed: {err.strip()}")
-        _hq["proc"] = None
-    if time.time() - _hq_last[0] < HQ_EVERY:
-        return
-    _hq_last[0] = time.time()
-    env = dict(os.environ)
-    env.setdefault("MIDAS_DATA", os.path.join(env.get("MINTMOGUL_DATA", "/data"), "midas"))
-    try:
-        _hq["proc"] = subprocess.Popen([sys.executable, "-m", "hq.loop"], cwd=HERE, env=env,  # noqa: S603 fixed command
-                                       stdout=subprocess.DEVNULL, stderr=open(_HQ_ERR, "w"),   # file: a pipe could fill up
-                                       preexec_fn=_low_priority)  # background work never starves the web pages
-        _hq["t0"] = time.time()
-    except Exception as e:
-        log(f"Goldloop cycle error: {e}")
-
-
 def _vault():
     """Knowledge vault on the server volume (seeded from the repo, grows from the daily server scan)."""
     try:
@@ -121,10 +82,8 @@ def main():
     signal.signal(signal.SIGINT, shutdown)
     for n in PROCS:
         start(n)
-    _hq_last[0] = time.time() - HQ_EVERY + 60          # first Goldloop cycle a minute after start
     while not stop:
         time.sleep(15)
-        company_cycle()
         for n, p in list(running.items()):
             if stop:
                 break

@@ -47,7 +47,7 @@ TYPES = {
     "marketplace": {"lines": syndicate.PHYSICAL | {"kdp_books"}, "fee": 0.15, "payout": 14, "traction": 21,
                     "levers": ["cross_list", "variants", "price_test", "ads_from_profit", "deals"],
                     "risks": ["no duplicate listings", "category approvals", "keep late-shipment rate under 4%"]},
-    "pod_network": {"lines": {"print_on_demand", "white_label"}, "fee": 0.0, "payout": 7, "traction": 14,
+    "pod_network": {"lines": {"print_on_demand"}, "fee": 0.0, "payout": 7, "traction": 14,
                     "levers": ["variants", "spinoff_designs", "cross_list", "mockup_refresh"],
                     "risks": ["no trademarks or copyrighted art", "no duplicate designs"]},
     "digital_store": {"lines": syndicate.DIGITAL, "fee": 0.10, "payout": 7, "traction": 10,

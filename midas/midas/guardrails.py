@@ -47,7 +47,7 @@ REGULATED = {
 
 # Lines where WE sell another company's genuine goods (resale, dropship, affiliate, sourcing): real brands are legal
 # (first-sale), from authorized or legitimate wholesale sources, with invoices kept. On products WE make (designs,
-# books, printables, our white-label brand) another company's brand or character is trademark infringement: blocked.
+# books, printables, our own designs) another company's brand or character is trademark infringement: blocked.
 RESALE_LINES = {"dropshipping", "affiliate", "social_commerce_affiliate", "b2b_brokerage", "service_arbitrage", "walmart_gap"}
 
 # Brands commonly enforced against for trademark/IP use in product names or ads.
@@ -80,7 +80,7 @@ def compliance(title, niche="", description="", avenue=None):
     for term, rule in REGULATED.items():
         if re.search(rf"\b{re.escape(term)}\b", text):
             need.append(f"{term}: {rule}")
-    if avenue in ("dropshipping", "print_on_demand", "white_label", "b2b_brokerage") and \
+    if avenue in ("dropshipping", "print_on_demand", "b2b_brokerage") and \
             not re.search(r"\b(coloring|activity|story|picture) book\b", text):
         if any(re.search(rf"\b{re.escape(t)}\b", text) for t in CHILD_TERMS) and "for new moms" not in text:
             need.append("children's product: supplier's Children's Product Certificate (CPSIA) + tracking labels")

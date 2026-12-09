@@ -3,8 +3,8 @@
 One listing is made once (Shopify / Printify / Gumroad) and then pushed out:
   * marketplace_connect: Shopify Marketplace Connect (free app; first 50 synced orders a month free, then 1%, capped
     at $99/mo) lists Shopify products on Amazon, Walmart, eBay, Target Plus and Etsy. Their orders come back into
-    Shopify, so sales_sync books them (credited to the right site) and Shopify's fulfillment apps (Printify, CJ,
-    Supliful) ship them. No new code path for money or shipping.
+    Shopify, so sales_sync books them (credited to the right site) and Shopify's fulfillment apps (Printify, CJ) ship
+    them. No new code path for money or shipping.
   * printify: Printify publishes a design straight to extra connected shops (eBay, Amazon, Etsy, TikTok Shop,
     Walmart). Set PRINTIFY_EXTRA_SHOPS="ebay:123,tiktok:456" (shop ids from the Printify dashboard).
   * shopify_channel: free Shopify sales channels (TikTok Shop, Facebook & Instagram, Google free listings, Pinterest)
@@ -18,7 +18,7 @@ Nothing public happens without the owner's yes; every site is opt-in once (setup
 import json
 import time
 
-PHYSICAL = {"print_on_demand", "dropshipping", "white_label", "b2b_brokerage", "kdp_books"}   # anything legal that ships
+PHYSICAL = {"print_on_demand", "dropshipping", "b2b_brokerage", "kdp_books"}   # anything legal that ships
 BOOKS = {"kdp_books"}
 DIGITAL = {"digital_products", "prompts_and_ai_tools", "online_courses", "stock_assets", "printables_3d_audio",
            "saas_micro_tools"}
@@ -45,7 +45,7 @@ SITES = {
                              "Add the Google & YouTube channel in Shopify.", "Free"),
     "Pinterest catalog": ("shopify_channel", PHYSICAL | DIGITAL | BOOKS, "Add the Pinterest app in Shopify.", "Free"),
     "Etsy": ("api", PHYSICAL | DIGITAL, "ETSY_* keys (already wired).", "$0.20 listing + fees on sale"),
-    "Printify to eBay/Amazon/TikTok/Walmart": ("printify", {"print_on_demand", "white_label"},
+    "Printify to eBay/Amazon/TikTok/Walmart": ("printify", {"print_on_demand"},
                                               "Connect the shops in Printify, set PRINTIFY_EXTRA_SHOPS.",
                                               "Printify bills only when an order comes"),
     "Amazon Merch on Demand": ("assist", {"print_on_demand"}, "Apply at merch.amazon.com (invite).", "Royalty per sale"),

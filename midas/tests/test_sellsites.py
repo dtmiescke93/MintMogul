@@ -1,5 +1,5 @@
 """The owner's focus: Walmart, Amazon, eBay and Etsy. Everything else is kept but on hold."""
-from midas import brandline, sellsites
+from midas import sellsites
 from midas.db import DB
 
 
@@ -12,10 +12,3 @@ def test_only_four_sites_on_and_owner_can_turn_one_back(tmp_path):
     assert sellsites.on("TikTok Shop", db)
 
 
-def test_brand_line_skips_held_stores(tmp_path):
-    db = DB(str(tmp_path / "t.db"), quiet=True)
-    shops = brandline._shops(lambda u: [{"id": 1, "title": "Northvale Supply Co", "sales_channel": "ebay"},
-                                        {"id": 2, "title": "Pop-Up", "sales_channel": "custom_integration"},
-                                        {"id": 3, "title": "TikTok", "sales_channel": "tiktok"},
-                                        {"id": 4, "title": "Etsy shop", "sales_channel": "etsy"}], db)
-    assert sorted(s["id"] for s in shops) == [1, 4]

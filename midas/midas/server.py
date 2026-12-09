@@ -248,16 +248,6 @@ MAX_BODY = 120_000_000       # enough for ~60 phone pictures as base64
 JOBS = {}                    # background jobs (picture import) -> status
 
 
-def _hq_status():
-    """Goldloop's view of every engine it runs (written by hq/loop.py every 5 minutes)."""
-    import os
-    f = Path(os.environ.get("MINTMOGUL_DATA", "/data")) / "hq" / "status.json"
-    try:
-        return json.loads(f.read_text())
-    except Exception:
-        return {"brand": "Goldloop", "pending": "the Goldloop cycle hasn't run yet"}
-
-
 def _rate_ok(ip, per_min=20):
     now = time.time()
     if len(_HITS) > 5000:                      # forget idle visitors so the table can't grow forever
@@ -417,9 +407,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
-        if u.path in ("/candles", "/candles/"):   # Northvale Candle Company website
-            from . import brandline
-            return self._send(200, brandline.candle_page().encode(), "text/html; charset=utf-8")
         if u.path == "/deals/":            # public buyer sign-up page (owner shares the link in groups and posts)
             from . import site, re_desk
             cfg = re_desk._cfg(get_db())
@@ -569,7 +556,6 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/lab": lambda: {**lab.STATUS, "last": get_db().get_setting("_lab_last")},
                 "/api/jobs": lambda: {k: {kk: vv for kk, vv in v.items() if kk != "result"} | ({"result": v["result"]} if k == q.get("id") else {})
                                       for k, v in list(JOBS.items())[-20:]},
-                "/api/hq": lambda: _hq_status(),
                 "/api/adteam": lambda: __import__("midas.adteam", fromlist=["status"]).status(db),
                 "/api/ledger": lambda: get_db().q("SELECT l.*, p.name FROM ledger l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.id DESC LIMIT 300"),
             }.get(u.path)

@@ -1,7 +1,7 @@
 import json
 import urllib.error
 
-from hq import freebrain as fb, learn, morning
+from hq import freebrain as fb, learn
 
 
 def _setup(monkeypatch, tmp_path, keys=("GROQ_API_KEY", "GEMINI_API_KEY")):
@@ -87,25 +87,6 @@ def test_repo_lessons_from_the_owners_videos_are_valid():
     assert len(done) >= 3 and all(r.get("tool", {}).get("steps") or r.get("summary_only") for r in done)
     assert sum(1 for r in done if (r.get("tool") or {}).get("steps")) >= 3
 
-
-def test_morning_page_and_interrupts_once_a_day(tmp_path, monkeypatch):
-    import sys
-    sys.path.insert(0, str(learn.ROOT / "midas"))
-    from midas.db import DB
-    db = DB(tmp_path / "m.db", quiet=True)
-    import time
-    db.insert("ledger", ts=time.time(), kind="revenue", amount=7.99, simulated=0)
-    db.insert("subscribers", ts=time.time(), email="a@x.com", unsubscribed=1)
-    db.insert("subscribers", ts=time.time(), email="b@x.com", unsubscribed=1)
-    db.log("info", "sales", "Sold 1 book")
-    sent = []
-    note = lambda title, msg, **k: sent.append((title, msg))    # noqa: E731
-    monkeypatch.setenv("GOLDLOOP_MORNING_HOUR", "0")
-    r = morning.run(db, notify=note)
-    assert "page" in r["sent"] and "unsubscribe" in r["sent"]
-    assert "1 real sale(s), $7.99" in sent[0][1] and "sales: Sold 1 book" in sent[0][1]
-    sent.clear()
-    assert morning.run(db, notify=note)["sent"] == [] and not sent
 
 
 def test_knowledge_is_an_obsidian_vault():

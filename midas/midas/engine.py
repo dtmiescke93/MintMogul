@@ -235,9 +235,6 @@ class Engine:
             if self._due("comment_replies", 600):          # answer "3" / "link" comments with that pick's link
                 from . import engagement
                 g("comment_replies", engagement.tick, db)
-            if self._due("brand_line", 21600):             # Northvale Coffee Co. / Candle Company: the whole line, every store; retries what a store refused
-                from . import brandline
-                g("brand_line", brandline.tick, db)
             if self._due("restock_scan", 90 * 60):         # every 90 min: Walmart out-of-stock pages x distributor stock -> offers
                 from . import restock
                 g("restock", restock.tick, db)
@@ -430,15 +427,9 @@ class Engine:
             db.log("info", "launcher", f"#{pid} waits for compliance: {need}")
             return pid
         if opp["avenue"] in SUPPLIER_LINES and s["mode"] == "live" and not self.lab:
-            # Never sell what can't ship: dropship / white-label products go live only after the owner links them in
-            # the supplier's app (CJ, Supliful, Dripshipper...) connected to the store, which forwards every order.
+            # Never sell what can't ship: dropship products go live only after the owner links them in
+            # the supplier's app (CJ...) connected to the store, which forwards every order.
             sup = SUPPLIER_LINES[opp["avenue"]]
-            real = self.db.one("SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue' AND simulated=0")["s"]
-            if opp["avenue"] == "white_label" and real <= 0:
-                db.update("products", pid, status="parked", channel="needs-first-sales", data=dict(d, parked_reason=
-                          "white label suppliers charge a monthly fee: opens after the first real sales"))
-                db.log("info", "launcher", f"parked #{pid} '{opp['title']}' until real sales (white label)")
-                return pid
             d["supplier"] = sup
             db.update("products", pid, channel="awaiting-supplier", data=d)
             from .board import Board
@@ -519,8 +510,7 @@ class Engine:
                            FROM ledger WHERE simulated=?""", (sim,))
         earned = max(0.0, r["gross"]) * s["reinvest_pct"]
         starter = float(s.get("starter_ad_usd") or 0)          # owner's optional pre-sale test money (one time, capped)
-        # company growth fund: real profit from the parent company's other businesses (hq/treasury.py), live only
-        hq = float(self.db.get_setting("hq_credit_usd") or 0) if sim == 0 else 0.0
+        hq = 0.0
         return {"gross_profit": round(r["gross"], 2), "earned": round(earned, 2), "spent": round(r["spent"], 2),
                 "starter": round(starter, 2), "company_fund": round(hq, 2), "pre_sale": r["gross"] <= 0 and hq <= 0,
                 "available": round(max(0.0, earned + starter + hq - r["spent"]), 2), "reinvest_pct": s["reinvest_pct"]}
@@ -1082,8 +1072,7 @@ class Engine:
 _engine = None
 
 
-SUPPLIER_LINES = {"dropshipping": "CJ Dropshipping (connect your eBay/Walmart/Amazon/Etsy/TikTok store in CJ)",
-                  "white_label": "Supliful (Etsy/TikTok Shop/Amazon) or Dripshipper"}
+SUPPLIER_LINES = {"dropshipping": "CJ Dropshipping (connect your eBay/Walmart/Amazon/Etsy/TikTok store in CJ)"}
 
 
 def compliance_done(db, pid):

@@ -17,7 +17,7 @@ from . import config
 TIME_TO_CASH = {"dropshipping": 10, "lead_gen": 14, "freelance_gigs": 3, "ai_services": 5, "saas_micro_tools": 21,
                 "b2b_brokerage": 30, "printables_3d_audio": 2, "memberships_newsletters": 30, "service_arbitrage": 7,
                 "social_commerce_affiliate": 14, "digital_products": 1, "print_on_demand": 2, "stock_assets": 3, "prompts_and_ai_tools": 1,
-                "kdp_books": 5, "content_monetization": 30, "online_courses": 7, "affiliate": 21, "white_label": 14}
+                "kdp_books": 5, "content_monetization": 30, "online_courses": 7, "affiliate": 21}
 # Marketplace publishing quotas. KDP: 2 new titles per format per week, reset Sunday 00:00 UTC (KDP help,
 # reported Sep 2026). Others: self-imposed pacing so new shops don't look like spam.
 # Printify's shop is connected to Etsy, where every listing costs $0.20: the owner put Etsy on hold (0 a day)

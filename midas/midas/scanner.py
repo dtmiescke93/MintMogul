@@ -27,7 +27,7 @@ NICHE_MODE = {"digital_products": "niche", "print_on_demand": "niche", "ai_servi
               "saas_micro_tools": "audience", "kdp_books": "niche", "stock_assets": "variant",
               "prompts_and_ai_tools": "audience", "online_courses": "audience", "memberships_newsletters": "audience",
               "freelance_gigs": "niche", "service_arbitrage": "niche", "b2b_brokerage": "city",
-              "social_commerce_affiliate": "variant", "printables_3d_audio": "niche", "white_label": "variant"}
+              "social_commerce_affiliate": "variant", "printables_3d_audio": "niche"}
 STOP = {"for", "the", "a", "an", "and", "of", "in", "to", "with", "pack", "kit", "bundle", "set"}
 
 

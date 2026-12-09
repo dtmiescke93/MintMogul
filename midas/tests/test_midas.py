@@ -1283,11 +1283,9 @@ def test_physical_supplier_lines_never_sell_before_a_supplier_is_linked(tmp_path
     real = config.all_settings
     monkeypatch.setattr(config, "all_settings", lambda d: {**real(d), "mode": "live", "board_enabled": False})
     eng.offline = True
-    for av in ("dropshipping", "white_label"):
-        oid = db.insert("opportunities", title=f"Test {av}", avenue=av, niche="", score=.7, est_price=25, status="queued")
-        pid = eng.launch(db.one("SELECT * FROM opportunities WHERE id=?", (oid,)))
-        p = db.one("SELECT * FROM products WHERE id=?", (pid,))
-        assert p["channel"] == ("awaiting-supplier" if av == "dropshipping" else "needs-first-sales")
+    oid = db.insert("opportunities", title="Test dropshipping", avenue="dropshipping", niche="", score=.7, est_price=25, status="queued")
+    pid = eng.launch(db.one("SELECT * FROM opportunities WHERE id=?", (oid,)))
+    assert db.one("SELECT channel FROM products WHERE id=?", (pid,))["channel"] == "awaiting-supplier"
     pid = db.one("SELECT id FROM products WHERE avenue='dropshipping'")["id"]
     assert any("Link 'Test dropshipping'" in t["title"] for t in db.get_setting("_human_tasks"))
     assert E.supplier_linked(db, pid)["ok"] and db.one("SELECT channel FROM products WHERE id=?", (pid,))["channel"] == "store"

@@ -58,22 +58,7 @@ async function act(action) {
 async function togglePause() { await api("/api/engine", { action: STATE.paused ? "resume" : "pause" }); refresh(); }
 
 /* ---------- overview ---------- */
-async function loadCompany() {
-  let h; try { h = await api("/api/hq"); } catch (e) { return; }
-  if (!h || !h.company) return;
-  $("#hq-card").style.display = "";
-  $("#hq-brand").textContent = h.brand || "Goldloop";
-  $("#hq-rev").textContent = fmt$(h.company.real_revenue, 2); $("#hq-net").textContent = fmt$(h.company.real_net_profit, 2);
-  $("#hq-fund").textContent = fmt$(h.company.growth_fund_to_midas, 2);
-  $("#hq-fund-f").textContent = Math.round(h.company.growth_fund_pct * 100) + "% of MintMogul real profit";
-  $("#hq-biz").innerHTML = Object.values(h.businesses).map(b => {
-    const ok = b.health && !b.health.error; const p = b.pnl || {};
-    return `<div>${ok ? "🟢" : "🔴"} <b>${esc(b.label)}</b> ${fmt$(p.revenue || 0, 2)} · ${p.orders || 0} sales</div>`; }).join("");
-  $("#hq-ts").textContent = "updated " + ago(h.ts) + " ago";
-}
-
 async function loadOverview() {
-  loadCompany();
   const o = await api("/api/overview"); STATE = o;
   const m = o.money, roas = m.spend ? (m.revenue - m.cogs) / m.spend : 0;
   $("#k-profit").innerHTML = `<span class="${m.profit >= 0 ? "pos" : "neg"}">${fmt$(m.profit)}</span>`;

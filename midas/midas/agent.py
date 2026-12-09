@@ -722,7 +722,7 @@ def t_apps_decide(request_id, yes, reason=""):
 
 
 def t_supplier_linked(product_id, url=""):
-    """Owner linked a dropship / white-label product in the supplier's app (CJ, Supliful...): list it and start selling."""
+    """Owner linked a dropship product in the supplier's app (CJ...): list it and start selling."""
     from .engine import supplier_linked
     return supplier_linked(get_db(), int(product_id), str(url))
 
@@ -1129,7 +1129,7 @@ TOOLS = {
                   {"server": "zapier | composio", "tool": "tool name or slug", "args": "object", "why": "reason"}),
     "apps_pending": (t_apps_pending, "app actions waiting for the owner's yes", {}),
     "apps_decide": (t_apps_decide, "owner's yes/no on a queued app action", {"request_id": "id", "yes": "true/false", "reason": "text"}),
-    "supplier_linked": (t_supplier_linked, "owner linked a dropship/white-label product in its supplier app; go live",
+    "supplier_linked": (t_supplier_linked, "owner linked a dropship product in its supplier app; go live",
                         {"product_id": "id", "url": "store url (optional)"}),
     "marketplaces": (t_marketplaces, "Amazon/Walmart/eBay/Target/TikTok etc.: where a line sells; switch sites on after setup",
                      {"avenue": "line (optional)", "switch_on": "comma list of sites (optional)"}),
