@@ -118,4 +118,7 @@ Scan before the scan: each research slot starts with `research_teams.scan_check`
 checks every source in `demand_feeds.SOURCES` (store lists, search pages, RSS feeds in `RSS`) against robots.txt and
 the blocked list, saves `scan_map`, and the run scans every source that allows bots and skips the rest. Add new
 sources to SOURCES/RSS; the dashboard shows which are scanned and why others are skipped.
+Open discovery: the web search reads any page that allows bots; a page that backs a popular product is credited in
+`research_sources` (`credit_sources`), the most useful are read again every run (`discovered`) and added to the
+pre-scan. Pages that never help are never kept.
 Advisory only: never changes prices, buys, lists or posts. Dashboard: Research page.

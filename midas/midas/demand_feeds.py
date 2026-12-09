@@ -246,11 +246,12 @@ SOURCES = {
 }
 
 
-def preflight(load=None):
-    """Scan BEFORE the scan: which sources allow bots right now. -> {name: {"url", "ok", "why"}}"""
+def preflight(load=None, extra=None):
+    """Scan BEFORE the scan: which sources allow bots right now. extra: useful sites found by past runs.
+    -> {name: {"url", "ok", "why"}}"""
     rb = _robots()
     out = {}
-    for name, url in SOURCES.items():
+    for name, url in {**SOURCES, **(extra or {})}.items():
         h = _host(url)
         if h in rb.BLOCKED:
             out[name] = {"url": url, "ok": False, "why": "showed a block page before"}

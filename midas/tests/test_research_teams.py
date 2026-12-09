@@ -291,3 +291,17 @@ def test_scan_before_the_scan_finds_every_site_that_allows_bots(tmp_path, monkey
     assert df.collect("etsy", ["mug"], fetch=lambda u: pytest.fail("etsy says no bots"), scan_map=m) == []
     robots.BLOCKED.clear()
     robots._cache.clear()
+
+
+def test_useful_sites_it_finds_are_kept_and_read_again(tmp_path, monkeypatch):
+    db = _db(tmp_path, monkeypatch)
+    pages = [{"title": "Top air fryers selling now", "url": "https://blog.example/air-fryers", "text": "air fryer"},
+             {"title": "Celebrity gossip", "url": "https://gossip.example/x", "text": "nothing useful"}]
+    proven = [{"product": "air fryer", "popular": True}, {"product": "rare widget", "popular": False}]
+    src = rt.credit_sources(db, "walmart", pages, proven)
+    assert list(src) == ["https://blog.example/air-fryers"]                             # only pages that helped
+    rt.credit_sources(db, "walmart", pages, proven)
+    assert rt.discovered(db, "walmart")[0]["hits"] == 2
+    got = rt.web("walmart", search=lambda q, domains=None: [], db=db,
+                 extract=lambda urls, q: {u: "air fryer " * 50 for u in urls})
+    assert any(p["url"] == "https://blog.example/air-fryers" and p.get("deep") for p in got)  # read again

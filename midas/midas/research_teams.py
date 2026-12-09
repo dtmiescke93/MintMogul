@@ -282,7 +282,10 @@ def web(ch, search=None, db=None, extract=None, deep=6):
                         "official": any(d in url for d in OFFICIAL[ch])})
     out.sort(key=lambda p: (not p["official"], not any(t in p["url"] for t in TRUSTED)))
     out = out[:30]
-    top = [p for p in out if p["url"].startswith("http")][:deep]
+    back = [{"title": d["title"], "url": d["url"], "text": "", "official": False, "returning": True}
+            for d in (discovered(db, ch) if db is not None else []) if d["url"] not in seen]
+    out += back                                          # sites that proved useful before: read again in full
+    top = [p for p in out if p["url"].startswith("http") and not p.get("returning")][:deep] + back
     if top:                                              # deep read: full text of the best pages
         try:
             q = f"what sells on {name} and how top sellers win"
@@ -293,6 +296,37 @@ def web(ch, search=None, db=None, extract=None, deep=6):
             if full.get(p["url"]):
                 p["text"], p["deep"] = re.sub(r"\s+", " ", full[p["url"]])[:3500], True
     return out
+
+
+def credit_sources(db, ch, pages, proven):
+    """Owner: scan every site that benefits us. A page that backed a popular product is remembered as a useful
+    source (hits = how many popular products it backed, over runs); the best ones are read again every run and
+    checked by the pre-scan. Pages that never help are never kept."""
+    src = db.get_setting("research_sources") or {}
+    for p in pages:
+        if not p.get("url", "").startswith("http"):
+            continue
+        txt = _words(p.get("title", "") + " " + p.get("text", ""))
+        n = 0
+        for x in proven:
+            ws = _words(x["product"])
+            if x.get("popular") and ws and len(ws & txt) >= max(1, len(ws) // 2 + len(ws) % 2):
+                n += 1
+        if n:
+            e = src.setdefault(p["url"], {"title": (p.get("title") or "")[:120], "channel": ch, "hits": 0, "runs": 0})
+            e["hits"] += n
+            e["runs"] += 1
+            e["last"] = time.strftime("%Y-%m-%d")
+    keep = sorted(src.items(), key=lambda kv: (-kv[1]["hits"], kv[0]))[:200]
+    db.set_setting("research_sources", dict(keep))
+    return dict(keep)
+
+
+def discovered(db, ch=None, n=8):
+    """The most useful pages found so far (for this store, or all)."""
+    src = db.get_setting("research_sources") or {}
+    rows = [{"url": u, **v} for u, v in src.items() if ch is None or v.get("channel") == ch]
+    return sorted(rows, key=lambda r: -r["hits"])[:n]
 
 
 def market(db, ch, ebay=None, wio=None):
@@ -597,7 +631,8 @@ def scan_check(db, load=None):
         from . import demand_feeds
         rb = _robots()
         rb.BLOCKED.update(db.get_setting("blocked_hosts") or [])
-        m = demand_feeds.preflight(load=load)
+        extra = {"found:" + _robots().host(d["url"]): d["url"] for d in discovered(db, None, 40)}
+        m = demand_feeds.preflight(load=load, extra=extra)
     except Exception as e:
         db.log("warn", "research", f"scan check failed: {str(e)[:100]}")
         return {}
@@ -674,6 +709,8 @@ def _run_site(db, ch, **kw):
         rep["restock_leads"] = leads[:20]
     rep["popular"] = [x["product"] for x in rep["proven"] if x["popular"]]
     rep["trends"] = trends(db, ch, rep["proven"])
+    if pages:
+        credit_sources(db, ch, pages, rep["proven"])
     if mk or pages:
         remember(db, ch, mk, pages, rep)
         _track_sellers(db, ch, rep, mk)
@@ -751,6 +788,8 @@ def brief(db):
             "categories": [{"slug": k, "name": v, "on": k in categories(db)} for k, v in CATEGORIES.items()],
             "blocked": sorted(db.get_setting("blocked_hosts") or []),
             "scan_map": db.get_setting("scan_map") or {},
+            "useful_sources": [{"host": _robots().host(d["url"]), "title": d["title"], "hits": d["hits"],
+                                "channel": d["channel"]} for d in discovered(db, None, 15)],
             "cross": db.get_setting("research_cross") or [], "sellers": top_sellers(db),
             "spend_today": sp.get("usd", 0) if sp.get("day") == time.strftime("%Y-%m-%d") else 0,
             "budget": float(BUDGET_USD if db.get_setting("research_budget_usd") is None
