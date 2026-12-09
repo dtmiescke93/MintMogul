@@ -105,3 +105,32 @@ except Exception as e:
 
 section("Disk by folder (MB)")
 print(sh("du -sm /data/* /data/midas/* 2>/dev/null | sort -rn | head -15"))
+
+
+section("Dashboard speed (read-only)")
+print("loadavg:", sh("cat /proc/loadavg"), "| cpus:", os.cpu_count())
+print(sh("top -bn1 | head -15"))
+import sys, urllib.request
+ROOT = Path("/app") if Path("/app/midas").exists() else Path.cwd()
+sys.path[:0] = [str(ROOT), str(ROOT / "midas")]
+for p in ("/login", "/hub.js", "/hub.css", "/api/hub/overview"):
+    t = time.time()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:8787{p}", timeout=30) as r:
+            n = len(r.read()); code = r.status
+    except Exception as e:  # 401/redirect still tells us the time
+        n, code = 0, getattr(e, "code", type(e).__name__)
+    print(f"GET {p}: {code} {n}B {time.time()-t:.2f}s")
+try:
+    from midas import hub
+    dbs = sorted(MIDAS.glob("*.db"), key=lambda p: p.stat().st_size, reverse=True)
+    print("dbs:", [(p.name, round(p.stat().st_size / 1e6, 1)) for p in dbs[:5]])
+    c = sqlite3.connect(f"file:{dbs[0]}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
+    for name, fn in (("overview", lambda: hub.overview(c)), ("brain", lambda: hub.brain(c)), ("stores", lambda: hub.stores(c))):
+        t = time.time()
+        try:
+            r = fn(); print(f"hub.{name}: {time.time()-t:.2f}s, {len(json.dumps(r, default=str))//1024}KB")
+        except Exception as e:
+            print(f"hub.{name}: {time.time()-t:.2f}s ERROR {type(e).__name__}: {str(e)[:160]}")
+except Exception as e:
+    print("hub timing skipped:", type(e).__name__, str(e)[:160])
