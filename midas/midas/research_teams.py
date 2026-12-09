@@ -220,7 +220,8 @@ def _search(q, domains=None, db=None, engines=None):
             lists.append(eng(fq) or [])
         except Exception:
             lists.append([])
-        time.sleep(0 if engines else PAUSE)                  # gentle on the engines
+        if lists[-1] and not engines:
+            time.sleep(PAUSE)                                # gentle on an engine that actually answered
     merged, seen = [], set()
     for i in range(max((len(x) for x in lists), default=0)):   # interleave: #1 Google, #1 Bing, #2 Google, ...
         for lst in lists:

@@ -52,10 +52,18 @@ def allowed(url, load=None):
     p, ts = _cache.get(h, (None, 0))
     if p is None or time.time() - ts > TTL:
         p = (load or _load)(up.urlparse(url).scheme, h)
-        if p is None:
-            return False                                       # unreachable robots.txt: skip this run
+        if p is None:                                          # unreachable robots.txt: skip for 15 min
+            p = rp.RobotFileParser()
+            p.disallow_all = True
+            p.unreachable = True
+            _cache[h] = (p, time.time() - TTL + 900)
+            return False
         _cache[h] = (p, time.time())
     return p.can_fetch(AGENT, url)
+
+
+def unreachable(url):
+    return getattr(_cache.get(host(url), (None, 0))[0], "unreachable", False)
 
 
 def is_block_page(page, marker=None):

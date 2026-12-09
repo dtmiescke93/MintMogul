@@ -261,7 +261,8 @@ def preflight(load=None, extra=None):
         except Exception:
             ok = False
         out[name] = {"url": url, "ok": ok, "why": "robots.txt allows bots" if ok else
-                     ("robots.txt says no bots" if h in rb._cache else "robots.txt unreachable (retried next run)")}
+                     ("robots.txt unreachable (retried next run)" if rb.unreachable(url) or h not in rb._cache
+                       else "robots.txt says no bots")}
     return out
 
 
