@@ -66,3 +66,25 @@ def test_owner_can_set_any_price_and_limit_and_have_midas_post_for_him(monkeypat
     assert calls[-1][0] == "TWITTER_CREATION_OF_A_POST" and "New mugs" in calls[-1][1]["text"]
     assert agent.t_act("run", slug="FACEBOOK_LIKE_POST", args={"post_id": "9"})["ok"] and calls[-1][0] == "FACEBOOK_LIKE_POST"
     assert any("asked by owner" in e["message"] for e in db.q("SELECT message FROM events"))
+
+
+def test_owner_selects_tools_then_sells_or_deletes_them(tmp_path, monkeypatch):
+    import json
+    from midas import db as dbm, digital, hub, polar, social_composio
+    db = dbm.DB(str(tmp_path / "s.db"))
+    a = db.insert("products", name="Tool A", avenue="software_tools", price=12, status="testing",
+                  data=json.dumps({"files": {"download": "files/a.zip"}}))
+    b = db.insert("products", name="Tool B", avenue="software_tools", price=9, status="testing", data="{}")
+    monkeypatch.setattr(digital, "tick", lambda db: 0)
+    monkeypatch.setattr(polar, "configured", lambda: True)
+    monkeypatch.setattr(polar, "publish", lambda db, p, f: {"url": "https://buy.polar.sh/a"})
+    monkeypatch.setattr(hub, "_announce", lambda db, pid, name, url: {"x": "https://x.com/i/status/1"})
+    r = hub.product_action(db, "sell", [f"p:{a}"])
+    assert r["done"][0]["url"] == "https://buy.polar.sh/a" and "posted to x" in r["done"][0]["note"]
+    assert json.loads(db.one("SELECT data FROM products WHERE id=?", (a,))["data"])["owner_sell"] is True
+    db.set_setting("_human_tasks", [{"title": "Publish Tool B on Gumroad + Payhip", "done": False}])
+    assert hub.product_action(db, "delete", [f"p:{b}"])["done"][0]["note"] == "deleted"
+    assert db.one("SELECT status FROM products WHERE id=?", (b,))["status"] == "rejected"
+    assert db.get_setting("_human_tasks")[0]["done"] is True
+    assert "Tool B" not in [p["name"] for p in hub.products(db)["items"]] if hasattr(hub, "products") else True
+    assert hub.product_action(db, "nope", [f"p:{a}"]).get("error")

@@ -50,7 +50,7 @@ function go(p) {
   if (changed) { (S.scroll = S.scroll || {})[S.page] = scrollY; S.sel = null; }
   S.page = p;
   $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores"].includes(p))));
-  $("#side").classList.remove("open"); movePill();
+  $("#side").classList.remove("open"); movePill(); if (p !== "products" && S.picked) { S.picked.clear(); } if (window.pickBar) pickBar();
   try { history.replaceState(null, "", "#" + p); } catch (e) {}
   render({ nav: changed });
 }
@@ -311,6 +311,41 @@ function thumb(i) {
   const h = [...(i.name || "x")].reduce((a, c) => a + c.charCodeAt(0), 0) % STORE_TINT.length;
   return `<span class="thumb" style="--tint:${STORE_TINT[h]}" aria-hidden="true">${esc((i.name || "?").replace(/^x402 /i, "").slice(0, 2))}</span>`;
 }
+const isPick = i => /software|digital|prompt|template|course|printable|stock|ai tool|planner|ebook/i.test(i.type || "") && !/commission|dropship/i.test(i.type || "");
+const picked = i => !!(S.picked && S.picked.has(i.key));
+function pickBar() {
+  let bar = $("#pickbar");
+  const n = S.picked ? S.picked.size : 0;
+  if (!n || S.page !== "products") { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement("div"); bar.id = "pickbar"; bar.className = "pickbar"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "Selected products"); document.body.append(bar); }
+  const names = [...S.picked].map(k => ((S._products || []).find(x => x.key === k) || {}).name).filter(Boolean);
+  bar.innerHTML = `<span class="pb-n"><b>${n} selected</b><small>${esc(names.slice(0, 2).join(", "))}${names.length > 2 ? ` +${names.length - 2}` : ""}</small></span>
+    <span class="pb-acts" id="pb-acts"><button class="btn primary" data-pa="sell">Sell ${n === 1 ? "it" : "them"}</button><button class="btn danger" data-pa="delete">Delete</button>
+    ${n === 1 ? `<button class="btn ghost" data-pa="details">Details</button>` : ""}<button class="icon-btn" data-pa="clear" aria-label="Clear selection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>`;
+  $$("[data-pa]", bar).forEach(b => b.onclick = () => pickAct(b.dataset.pa));
+}
+async function pickAct(a) {
+  const keys = [...(S.picked || [])];
+  if (a === "clear") { S.picked.clear(); $$(".row-btn.picked").forEach(r => { r.classList.remove("picked"); r.setAttribute("aria-pressed", "false"); }); return pickBar(); }
+  if (a === "details") { const k = keys[0]; S.picked.clear(); pickBar(); $$(".row-btn.picked").forEach(r => r.classList.remove("picked")); return detail(k); }
+  const acts = $("#pb-acts");
+  if (a === "delete" && !acts.dataset.sure) {
+    acts.dataset.sure = "1";
+    acts.innerHTML = `<span class="pb-q">Delete ${keys.length === 1 ? "it" : keys.length + " products"} from the shop? Sales history stays.</span><button class="btn danger" data-pa="delete">Yes, delete</button><button class="btn ghost" data-pa="no">Keep</button>`;
+    $$("[data-pa]", acts).forEach(b => b.onclick = () => b.dataset.pa === "no" ? pickBar() : pickAct("delete"));
+    return;
+  }
+  acts.innerHTML = `<span class="pb-q"><span class="dots"><i></i><i></i><i></i></span>${a === "sell" ? "Publishing and posting" : "Deleting"}…</span>`;
+  try {
+    const r = await api("api/hub/products/action", { action: a, keys });
+    if (r.error) throw new Error(r.error);
+    const ok = r.done.filter(x => x.ok);
+    if (a === "delete") toast(`Deleted ${ok.length} product${ok.length === 1 ? "" : "s"}`);
+    else { const live = ok.filter(x => x.url).length; toast(live ? `${live} live and selling${ok.some(x => x.posted && Object.keys(x.posted).length) ? ", posted" : ""}` : (ok[0] && ok[0].note ? ok[0].note.replace(/^./, c => c.toUpperCase()) : "Queued to sell")); }
+    S.picked.clear(); pickBar(); CACHE.clear(); render({ quiet: true });
+  } catch (e) { toast("That didn't go through: " + e.message); pickBar(); }
+}
+
 async function products() {
   const d = await api("api/hub/products" + qs()), c = d.counts;
   S._products = d.items;
@@ -324,12 +359,13 @@ async function products() {
     <div class="chips" role="group" aria-label="Filter" style="margin:0;flex:1">${chip("all", "All", c.all)}${chip("selling", "Selling", c.selling)}${chip("ready", "Ready to publish", c.ready || 0)}${chip("unlisted", "Not listed yet", c.unlisted)}${chip("commission", "Commission links", c.commission)}</div>
     <label class="sr" for="psearch">Search products</label><input class="in" id="psearch" placeholder="Search products" value="${esc(S.q)}">
   </div>
+  ${rows.some(isPick) ? `<div class="pick-hint"><span>Tap a digital product to select it, then sell it or delete it.</span><button class="btn sm ghost" id="pickall">Select all shown</button></div>` : ""}
   <div class="split" style="margin-top:10px">
-    <section class="card"><div class="m-only list" style="padding:4px 16px">${rows.map(i => `<div class="mrow row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0" role="button" style="grid-template-columns:1fr auto">
+    <section class="card"><div class="m-only list" style="padding:4px 16px">${rows.map(i => `<div class="mrow row-btn ${S.sel === i.key ? "sel" : ""} ${isPick(i) ? "pickable" : ""} ${picked(i) ? "picked" : ""}" data-k="${esc(i.key)}" ${isPick(i) ? 'data-pick="1" aria-pressed="' + picked(i) + '"' : ""} tabindex="0" role="button" style="grid-template-columns:1fr auto">
         <div class="prow">${thumb(i)}<div><b>${esc(i.name)}</b><div class="muted" style="font-size:12.5px">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""}</div><div style="margin-top:6px">${listed(i)}</div></div></div>
         <div style="text-align:right"><b>${i.revenue ? money(i.revenue) : "—"}</b><div class="muted" style="font-size:12.5px">${i.orders ? num(i.orders) + (i.orders === 1 ? " order" : " orders") : "no orders"}</div></div></div>`).join("") || `<div class="empty">Nothing here yet.</div>`}</div>
       <div class="tw d-only" style="margin:0"><table><thead><tr><th>Product</th><th>Listed on</th><th class="num">Price</th><th class="num">Views</th><th class="num">Clicks out</th><th class="num">Orders</th><th class="num">Revenue</th></tr></thead><tbody>
-      ${rows.map(i => `<tr class="row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0"><td><span class="prow">${thumb(i)}<span><b>${esc(i.name.length > 46 ? i.name.slice(0, 45) + "…" : i.name)}</b><span class="muted">${esc(i.type)}</span></span></span></td>
+      ${rows.map(i => `<tr class="row-btn ${S.sel === i.key ? "sel" : ""} ${isPick(i) ? "pickable" : ""} ${picked(i) ? "picked" : ""}" data-k="${esc(i.key)}" ${isPick(i) ? 'data-pick="1" role="button" aria-pressed="' + picked(i) + '"' : ""} tabindex="0"><td><span class="prow">${thumb(i)}<span><b>${esc(i.name.length > 46 ? i.name.slice(0, 45) + "…" : i.name)}</b><span class="muted">${esc(i.type)}</span></span></span></td>
         <td>${listed(i)}</td><td class="num">${i.price ? money(i.price, 2) : "—"}</td><td class="num">${num(i.views)}</td><td class="num">${num(i.clicks)}</td>
         <td class="num">${i.orders ? num(i.orders) : "—"}</td><td class="num">${i.revenue ? money(i.revenue) : "—"}</td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">Nothing here yet.</div></td></tr>`}
     </tbody></table></div></section>
@@ -669,7 +705,12 @@ async function render(opts) {
   };
   $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
-  $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
+  const togglePick = r => { S.picked = S.picked || new Set(); const k = r.dataset.k, on = !S.picked.has(k); on ? S.picked.add(k) : S.picked.delete(k);
+    r.classList.toggle("picked", on); r.setAttribute("aria-pressed", on); try { navigator.vibrate && navigator.vibrate(6); } catch (e) {} pickBar(); };
+  $$(".row-btn").forEach(r => { const go2 = () => r.dataset.pick ? togglePick(r) : detail(r.dataset.k);
+    r.onclick = go2; r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go2(); } }; });
+  const pa = $("#pickall"); if (pa) pa.onclick = () => { S.picked = S.picked || new Set(); $$(".row-btn[data-pick]").filter(r => r.offsetParent).forEach(r => { S.picked.add(r.dataset.k); r.classList.add("picked"); r.setAttribute("aria-pressed", "true"); }); pickBar(); };
+  pickBar();
   if (S.page === "products" && S.sel) { S._reopen = true; detail(S.sel); }
   $$("details.drop-card").forEach(dc => dc.addEventListener("toggle", () => { if (dc.open) { S.openStore = dc.dataset.store; $$("details.drop-card").forEach(o => { if (o !== dc) o.open = false; }); if (window.nova) nova.charts(dc); } else if (S.openStore === dc.dataset.store) S.openStore = null; }));
   wireRecord();

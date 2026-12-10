@@ -878,6 +878,9 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 if shot:
                     __import__("os").unlink(shot)
+        if path == "/api/hub/products/action":      # owner selected products: sell them, or delete them
+            from . import hub
+            return hub.product_action(db, str(b.get("action", "")), b.get("keys") or [])
         if path == "/api/hub/task":                 # owner ticks off a "Needs you" item
             tasks = db.get_setting("_human_tasks") or []
             for t in tasks:

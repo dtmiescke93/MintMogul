@@ -626,3 +626,76 @@ def flow(db, days=7, real=True):
                     "items": items[:3], "note": notes[key]})
     return {"stages": out, "next": _next_runs(db=db), "activity": _activity(db), "needs": _needs(db)[:4],
             "real": real, "days": days, "mode": config.get(db, "mode"), "ts": time.time()}
+
+
+def product_action(db, action, keys):
+    """The owner picked products on the Products page and chose what happens to them.
+    sell:   MIDAS sells it. A software tool is packaged, published on Polar (when connected) and announced on the
+            owner's connected social accounts with its buy link; otherwise it waits as one clear publish task.
+    delete: it leaves the shop: hidden everywhere, never re-added, its open tasks closed. Sales history is kept."""
+    import json as _j
+    from . import digital, polar
+    ids = []
+    for k in keys or []:
+        try:
+            ids.append(int(str(k).split(":")[-1]))
+        except ValueError:
+            continue
+    out = []
+    for pid in ids[:100]:
+        p = db.one("SELECT * FROM products WHERE id=?", (pid,))
+        if not p:
+            out.append({"id": pid, "ok": False, "note": "not found"})
+            continue
+        d = _j.loads(p["data"] or "{}")
+        if action == "delete":
+            db.x("UPDATE products SET status='rejected' WHERE id=?", (pid,))
+            tasks = db.get_setting("_human_tasks") or []
+            for t in tasks:
+                if not t.get("done") and p["name"] in str(t.get("title", "")):
+                    t["done"] = True
+            db.set_setting("_human_tasks", tasks)
+            db.log("info", "owner", f"deleted '{p['name']}' from the shop")
+            out.append({"id": pid, "ok": True, "note": "deleted"})
+            continue
+        if action != "sell":
+            return {"error": "action: sell | delete"}
+        d["owner_sell"] = True
+        db.update("products", pid, data=d)
+        if p["status"] in ("rejected", "killed"):
+            db.x("UPDATE products SET status='testing' WHERE id=?", (pid,))
+        note = ""
+        url = (d.get("polar") or {}).get("url") or (dict(p).get("listing_url") or "")
+        if p["avenue"] == "software_tools":
+            if not (d.get("files") or {}).get("download"):
+                digital.tick(db)                                         # package it now
+                d = _j.loads((db.one("SELECT data FROM products WHERE id=?", (pid,)) or {"data": "{}"})["data"] or "{}")
+            f = (d.get("files") or {}).get("download")
+            if not url and f and polar.configured():
+                url = polar.publish(db, dict(db.one("SELECT * FROM products WHERE id=?", (pid,))), f).get("url") or ""
+            note = "live on Polar" if url else ("waiting for POLAR_ACCESS_TOKEN to publish by itself" if f else "its file is being built")
+        posted = _announce(db, pid, p["name"], url) if url else {}
+        if posted:
+            note += ", posted to " + ", ".join(posted)
+        db.log("info", "owner", f"sell '{p['name']}': {note or 'queued'}")
+        out.append({"id": pid, "ok": True, "note": note or "queued to sell", "url": url, "posted": posted})
+    return {"ok": True, "done": out}
+
+
+def _announce(db, pid, name, url):
+    """Post the new product with its buy link on the owner's connected accounts (he chose Sell, so this goes out now)."""
+    try:
+        from . import config, social_composio as sc
+        if not config.secret("COMPOSIO_CONNECT_KEY"):
+            return {}
+        was = {p: sc.live(db, p) for p in ("facebook", "x", "instagram")}
+        for p in was:
+            sc.set_live(db, p, True)
+        try:
+            return sc.cross_post(db, {"id": None, "product_id": pid, "title": name, "body": f"{name} is out now."}, url) or {}
+        finally:
+            for p, v in was.items():
+                sc.set_live(db, p, v)
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "owner", f"announcing '{name}' failed: {str(e)[:150]}")
+        return {}

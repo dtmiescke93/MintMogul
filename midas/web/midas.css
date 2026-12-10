@@ -770,3 +770,21 @@ body.sheet-on{overflow:hidden}
 html{scroll-padding-top:120px}
 @media (max-width:860px){html{scroll-padding-top:12px;scroll-padding-bottom:96px}}
 .ai-meta{font-size:11.5px;color:var(--ink-3);margin-top:6px}
+
+/* ---------- select software tools, then sell or delete them */
+.pick-hint{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--ink-3);margin:2px 4px 0}
+.row-btn.pickable .thumb{position:relative;transition:transform .2s var(--ease)}
+.row-btn.picked td,.mrow.picked{background:var(--accent-soft)!important}
+.row-btn.picked{box-shadow:inset 3px 0 0 var(--accent)}
+.row-btn.picked .thumb{transform:scale(.92)}
+.row-btn.picked .thumb::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:var(--accent);color:#fff;font:700 18px/1 var(--font)}
+.btn.danger{background:var(--coral);border-color:var(--coral);color:#fff}.btn.danger:hover{background:color-mix(in srgb,var(--coral) 85%,#000)}
+.pickbar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:16px;padding:10px 10px 10px 18px;
+  background:var(--card-solid);border:1px solid var(--hair-2);border-radius:18px;box-shadow:var(--shadow-lg);max-width:calc(100vw - 24px);animation:pbin .28s cubic-bezier(.2,.8,.2,1)}
+@keyframes pbin{from{opacity:0;transform:translate(-50%,14px)}}
+.pb-n{display:flex;flex-direction:column;line-height:1.25;font-size:14px;min-width:0}.pb-n b{font:600 16px/1.2 var(--display)}
+.pb-n small{color:var(--ink-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.pb-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pb-q{font-size:13.5px;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;margin-right:4px}
+@media (max-width:860px){.pickbar{left:10px;right:10px;transform:none;bottom:calc(84px + env(safe-area-inset-bottom));flex-wrap:wrap;gap:10px;padding:12px}
+  @keyframes pbin{from{opacity:0;transform:translateY(14px)}}.pb-acts{width:100%}.pb-acts .btn{flex:1}.pb-n small{max-width:60vw}}
+@media (min-width:861px){.pb-acts{flex-wrap:nowrap}.pb-q{white-space:nowrap}}
