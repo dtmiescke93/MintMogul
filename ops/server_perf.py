@@ -113,7 +113,7 @@ print(sh("top -bn1 | head -15"))
 import sys, urllib.request
 ROOT = Path("/app") if Path("/app/midas").exists() else Path.cwd()
 sys.path[:0] = [str(ROOT), str(ROOT / "midas")]
-KEY = os.environ.get("MIDAS_DASHBOARD_PASSWORD") or os.environ.get("DASHBOARD_PASSWORD") or ""   # never printed
+KEY = (os.environ.get("DASHBOARD_PASSWORD") or os.environ.get("MIDAS_DASHBOARD_PASSWORD") or os.environ.get("MINTMOGUL_OWNER_TOKEN") or "")   # never printed
 for p in ("/", "/hub.js", "/midas.css", "/nova.js", "/api/hub/overview?view=real&days=7", "/api/hub/flow?view=real&days=7",
           "/api/hub/overview?days=30&view=real", "/api/hub/products?view=real&days=7", "/api/hub/overview?view=real&days=7"):
     t = time.time()
@@ -136,7 +136,8 @@ try:
     from midas import hub
     dbs = sorted(MIDAS.glob("*.db"), key=lambda p: p.stat().st_size, reverse=True)
     print("dbs:", [(p.name, round(p.stat().st_size / 1e6, 1)) for p in dbs[:5]])
-    c = sqlite3.connect(f"file:{dbs[0]}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
+    from midas.db import DB
+    c = DB(str(dbs[0]))
     for name, fn in (("overview", lambda: hub.overview(c)), ("brain", lambda: hub.brain(c)), ("stores", lambda: hub.stores(c))):
         t = time.time()
         try:
