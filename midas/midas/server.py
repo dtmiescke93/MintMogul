@@ -5,6 +5,7 @@ import html as _html
 import json
 import mimetypes
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -17,9 +18,28 @@ from .db import get_db
 from .engine import get_engine
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-HUB_TTL = 20                       # seconds a /api/hub/* answer is reused
-_HUB_CACHE, _STATIC_CACHE = {}, {}
-GZIP_TYPES = {"text/javascript", "application/javascript", "text/css", "image/svg+xml", "application/json", "text/plain"}
+HUB_TTL = 20                       # seconds a /api/hub/* answer counts as fresh
+HUB_STALE = 600                    # up to this old it is still shown at once while a fresh one is worked out
+_HUB_CACHE, _STATIC_CACHE, _HUB_BUSY = {}, {}, set()
+
+
+def _hub_store(key, value):
+    import gzip
+    body = json.dumps(value, default=str).encode()
+    if len(_HUB_CACHE) > 200:
+        _HUB_CACHE.clear()
+    _HUB_CACHE[key] = entry = (time.time(), body, gzip.compress(body, 5) if len(body) > 1024 else None)
+    return entry
+
+
+def _hub_refresh(key, route):
+    try:
+        _hub_store(key, route())
+    except Exception:
+        pass
+    finally:
+        _HUB_BUSY.discard(key)
+GZIP_TYPES = {"text/html", "text/javascript", "application/javascript", "text/css", "image/svg+xml", "application/json", "text/plain"}
 
 
 def _sim_flag():
@@ -282,10 +302,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", gz=None):
         data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
+        zipped = gz is not None or (len(data) > 1024 and ctype.split(";")[0] in GZIP_TYPES | {"text/html"}
+                                    and "gzip" in (self.headers.get("Accept-Encoding") or ""))
+        if zipped:
+            if gz is None:
+                import gzip
+                gz = gzip.compress(data, 5)
+            data = gz
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip"); self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -293,6 +322,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(data)
+
+    def _hub_send(self, entry):
+        if entry[2] is not None and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            return self._send(200, entry[1], gz=entry[2])
+        return self._send(200, entry[1])
 
     def _cookie(self, name):
         from http.cookies import SimpleCookie
@@ -464,16 +498,15 @@ class Handler(BaseHTTPRequestHandler):
             if not route:
                 return self._send(404, {"error": "not found"})
             try:
-                if u.path.startswith("/api/hub/"):        # read-only views: reuse an answer for a few seconds (CPU is scarce)
+                if u.path.startswith("/api/hub/"):        # read-only views: reuse an answer (CPU is scarce)
                     key, now = self.path, time.time()
                     hit = _HUB_CACHE.get(key)
-                    if hit and now - hit[0] < HUB_TTL:
-                        return self._send(200, hit[1])
-                    body = json.dumps(route(), default=str).encode()
-                    if len(_HUB_CACHE) > 200:
-                        _HUB_CACHE.clear()
-                    _HUB_CACHE[key] = (now, body)
-                    return self._send(200, body)
+                    if hit and now - hit[0] >= HUB_TTL and now - hit[0] < HUB_STALE and key not in _HUB_BUSY:
+                        _HUB_BUSY.add(key)                # serve the last answer now, work out a fresh one behind it
+                        threading.Thread(target=_hub_refresh, args=(key, route), daemon=True).start()
+                    if hit and now - hit[0] < HUB_STALE:
+                        return self._hub_send(hit)
+                    return self._hub_send(_hub_store(key, route()))
                 return self._send(200, route())
             except Exception as e:
                 return self._send(500, {"error": str(e)})

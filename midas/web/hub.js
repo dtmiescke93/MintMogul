@@ -18,8 +18,9 @@ const CACHE = new Map();
 async function api(path, body) {
   if (!body) { const c = CACHE.get(path); if (c && Date.now() - c.t < 300000) { if (Date.now() - c.t > 20000) S._stale = true; return c.p; } }
   else CACHE.clear();
+  const pre = !body && window.__pre && window.__pre[path]; if (pre) delete window.__pre[path];
   const p = (async () => {
-    const r = await fetch(BASE + path.replace(/^\//, ""), body
+    const r = pre ? await pre : await fetch(BASE + path.replace(/^\//, ""), body
       ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
       : { credentials: "same-origin" });
     if (r.status === 401) { location.href = BASE + "login"; return new Promise(() => {}); }

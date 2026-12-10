@@ -4,7 +4,6 @@
    Bricolage Grotesque for titles and big numbers, Instrument Sans for everything read. Generous space; one
    signature motion: the Flow on Home draws its path once and counts up. Everything else moves only when you do.
    "Dusk" is the dark variant (data-theme="dusk"). 44px touch targets on phones, visible focus, reduced motion respected. */
-@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600;700&display=swap");
 
 :root{
   --paper:#edf2ef; --paper-2:#e3eae6;
@@ -674,3 +673,7 @@ body.scrolled .top .lead{display:none}
 .keys{position:fixed;right:24px;bottom:24px;z-index:70;padding:16px 18px;display:grid;gap:8px;min-width:250px;background:var(--card-solid);box-shadow:var(--shadow-lg);animation:pop .2s var(--ease);font-size:13.5px}
 .keys>div{display:flex;justify-content:space-between;gap:16px;align-items:center}.keys .kbd{margin:0}
 @media (max-width:860px){.hero-tools{flex-direction:row}.goal svg{width:40px;height:40px}.insights{grid-template-columns:1fr;gap:10px}.ins{padding:13px 14px}}
+.two>*,.lanes>*,.glance>*,.split>*{min-width:0}
+.form .in,.form select,.form input{min-width:0;max-width:100%;width:100%}
+/* phone: search lives in the top bar, nothing floats over the content */
+@media (max-width:860px){.fab{display:none!important}#cmdk{display:grid}.top-tools .icon-btn{width:34px;height:34px}}
