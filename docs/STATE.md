@@ -98,5 +98,6 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 
 ## Console design (2026-12-09)
 - "Daylight" design: midas/web/midas.css (frosted glass on soft daylight, green money, blue digital, amber needs-you; Dusk is the dark variant).
-- Home = the Flow (/api/hub/flow): found -> sourced -> listed -> sold -> paid, plus What MIDAS did, Next up, money, revenue by store.
+- Home (owner: 'flow' meant smooth UI, not a pipeline): hero (kept + revenue chart), KPI tiles with change, store cards with Set up/Listed/Selling ladder, sales, needs, What MIDAS did, Next up (/api/hub/flow feeds activity + schedule).
+- Navigation: cached pages, warm on touch, one crossfade, scroll memory, phone swipe, compact sticky header, sliding nav pill. Live on Fly 2026-12-10 (66d3ddd).
 - Nav trimmed to Run / Know / You; Traffic, Top lists, Programs reachable from search. Hologram removed from Home. hub.css only for classic.html.
