@@ -47,9 +47,11 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   ad team), MintMogul (package, x402 storefront, Moltbook team, freelance desk), the YouTube channel studio
   (videos, uploads, subscriber tracking). MIDAS now serves the public address
   (fly.toml http_service -> 8787; old /midas/ links redirect).
-- Digital products (midas/midas/digital.py, every 6 h): the 15 tested software tools in midas/catalog (moved from
-  MintMogul, Northvale Commercial License), zipped after their own tests pass. Gumroad/Payhip have no create API:
-  file + copy ready, a "Publish ..." task goes to Needs you. Printables removed (owner 2026-12-09).
+- Digital products (midas/midas/digital.py, daily 5 am): the 15 tested software tools in midas/catalog (moved from
+  MintMogul, Northvale Commercial License), zipped after their own tests pass. Loop: Needs you task (File + Copy
+  listing) -> owner creates it on Gumroad/Payhip -> pastes the link in Products > Add by link -> task closes, product
+  shows listed (Stores, Products, Brain branches Gumroad/Payhip) -> Gumroad sales sync onto that tool; Payhip sales
+  added on Sales. Agent tool: digital. Printables removed (owner 2026-12-09).
 - Restock finder (midas/restock.py): every 90 min; $5 min profit ($2.50 for scarce high-demand + 100+ units);
   out-of-stock pages at Walmart's price, in-stock top sellers $3 under; market-following + weekly sales tuning;
   anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,

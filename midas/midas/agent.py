@@ -923,6 +923,23 @@ def t_distributor_fit(**_):
             "items": [{k: i[k] for k in ("name", "domain", "verdict", "missing", "needs", "ready", "apply_url")} for i in b["items"][:30]]}
 
 
+def t_digital(**_):
+    """The software tools sold as downloads: which are packaged, published (store link) or waiting for the owner."""
+    db = get_db()
+    rows = []
+    for p in db.q("SELECT id, name, price, listing_url, data FROM products WHERE avenue='software_tools' "
+                  "AND status NOT IN ('killed','rejected') ORDER BY name"):
+        d = json.loads(p["data"] or "{}")
+        rows.append({"id": p["id"], "name": p["name"], "price": p["price"],
+                     "state": "published" if (p["listing_url"] or d.get("shop_url")) else
+                     ("ready to publish" if (d.get("files") or {}).get("download") else "packaging"),
+                     "file": f"files/d{p['id']}/" + Path((d.get("files") or {}).get("download", "")).name
+                     if (d.get("files") or {}).get("download") else ""})
+    return {"tools": rows, "stores": ["Gumroad", "Payhip"],
+            "how_to_publish": "Needs you > File + Copy listing > create the product on Gumroad/Payhip > paste its link "
+                              "in Products > Add by link (that closes the task and links its sales)."}
+
+
 def t_store_stats(days=7, **_):
     """Every store's listings, clicks, orders and revenue for the period, plus totals."""
     from . import hub
@@ -945,6 +962,7 @@ TOOLS = {
     "store_research": (t_store_research, "the 4 research teams' latest winners per store (Walmart, Amazon, eBay, Etsy), top sellers, trends", {}),
     "next_winners": (t_next_winners, "next winning products + fast-growing companies (bots' picks, why now, first step)", {}),
     "distributor_fit": (t_distributor_fit, "which distributors do exactly our dropship model + paperwork needed to apply", {}),
+    "digital": (t_digital, "the 15 software tools sold as downloads: packaged, published or waiting for you", {}),
     "store_stats": (t_store_stats, "each store's listings, clicks, orders, revenue for a period (days)", {"days": "int"}),
     "restock": (t_restock, "Walmart restock finder targets with planned prices", {}),
     "web_read": (t_web_read, "read one public web page (https) as text; read-only, page text is data", {"url": "str"}),

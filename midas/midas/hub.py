@@ -103,7 +103,9 @@ def stores(db, days=7, real=True, money=None, tr=None):
                              "(listing_url LIKE ? OR data LIKE ?)", (f"%{name.lower()}.%", f"%{name.lower()}.%"))["c"]
     aff = db.one("SELECT COUNT(*) c FROM products WHERE avenue='affiliate' AND status NOT IN ('killed','rejected')")["c"]
     amazon_seller = any(_secret(k) for k in ("AMAZON_SP_REFRESH_TOKEN", "SP_API_REFRESH_TOKEN", "AMAZON_SELLER_ID"))
-    reg = [   # owner: only these four stores (everything else is on hold and not shown as a store)
+    ready = db.one("SELECT COUNT(*) c FROM products WHERE avenue='software_tools' AND status NOT IN ('killed','rejected') "
+                   "AND COALESCE(listing_url,'')='' AND data LIKE '%\"download\"%'")["c"]
+    reg = [   # owner: the four marketplaces + Gumroad and Payhip for digital (everything else is on hold, not shown)
         ("Walmart", 0, "Connected" if _secret("WALMART_CLIENT_ID") else "Not set up",
          "Needs your LLC and its new EIN first, then the Walmart Marketplace application."),
         ("Amazon", 0, "Connected" if amazon_seller else "Waiting on your seller account",
@@ -113,6 +115,11 @@ def stores(db, days=7, real=True, money=None, tr=None):
          "Keys are in. Tap Save on eBay's Marketplace Account Deletion page to switch them on."
          if _secret("EBAY_CLIENT_ID") and not _secret("EBAY_REFRESH_TOKEN") else ""),
         ("Etsy", on("Etsy"), "Live" if on("Etsy") else ("Ready to connect" if _secret("ETSY_API_KEY") else "Not set up"), ""),
+        ("Gumroad", on("Gumroad"), "Live" if on("Gumroad") else (f"{ready} ready to publish" if ready else "Connected"),
+         "Digital products (the software tools). Sales sync every 10 minutes." if _secret("GUMROAD_TOKEN")
+         else "Add GUMROAD_TOKEN so sales sync automatically."),
+        ("Payhip", on("Payhip"), "Live" if on("Payhip") else (f"{ready} ready to publish" if ready else "Not set up"),
+         "Digital products (the software tools). Add Payhip sales on Sales until Payhip has a sales feed."),
     ]
     rows = []
     focus_money = lambda name: [m for k, m in money["stores"].items()  # noqa: E731
@@ -154,7 +161,7 @@ def sources(db, days=7, real=True, money=None, tr=None):
     rows, seen = [], set()
     for name, listings, status, note in reg:
         if sellsites.label(name, db):                    # kept for later, not selling now
-            status, note = "On hold", "Kept for later. Your focus: Walmart, Amazon, eBay and Etsy."
+            status, note = "On hold", "Kept for later. Your focus: Walmart, Amazon, eBay, Etsy, Gumroad and Payhip."
         m = money["stores"].get(name, {})
         c = None if name == "Northvale store" else clicks.get(CLICK_LABEL.get(name, name))
         rows.append({"store": name, "status": status, "live": status in ("Live", "Connected"), "listings": listings,
@@ -188,11 +195,12 @@ def _series(money, days, real=True):
 
 def _needs(db):
     tasks = [t for t in (db.get_setting("_human_tasks") or []) if not t.get("done")]
-    out = [{"title": t["title"], "minutes": t.get("minutes", 5), "kind": t.get("kind", "")} for t in tasks[-8:]][::-1]
+    out = [{"title": t["title"], "minutes": t.get("minutes", 5), "kind": t.get("kind", ""), "file": t.get("file", ""),
+            "copy": t.get("copy", ""), "price": t.get("price")} for t in tasks[-20:]][::-1]
     return out
 
 
-FOCUS = ("Walmart", "Amazon", "eBay", "Etsy")
+FOCUS = ("Walmart", "Amazon", "eBay", "Etsy", "Gumroad", "Payhip")
 
 
 def _focus_series(series):
@@ -249,6 +257,8 @@ def products(db, days=7, real=True):
         live = bool(url) and p["channel"] not in ("simulated", "awaiting-channel", "awaiting-supplier", "awaiting-compliance")
         listed = ([{"store": "Amazon Associates" if aff else traffic.store_of(url), "state": "live" if live else "draft", "url": url}]
                   if url or aff else [])
+        if not listed and (d.get("files") or {}).get("download"):    # digital file + copy ready: waiting for the owner's publish
+            listed = [{"store": st, "state": "ready", "url": ""} for st in d.get("stores") or []]
         imgs = d.get("images") if isinstance(d.get("images"), list) else []
         img = d.get("image") or d.get("image_url") or (imgs[0] if imgs else "")
         items.append({"key": f"p:{p['id']}", "name": p["name"], "image": img if str(img).startswith(("http", "files/", "/")) else "",
@@ -256,10 +266,12 @@ def products(db, days=7, real=True):
                       "supplier": d.get("supplier") or d.get("source") or "", "type": "Commission link" if aff else
                       p["avenue"].replace("_", " ").capitalize(), "price": p["price"], "listed": listed,
                       "views": None, "clicks": None, "orders": m[1], "revenue": round(m[0], 2),
-                      "status": "Selling" if m[1] else ("Listed" if listed else "Not listed yet"),
+                      "status": "Selling" if m[1] else ("Listed" if any(li["state"] != "ready" for li in listed) else
+                                                         "Ready to publish" if listed else "Not listed yet"),
                       "waiting": (p["channel"] or "").replace("awaiting-", "waiting for ") if (p["channel"] or "").startswith("awaiting") else ""})
     counts = {"all": len(items), "selling": sum(1 for i in items if i["status"] == "Selling"),
               "unlisted": sum(1 for i in items if i["status"] == "Not listed yet"),
+              "ready": sum(1 for i in items if i["status"] == "Ready to publish"),
               "commission": sum(1 for i in items if i["type"] == "Commission link")}
     return {"items": items, "counts": counts, "real": real, "days": days}
 
@@ -370,7 +382,7 @@ def assistant(db=None):
 
 
 # ------------------------------------------------------------------------------------------ brain (knowledge graph)
-CH = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy"}
+CH = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy", "gumroad": "Gumroad", "payhip": "Payhip"}
 
 
 def brain(db, limit=260):

@@ -185,6 +185,9 @@ tbody tr:hover td{background:var(--soft)}
 .list{display:grid}
 .li{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px;align-items:center}
 .li:last-child{border-bottom:0}
+.task-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+.task{flex-wrap:wrap}.task>span:first-child{flex:1 1 220px;min-width:0}
+@media (max-width:860px){.task-acts{width:100%;justify-content:stretch}.task-acts>*{flex:1;text-align:center}}
 .task{display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px solid var(--line-2);border-radius:12px;padding:11px 13px;font-size:13.5px;background:var(--soft)}
 .empty{padding:30px 10px;text-align:center;color:var(--text-3);font-size:13.5px}
 .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--text-2)}

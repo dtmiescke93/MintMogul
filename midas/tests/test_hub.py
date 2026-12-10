@@ -44,7 +44,8 @@ def test_overview_keeps_real_and_practice_apart_and_lists_every_store(db):
     real = hub.overview(db, 7, real=True)
     assert real["totals"]["revenue"] == 15.98 and real["totals"]["orders"] == 2
     names = [s["store"] for s in real["stores"]]
-    assert names == ["Walmart", "Amazon", "eBay", "Etsy"]        # owner: only the four stores show
+    assert sorted(names) == sorted(hub.FOCUS)                     # owner: the four marketplaces + Gumroad, Payhip
+    assert names[0] == "Gumroad"                                   # money first (the $15.98 sale)
     assert real["totals"]["revenue"] == 15.98                    # money from on-hold sites still counts in totals
     assert real["sales"][0]["store"] == "Gumroad"
     assert all(l["store"] in hub.FOCUS for l in real["series"]["lines"])

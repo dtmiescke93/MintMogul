@@ -29,11 +29,12 @@ def _candidates(db):
     for p in db.q("SELECT id, name, data FROM products"):
         out.append((p["name"], p["id"]))
         try:
-            lt = (json.loads(p["data"] or "{}") or {}).get("listing_title")
+            d = json.loads(p["data"] or "{}") or {}
         except (TypeError, ValueError):
-            lt = None
-        if lt:
-            out.append((lt, p["id"]))
+            d = {}
+        for lt in (d.get("listing_title"), (d.get("listing") or {}).get("title") if isinstance(d.get("listing"), dict) else None):
+            if lt:
+                out.append((lt, p["id"]))
     return out
 
 

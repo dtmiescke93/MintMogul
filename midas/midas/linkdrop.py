@@ -118,7 +118,8 @@ def _books(db):
                   "AND avenue != 'affiliate' ORDER BY id DESC LIMIT 500"):
         d = json.loads(p["data"] or "{}")
         links = {k: v for k, v in (("shop", d.get("shop_url") or ""), ("amazon", d.get("amazon_url") or "")) if v}
-        out.append({"product_id": p["id"], "title": p["name"], "listing_title": d.get("listing_title") or "",
+        lt = d.get("listing_title") or ((d.get("listing") or {}).get("title") if isinstance(d.get("listing"), dict) else "")
+        out.append({"product_id": p["id"], "title": p["name"], "listing_title": lt or "",
                     "links": links})
     return out
 
@@ -178,6 +179,8 @@ def _attach(db, book, slot, url):
     d["shop_url"], d["amazon_url"] = links.get("shop", ""), links.get("amazon", "")
     db.update("products", book["product_id"], data=d, listing_url=links.get("shop") or links.get("amazon") or "")
     db.log("info", "linkdrop", f"store link saved for '{book['title'][:50]}'")
+    from . import digital
+    digital.close_published(db)                      # its "Publish" task in Needs you is done now
     return {"ok": True, "links": links}, replaced
 
 

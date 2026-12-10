@@ -36,7 +36,7 @@ def test_tick_seeds_tools_builds_files_and_asks_owner_to_publish(tmp_path, monke
     assert d["files"]["download"].endswith(".zip") and d["stores"] == ["Gumroad", "Payhip"]
     assert "files" not in json.loads(db.one("SELECT data FROM products WHERE id=?", (planner,))["data"] or "{}")
     tasks = [t["title"] for t in db.get_setting("_human_tasks")]
-    assert len(tasks) == 15 and all("Gumroad and Payhip" in t for t in tasks)
+    assert len(tasks) == 15 and all("Gumroad + Payhip" in t for t in tasks)
     assert digital.tick(db, check_tools=False) == 0 and len(db.get_setting("_human_tasks")) == 15   # nothing twice
     assert db.one("SELECT dir FROM builds WHERE build_id=?", (f"d{pid}",))["dir"]                    # owner download link
 
@@ -55,3 +55,31 @@ def test_heavy_jobs_run_once_in_their_own_central_time_slots(tmp_path):
     assert eng._slot("restock_scan", (3, 9, 15, 21), now=at(9, 10))             # a missed slot runs at the next check
     assert not eng._slot("distributor_scouts", (2,), weekday=6, now=at(9, 3))   # Wednesday: not its day
     assert eng._slot("distributor_scouts", (2,), weekday=6, now=at(13, 3))      # Sunday
+
+
+def test_publish_loop_task_link_closes_it_and_sales_land_on_the_tool(tmp_path, monkeypatch):
+    """Packaged tool -> Needs you task with file + copy -> owner pastes the Gumroad link -> task closes ->
+    the product shows as listed on Gumroad (console + Brain) -> a Gumroad sale lands on that tool."""
+    from midas import config, hub, linkdrop, sales_sync
+    monkeypatch.setenv("MIDAS_DATA", str(tmp_path))
+    monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")
+    monkeypatch.delenv("GUMROAD_TOKEN", raising=False)
+    db = DB(str(tmp_path / "l.db"), quiet=True)
+    digital.tick(db, check_tools=False)
+    tool = db.one("SELECT id, name, data FROM products WHERE avenue='software_tools' AND name='JSON Repair Guard'")
+    task = next(t for t in hub._needs(db) if "JSON Repair Guard" in t["title"])
+    assert task["file"].startswith(f"files/d{tool['id']}/") and task["file"].endswith(".zip")
+    assert "Price: $12.00" in task["copy"] and "source code" in task["copy"]
+    item = next(i for i in hub.products(db)["items"] if i["name"] == "JSON Repair Guard")
+    assert item["status"] == "Ready to publish" and {l["store"] for l in item["listed"]} == {"Gumroad", "Payhip"}
+    st = {s["store"]: s for s in hub.stores(db)}
+    assert "Gumroad" in st and "Payhip" in st and "ready to publish" in st["Gumroad"]["status"]
+    r = linkdrop.add(db, "https://northvale.gumroad.com/l/jsonrepair", kind="mine", title="JSON Repair Guard", ask=lambda p: {})
+    assert r["ok"] and r["product_id"] == tool["id"]
+    assert not any("JSON Repair Guard" in t["title"] for t in hub._needs(db))          # task closed by the link
+    sales_sync.sync_gumroad(db, [{"id": "g1", "product_name": "Renamed on Gumroad", "product_permalink": "jsonrepair",
+                                  "price": 1200}])
+    assert db.one("SELECT product_id FROM ledger WHERE simulated=0")["product_id"] == tool["id"]
+    b = hub.brain(db)
+    assert any(l["source"] in ("s:gumroad", f"p:p:{tool['id']}") and l["target"] in ("s:gumroad", f"p:p:{tool['id']}")
+               for l in b["links"])

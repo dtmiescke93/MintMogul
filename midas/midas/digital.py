@@ -130,13 +130,36 @@ def _register(db, pid, d, kind):
     return bid
 
 
-def _task(db, pid, name, stores, bid, file):
-    from .board import Board
-    title = f"Publish '{name[:40]}' on {' and '.join(stores)} (file + copy ready)"[:90]
-    if any(t.get("title") == title for t in db.get_setting("_human_tasks") or []):
+def _task(db, pid, name, stores, bid, file, listing=None, price=None):
+    """One "Publish" task in Needs you, carrying the download link and the listing copy (title, price, description)."""
+    title = f"Publish {name[:48]} on {' + '.join(stores)}"[:90]
+    tasks = db.get_setting("_human_tasks") or []
+    if any(t.get("title") == title for t in tasks):
         return
-    Board(db).add_human_task("digital_publish", title)
+    lst = listing or {}
+    copy = f"{lst.get('title', name)}\n\nPrice: ${float(price or 0):.2f}\n\n{lst.get('description', '')}\n\nTags: " + \
+        ", ".join(lst.get("tags") or [])
+    tasks.append({"kind": "digital_publish", "title": title, "minutes": 2, "done": False, "product_id": pid,
+                  "file": f"files/{bid}/{Path(file).name}", "copy": copy, "price": price})
+    db.set_setting("_human_tasks", tasks[-500:])
     db.log("info", "digital", f"#{pid} ready to publish: files/{bid}/{Path(file).name}")
+
+
+def close_published(db):
+    """A tool whose store link was added (Products > Add by link, or a sale came in) needs no publish task anymore."""
+    tasks = db.get_setting("_human_tasks") or []
+    live = {p["id"] for p in db.q("SELECT id, listing_url, data FROM products WHERE avenue='software_tools' AND "
+                                  "(COALESCE(listing_url,'')!='' OR data LIKE '%shop_url\": \"http%')")}
+    live |= {r["product_id"] for r in db.q("SELECT DISTINCT product_id FROM ledger WHERE kind='revenue' AND simulated=0 "
+                                           "AND product_id IS NOT NULL")}
+    n = 0
+    for t in tasks:
+        if t.get("kind") == "digital_publish" and not t.get("done") and t.get("product_id") in live:
+            t["done"] = True
+            n += 1
+    if n:
+        db.set_setting("_human_tasks", tasks)
+    return n
 
 
 def tick(db, check_tools=True):
@@ -147,6 +170,7 @@ def tick(db, check_tools=True):
         db.set_setting("sell_sites", list(dict.fromkeys(chosen + ["gumroad", "payhip"])))
         db.set_setting("_digital_sites_added", True)
     seed_tools(db)
+    close_published(db)
     made = 0
     tools = {t["name"]: t for t in catalog()}
     for p in db.q("SELECT * FROM products WHERE avenue='software_tools' AND status NOT IN ('killed','rejected') ORDER BY id"):
@@ -172,7 +196,7 @@ def tick(db, check_tools=True):
         d["stores"] = stores
         db.update("products", p["id"], data=d)
         if stores:
-            _task(db, p["id"], p["name"], stores, bid, files["download"])
+            _task(db, p["id"], p["name"], stores, bid, files["download"], d.get("listing"), p["price"])
         made += 1
     if made:
         db.log("info", "digital", f"packaged {made} software tools")

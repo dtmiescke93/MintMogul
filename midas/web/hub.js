@@ -52,7 +52,7 @@ $("#days").onchange = e => { S.days = +e.target.value; try { localStorage.setIte
 function syncControls() { $$("#view button").forEach(b => { const on = b.dataset.v === S.view; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); $("#days").value = S.days; }
 
 /* ---------- pieces ---------- */
-const STATUS_CLASS = s => /live|connected/i.test(s) ? "good" : /waiting|ready|draft|no books/i.test(s) ? "warn" : "off";
+const STATUS_CLASS = s => /live|connected/i.test(s) ? "good" : /waiting|ready|draft/i.test(s) ? "warn" : "off";
 const practiceBanner = () => S.view === "practice" ? `<div class="banner"><b>Practice numbers.</b>&nbsp;These are simulated so MIDAS can learn what sells. They are not real money and never mix with your real numbers.</div>` : "";
 function kpi(label, value, foot, cls) { return `<div class="card kpi"><div class="l">${label}</div><div class="v ${cls || ""}">${value}</div><div class="f">${foot}</div></div>`; }
 function change(c) { return c == null ? `<span class="muted">no earlier data</span>` : `<span class="${c >= 0 ? "up" : "down"}">${c >= 0 ? "+" : ""}${c}%</span> vs the period before`; }
@@ -92,10 +92,15 @@ function salesList(sales, limit) {
   if (!sales.length) return `<div class="empty">${S.view === "real" ? "No real sales in this period yet. Each sale shows here with the store it came from." : "No practice sales in this period."}</div>`;
   return `<div class="list">${sales.slice(0, limit).map(s => `<div class="li"><span>${esc(s.item)}</span><span class="muted">${esc(s.store)} · ${ago(s.ts)}</span><b class="num ${s.amount < 0 ? "down" : ""}">${s.amount < 0 ? "" : "+"}${money(s.amount, 2)}</b></div>`).join("")}</div>`;
 }
+document.addEventListener("click", e => {          // "Copy listing" on a publish task: title, price, description, tags
+  const b = e.target.closest && e.target.closest("[data-copy]"); if (!b) return;
+  navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Listing copied: paste it into Gumroad or Payhip"), () => toast("Couldn't copy"));
+});
 function needsList(needs, limit, buttons) {
   if (!needs.length) return `<div class="empty">Nothing needs you right now.</div>`;
   return `<div class="stack" style="gap:10px">${needs.slice(0, limit).map(t => `<div class="task"><span>${esc(t.title)}<br><span class="muted" style="font-size:12.5px">about ${t.minutes} min</span></span>
-    ${t.kind === "list_books" ? `<button class="btn sm primary" onclick="S.filter='unlisted';go('products')">Open</button>` : buttons ? `<button class="btn sm" data-done="${esc(t.title)}">Done</button>` : ""}</div>`).join("")}</div>`;
+    <span class="task-acts">${t.file ? `<a class="btn sm primary" href="${esc(t.file)}" download>File</a><button class="btn sm" data-copy="${esc(t.copy || "")}">Copy listing</button>` : ""}
+    ${buttons ? `<button class="btn sm" data-done="${esc(t.title)}">Done</button>` : ""}</span></div>`).join("")}</div>`;
 }
 
 /* ---------- pages ---------- */
@@ -136,14 +141,14 @@ async function overview() {
 async function products() {
   const d = await api("api/hub/products" + qs()), c = d.counts;
   S._products = d.items;
-  const f = { all: () => true, selling: i => i.status === "Selling", unlisted: i => i.status === "Not listed yet", commission: i => i.type === "Commission link" }[S.filter];
+  const f = { all: () => true, selling: i => i.status === "Selling", unlisted: i => i.status === "Not listed yet", ready: i => i.status === "Ready to publish", commission: i => i.type === "Commission link" }[S.filter];
   const q = S.q.toLowerCase(), rows = d.items.filter(f).filter(i => !q || i.name.toLowerCase().includes(q));
   const chip = (k, l, n) => `<button data-f="${k}" class="${S.filter === k ? "on" : ""}" aria-pressed="${S.filter === k}">${l} ${n}</button>`;
   const listed = i => i.listed.length ? i.listed.map(l => `<span class="chip ${l.store === "Amazon Associates" ? "comm" : l.state === "live" ? "live" : "draft"}">${esc(l.store)}${l.state === "draft" ? " · draft" : ""}</span>`).join("")
     : `<span class="chip none">${i.waiting ? esc(i.waiting) : "Not listed yet"}</span>`;
   return practiceBanner() + addLinkPanel() + `
   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px">
-    <div class="chips" role="group" aria-label="Filter" style="margin:0;flex:1">${chip("all", "All", c.all)}${chip("selling", "Selling", c.selling)}${chip("unlisted", "Not listed yet", c.unlisted)}${chip("commission", "Commission links", c.commission)}</div>
+    <div class="chips" role="group" aria-label="Filter" style="margin:0;flex:1">${chip("all", "All", c.all)}${chip("selling", "Selling", c.selling)}${chip("ready", "Ready to publish", c.ready || 0)}${chip("unlisted", "Not listed yet", c.unlisted)}${chip("commission", "Commission links", c.commission)}</div>
     <label class="sr" for="psearch">Search products</label><input class="in" id="psearch" placeholder="Search products" value="${esc(S.q)}">
   </div>
   <div class="split" style="margin-top:10px">
@@ -206,7 +211,7 @@ async function stores() {
         <span class="ds-num"><span class="muted">${num(r.listings)} listed</span><b>${r.revenue ? money(r.revenue) : "—"}</b></span>
         <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
       <div class="drop-body">${body(r)}</div></details>`).join("")}</div>
-    <p class="muted" style="font-size:12.5px;margin-top:14px">"Clicks from your pages" counts Buy-button clicks on your Northvale pages that go to that store. Most stores don't share their own visitor numbers, so those show as —.</p></section>`;
+    <p class="muted" style="font-size:12.5px;margin-top:14px">Orders and revenue come straight from each store (Gumroad and Etsy sync every 10 minutes). "Ready to publish" means MIDAS has the file and listing ready for you in Needs you. Most stores don't share visitor numbers, so those show as —.</p></section>`;
 }
 
 async function trafficPage() {
@@ -227,11 +232,11 @@ async function sales() {
     ${S.view === "real" ? recordPanel() : ""}`;
 }
 
-/* Add a product by link: MIDAS works out the store or program and files it (a book's Buy link, its own product,
-   or the commission lane). */
+/* Add a product by link: MIDAS works out the store or program and files it (a product's store link, a new product,
+   or the commission lane). Pasting a published tool's Gumroad/Payhip link closes its "Publish" task. */
 function addLinkPanel() {
   return `<section class="card panel" style="margin-bottom:12px"><div class="panel-h"><div><h2>Add a product by link</h2>
-    <div class="sub">Paste a link to your Gumroad, Amazon, Etsy or Printify listing, or to someone else's product to earn a commission. MIDAS puts it in the right place.</div></div></div>
+    <div class="sub">Paste a link to your Gumroad, Payhip, Etsy, eBay, Walmart or Amazon listing (it closes that product's "Publish" task), or to someone else's product to earn a commission.</div></div></div>
     <div class="form"><label class="sr" for="lk">Product link</label><input class="in" id="lk" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
       <div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="lkk" aria-label="Whose product" style="flex:1"><option value="">Let MIDAS decide</option><option value="mine">It's my listing</option><option value="affiliate">Someone else's (commission)</option></select>
       <input class="in" id="lkt" placeholder="Title (optional)" maxlength="160" style="flex:2"></div>
@@ -253,14 +258,14 @@ function wireLink() {
   };
 }
 
-/* Stores with no sales API (Amazon KDP, Amazon Associates) come in as uploaded reports or by hand.
-   Gumroad and the storefront sync by themselves. */
-const REPORT_STORES = [["kdp", "Amazon KDP (royalty report)"], ["amazon_associates", "Amazon Associates (earnings report)"],
-  ["ebay_partner_network", "eBay Partner Network (earnings report)"], ["report", "Other store"]];
-const HAND_STORES = [["kdp", "Amazon KDP"], ["amazon_associates", "Amazon Associates"], ["gumroad", "Gumroad"], ["etsy", "Etsy"], ["manual", "Other / in person"]];
+/* Stores without a sales feed yet come in as uploaded reports or by hand. Gumroad and Etsy sync by themselves. */
+const REPORT_STORES = [["amazon_associates", "Amazon Associates (earnings report)"],
+  ["ebay_partner_network", "eBay Partner Network (earnings report)"], ["report", "Other store report"]];
+const HAND_STORES = [["payhip", "Payhip"], ["walmart", "Walmart"], ["amazon", "Amazon"], ["ebay", "eBay"], ["etsy", "Etsy"],
+  ["gumroad", "Gumroad"], ["amazon_associates", "Amazon Associates"], ["manual", "Other"]];
 function recordPanel() {
   const opt = l => l.map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
-  return `<section class="card panel"><h2>Add sales</h2><div class="sub">Gumroad and your storefront sync on their own every 10 minutes. Amazon shares no sales feed, so add KDP and Associates here. Uploading the same report twice never counts a sale twice.</div>
+  return `<section class="card panel"><h2>Add sales</h2><div class="sub">Gumroad and Etsy sync on their own every 10 minutes. Add Payhip sales and affiliate reports here. Uploading the same report twice never counts a sale twice.</div>
     <div class="form"><label class="sub" for="rs">Upload a report (.xlsx or .csv)</label>
       <select class="in" id="rs">${opt(REPORT_STORES)}</select>
       <input class="in" type="file" id="rf" accept=".xlsx,.xlsm,.csv,.tsv,.txt">
@@ -302,7 +307,7 @@ async function settings() {
   return `<div class="two"><section class="card panel"><h2>Engine</h2><div class="sub" style="margin-bottom:12px">MIDAS runs on its own. You can pause it any time.</div>
       <div class="list"><div class="li"><span>Status</span><span></span><b>${o.paused ? "Paused" : "Running"}</b></div><div class="li"><span>Mode</span><span></span><b>${o.mode === "live" ? "Live" : "Practice (simulation)"}</b></div><div class="li"><span>Cycles run</span><span></span><b>${num(o.cycle)}</b></div></div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn ${o.paused ? "primary" : ""}" id="pause">${o.paused ? "Resume" : "Pause"}</button><button class="btn" id="tick">Run a cycle now</button></div></section>
-    <section class="card panel"><h2>More</h2><div class="sub" style="margin-bottom:12px">Detailed engine screens (research, ads, studio, agent, lab) and your account</div>
+    <section class="card panel"><h2>More</h2><div class="sub" style="margin-bottom:12px">Detailed engine screens (research, ads, agent, lab) and your account</div>
       <div style="display:grid;gap:10px"><a class="btn" href="classic.html">Open advanced engine screens</a><a class="btn" href="logout">Sign out</a></div></section></div>`;
 }
 
