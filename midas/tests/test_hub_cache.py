@@ -88,3 +88,13 @@ def test_owner_selects_tools_then_sells_or_deletes_them(tmp_path, monkeypatch):
     assert db.get_setting("_human_tasks")[0]["done"] is True
     assert "Tool B" not in [p["name"] for p in hub.products(db)["items"]] if hasattr(hub, "products") else True
     assert hub.product_action(db, "nope", [f"p:{a}"]).get("error")
+
+
+def test_price_lab_sets_a_price_and_product_shows_cost_and_fees(tmp_path):
+    from midas import db as dbm, hub
+    db = dbm.DB(str(tmp_path / "pl.db"))
+    pid = db.insert("products", name="Mug", avenue="dropshipping", price=20.0, unit_cost=8.0, status="testing", data="{}")
+    assert hub.product_action(db, "price", [f"p:{pid}"], 24.5)["done"][0]["note"] == "price $24.50"
+    assert db.one("SELECT price FROM products WHERE id=?", (pid,))["price"] == 24.5
+    assert hub.product_action(db, "price", [f"p:{pid}"], "abc").get("error")
+    assert hub.FEES["Polar"][0] < hub.FEES["Walmart"][0]

@@ -275,6 +275,13 @@ function insights(d, tot, days, ready) {
     if (a > 0) { const c = (b - a) / a * 100; out.push([c >= 0 ? "up" : "down", c >= 0 ? "Picking up" : "Slowing down", `The second half of the period is ${Math.abs(c).toFixed(0)}% ${c >= 0 ? "above" : "below"} the first.`]); } }
   const top = d.stores.filter(x => x.revenue).sort((a, b) => b.revenue - a.revenue)[0], all = d.totals.revenue;
   if (top && all) out.push(["store", "Leading store", `${top.store} made ${Math.round(top.revenue / all * 100)}% of revenue.`]);
+  // pace: the last full days' average, carried over 30 days
+  if (full.length >= 3) { const avg = full.slice(-7).reduce((x, y) => x + y, 0) / Math.min(7, full.length);
+    if (avg > 0) out.unshift(["peak", "On pace", `At this rate about ${money(avg * 30)} in revenue over 30 days (${money(avg)} a day).`]); }
+  // a store that suddenly went quiet
+  for (const l of d.series.lines || []) { const v = (l.values || []).slice(0, full.length); if (v.length < 6) continue;
+    const h = Math.floor(v.length / 2), a = v.slice(0, h).reduce((x, y) => x + y, 0) / h, b = v.slice(h).reduce((x, y) => x + y, 0) / (v.length - h);
+    if (a >= 10 && b < a * 0.5) { out.unshift(["down", `${l.store} slowed`, `Down ${Math.round((1 - b / a) * 100)}% from ${money(a)} to ${money(b)} a day. Worth a look at its listings.`]); break; } }
   const waiting = d.stores.filter(x => /waiting on your|not set up/i.test(x.status)).length;
   if (out.length < 3 && waiting) out.push(["you", "Waiting on you", `${waiting} store${waiting === 1 ? " is" : "s are"} waiting on your accounts. Each one adds reach.`]);
   if (out.length < 3 && ready) out.push(["you", "Ready to go", ready + "."]);
@@ -394,8 +401,32 @@ async function detail(key) {
     ${i.listed.map(l => `<div class="listing"><div class="h"><b>${esc(l.store)}</b><span class="st ${l.state === "live" ? "good" : "warn"}">${l.state === "live" ? "Live" : "Draft"}</span></div>
       <div class="muted" style="font-size:12.5px">${l.store === "Northvale store" ? num(i.views) + " visits · " + num(i.clicks) + " clicks out" : l.clicks != null ? num(l.clicks) + " clicks from your pages" : "This store doesn't share visit numbers"}</div>
       ${l.url ? `<a href="${esc(l.url.startsWith("/") ? l.url : l.url)}" target="_blank" rel="noopener">Open ↗</a>` : ""}</div>`).join("") || `<div class="muted" style="font-size:13.5px;margin-bottom:8px">Not listed on any store yet.</div>`}
+    ${i.fees && i.price ? `<h3>Price lab</h3>${priceLab(i)}` : ""}
     <h3>Where its visitors come from</h3>${(i.sources || []).length ? bars(i.sources, "source", "visits", "", "") : `<div class="muted" style="font-size:13.5px">${i.page ? "No visits counted yet." : "Only counted for products with a page on your store."}</div>`}`;
+  wireLab(box, i, key);
   if (window.innerWidth < 860) box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+/* try a price: what each store would leave you after its fee and the item's cost, then set it in one tap */
+function labRows(i, p) {
+  const stores = i.listed.map(l => l.store).filter(x => i.fees[x]); const list = stores.length ? stores : Object.keys(i.fees).slice(0, 4);
+  return list.map(st => { const [pc, fx] = i.fees[st], keep = p - p * pc - fx - (i.cost || 0);
+    return `<div class="lab-r"><span>${esc(st)}</span><span class="muted">fee ${money(p * pc + fx, 2)}</span><b class="${keep < 0 ? "down" : ""}">${money(keep, 2)}</b></div>`; }).join("");
+}
+function priceLab(i) {
+  const lo = Math.max(1, Math.floor(i.price * 0.5)), hi = Math.ceil(i.price * 1.6);
+  return `<div class="lab"><div class="lab-top"><label for="lab-p">Try a price</label><span class="lab-v" id="lab-v">${money(i.price, 2)}</span></div>
+    <input type="range" id="lab-p" min="${lo}" max="${hi}" step="0.5" value="${i.price}" aria-describedby="lab-note">
+    <div class="lab-h"><span>Store</span><span>Its cut</span><span>You keep</span></div><div id="lab-rows">${labRows(i, i.price)}</div>
+    <div class="lab-foot"><small id="lab-note">${i.cost ? `Item cost ${money(i.cost, 2)} included. ` : "No item cost (a download). "}Store fees are estimates; they change.</small>
+    <button class="btn sm primary" id="lab-set" disabled>Set this price</button></div></div>`;
+}
+function wireLab(box, i, key) {
+  const r = $("#lab-p", box); if (!r) return;
+  r.oninput = () => { const p = +r.value; $("#lab-v", box).textContent = money(p, 2); $("#lab-rows", box).innerHTML = labRows(i, p); $("#lab-set", box).disabled = p === i.price; };
+  $("#lab-set", box).onclick = async () => { const p = +r.value, b = $("#lab-set", box); b.disabled = true; b.textContent = "Saving…";
+    const res = await api("api/hub/products/action", { action: "price", keys: [key], price: p }).catch(e => ({ error: e.message }));
+    if (res.error) { toast(res.error); b.disabled = false; b.textContent = "Set this price"; return; }
+    toast(`Price set to ${money(p, 2)}`); i.price = p; b.textContent = "Set this price"; CACHE.clear(); render({ quiet: true }); };
 }
 
 async function stores() {
@@ -757,6 +788,32 @@ async function side() { try { const o = await api("api/overview"); $("#sf-engine
 { const lv = $("#live"); if (lv) { lv.setAttribute("role", "button"); lv.tabIndex = 0; lv.title = "Refresh now";
   const now = async () => { CACHE.clear(); await render({ quiet: true }); toast("Up to date"); };
   lv.onclick = now; lv.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); now(); } }; } }
+/* live: sales and work arrive the moment they're booked (server-sent events) */
+(() => { if (!window.EventSource) return; let es, retry = 2000, last = 0;
+  let alerts = false; try { alerts = localStorage.getItem("hub_alerts") === "1"; } catch (e) {}
+  const chime = () => { try { const a = new (window.AudioContext || window.webkitAudioContext)(), t = a.currentTime;
+    [880, 1320].forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, t + i * .12); g.gain.exponentialRampToValueAtTime(0.12, t + i * .12 + .02); g.gain.exponentialRampToValueAtTime(0.0001, t + i * .12 + .35);
+      o.connect(g).connect(a.destination); o.start(t + i * .12); o.stop(t + i * .12 + .4); }); } catch (e) {} };
+  const refresh = () => { if (Date.now() - last < 8000) return; last = Date.now(); CACHE.clear(); render({ quiet: true, bg: true }); };
+  const open = () => { es = new EventSource(BASE + "api/hub/stream");
+    es.onopen = () => { retry = 2000; const t = $("#live-t"); if (t) t.textContent = "Live"; $("#live") && $("#live").classList.remove("off"); };
+    es.addEventListener("sale", e => { const x = JSON.parse(e.data); if (x.practice && S.view === "real") return;
+      const msg = `${x.practice ? "Practice sale" : "New sale"}: ${money(x.amount, 2)} · ${x.item} on ${x.store}`;
+      toast(msg); if (alerts) { chime(); if (document.hidden && window.Notification && Notification.permission === "granted") try { new Notification("MIDAS", { body: msg }); } catch (er) {} }
+      last = 0; refresh(); });
+    es.addEventListener("work", e => { const x = JSON.parse(e.data);
+      const sh = $("#sheet.on #sh-list"); if (sh && !(sh.parentNode._o || {}).who) sh.insertAdjacentHTML("afterbegin", `<div class="ev fresh ${x.level !== "info" ? "warn" : ""}"><i></i><span><b>${esc(x.who)}</b> <span class="muted">${esc(x.what)}</span></span><small>now</small></div>`);
+      if (S.page === "overview") refresh(); });
+    es.onerror = () => { es.close(); const t = $("#live-t"); if (t) t.textContent = "Reconnecting"; $("#live") && $("#live").classList.add("off");
+      setTimeout(open, retry); retry = Math.min(retry * 2, 60000); };
+  };
+  open();
+  const b = $("#alerts"); if (b) { const paint = () => { b.classList.toggle("on", alerts); b.setAttribute("aria-pressed", alerts); b.title = alerts ? "Sale alerts on" : "Sale alerts off"; };
+    paint(); b.onclick = () => { alerts = !alerts;
+      try { localStorage.setItem("hub_alerts", alerts ? "1" : "0"); } catch (e) {} paint(); if (alerts) chime(); toast(alerts ? "Sale alerts on: a chime and a notification for every sale" : "Sale alerts off");
+      if (alerts && window.Notification && Notification.permission === "default") try { Notification.requestPermission(); } catch (e) {} }; }
+})();
 syncControls();
 const start = (location.hash || "").slice(1);
 go(PAGES[start] ? start : "overview"); S._first = true;

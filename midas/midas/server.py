@@ -323,6 +323,39 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _stream(self):
+        """Server-sent events. One cheap query every 4 s per open console; ends after 10 min (the browser reconnects)."""
+        db = get_db()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        last_sale = (db.one("SELECT MAX(id) m FROM ledger") or {"m": 0})["m"] or 0
+        last_ev = (db.one("SELECT MAX(id) m FROM events") or {"m": 0})["m"] or 0
+        from . import hub
+        try:
+            for i in range(150):
+                out = []
+                for r in db.q("""SELECT l.id, l.ts, l.kind, l.amount, l.note, l.simulated, l.product_id, p.name, p.avenue, p.channel
+                                 FROM ledger l LEFT JOIN products p ON p.id=l.product_id WHERE l.id>? ORDER BY l.id LIMIT 20""", (last_sale,)):
+                    last_sale = r["id"]
+                    if r["kind"] == "revenue" and float(r["amount"] or 0) > 0:
+                        out.append(("sale", {"amount": round(float(r["amount"]), 2), "item": r["name"] or "a sale",
+                                             "store": hub._store_of(dict(r), not r["simulated"]), "practice": bool(r["simulated"]), "ts": r["ts"]}))
+                for r in db.q("SELECT id, ts, module, level, message FROM events WHERE id>? ORDER BY id LIMIT 20", (last_ev,)):
+                    last_ev = r["id"]
+                    if r["module"] not in hub.QUIET_MODULES and r["level"] in ("info", "warn", "error"):
+                        out.append(("work", {"who": r["module"].replace("_", " "), "what": str(r["message"])[:200], "level": r["level"], "ts": r["ts"]}))
+                if out:
+                    _HUB_CACHE.clear()
+                payload = "".join(f"event: {k}\ndata: {json.dumps(v, default=str)}\n\n" for k, v in out) or ": ping\n\n"
+                self.wfile.write(payload.encode()); self.wfile.flush()
+                time.sleep(4)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        return None
+
     def _hub_send(self, entry):
         if entry[2] is not None and "gzip" in (self.headers.get("Accept-Encoding") or ""):
             return self._send(200, entry[1], gz=entry[2])
@@ -452,6 +485,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/api/"):
             if not self._auth():
                 return self._send(401, {"error": "auth"})
+            if u.path == "/api/hub/stream":           # live: new sales and new work, pushed the moment they're booked
+                return self._stream()
             route = {
                 "/api/hub/overview": lambda: __import__("midas.hub", fromlist=["x"]).overview(
                     get_db(), _days(q), q.get("view", "real") != "practice"),
@@ -880,7 +915,7 @@ class Handler(BaseHTTPRequestHandler):
                     __import__("os").unlink(shot)
         if path == "/api/hub/products/action":      # owner selected products: sell them, or delete them
             from . import hub
-            return hub.product_action(db, str(b.get("action", "")), b.get("keys") or [])
+            return hub.product_action(db, str(b.get("action", "")), b.get("keys") or [], b.get("price"))
         if path == "/api/hub/task":                 # owner ticks off a "Needs you" item
             tasks = db.get_setting("_human_tasks") or []
             for t in tasks:

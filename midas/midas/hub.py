@@ -294,8 +294,18 @@ def product(db, key, days=7, real=True):
                 clicks = {r["label"]: r["n"] for r in outs}
                 for li in it["listed"]:
                     li["clicks"] = clicks.get(li["store"]) if li["store"] != "Northvale store" else None
-            return dict(it, sources=[{"source": k, "visits": v} for k, v in src.items()])
+            cost = 0.0
+            if it["key"].startswith("p:"):
+                r = db.one("SELECT unit_cost FROM products WHERE id=?", (int(it["key"][2:]),))
+                cost = float(dict(r).get("unit_cost") or 0) if r else 0.0
+            return dict(it, sources=[{"source": k, "visits": v} for k, v in src.items()], cost=round(cost, 2), fees=FEES)
     return {"error": "not found"}
+
+
+# Each store's cut on one sale: (percent of the price, fixed $). Published rates, rounded up; they change, so the
+# console labels the result an estimate. Card processing is included where the store adds it on top.
+FEES = {"Walmart": (0.15, 0), "Amazon": (0.15, 0), "eBay": (0.136, 0.40), "Etsy": (0.095, 0.45),
+        "Gumroad": (0.10, 0.50), "Payhip": (0.079, 0.30), "Polar": (0.04, 0.40)}
 
 
 # ------------------------------------------------------------------------------------------ programs & distributors
@@ -628,7 +638,7 @@ def flow(db, days=7, real=True):
             "real": real, "days": days, "mode": config.get(db, "mode"), "ts": time.time()}
 
 
-def product_action(db, action, keys):
+def product_action(db, action, keys, price=None):
     """The owner picked products on the Products page and chose what happens to them.
     sell:   MIDAS sells it. A software tool is packaged, published on Polar (when connected) and announced on the
             owner's connected social accounts with its buy link; otherwise it waits as one clear publish task.
@@ -658,8 +668,19 @@ def product_action(db, action, keys):
             db.log("info", "owner", f"deleted '{p['name']}' from the shop")
             out.append({"id": pid, "ok": True, "note": "deleted"})
             continue
+        if action == "price":
+            try:
+                new = round(float(price), 2)
+            except (TypeError, ValueError):
+                return {"error": "price must be a number"}
+            if new <= 0:
+                return {"error": "price must be above $0"}
+            db.x("UPDATE products SET price=? WHERE id=?", (new, pid))
+            db.log("info", "owner", f"price of '{p['name']}' set to ${new:.2f} (was ${float(p['price'] or 0):.2f})")
+            out.append({"id": pid, "ok": True, "note": f"price ${new:.2f}"})
+            continue
         if action != "sell":
-            return {"error": "action: sell | delete"}
+            return {"error": "action: sell | delete | price"}
         d["owner_sell"] = True
         db.update("products", pid, data=d)
         if p["status"] in ("rejected", "killed"):
