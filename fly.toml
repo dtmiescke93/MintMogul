@@ -18,6 +18,10 @@ primary_region = "iad"
   auto_stop_machines = "off"   # MIDAS runs continuously
   auto_start_machines = true
   min_machines_running = 1
+  [http_service.concurrency]    # live consoles hold one connection each (sales stream): never queue page loads behind them
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
 
   [[http_service.checks]]
     grace_period = "30s"
@@ -31,6 +35,10 @@ primary_region = "iad"
   internal_port = 8787
   protocol = "tcp"
   auto_stop_machines = "off"
+  [services.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
   [[services.ports]]
     port = 8787
     handlers = ["tls", "http"]

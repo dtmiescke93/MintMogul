@@ -5,7 +5,16 @@ simulation baseline, the supply source (no inventory ever), and the
 zero-cost organic channels it can push before any ad money exists.
 """
 
-AVENUES = {
+class _Avenues(dict):
+    """Avenue profiles. Products from avenues that were removed (books, printables, white label...) still sit in the
+    database: they get the plain digital-products profile instead of crashing the step that touches them
+    (KeyError 'kdp_books' made the market + organic steps fail and retry all day, 2026-12-10)."""
+
+    def __missing__(self, key):
+        return dict.__getitem__(self, "digital_products")
+
+
+AVENUES = _Avenues({
     "digital_products": {
         "label": "Digital Products",
         "desc": "Templates, prompt packs, ebooks, Notion/Canva kits, spreadsheets. AI creates the file; 95%+ margin (no printables).",
@@ -105,7 +114,7 @@ AVENUES = {
         "types": ["roof repair leads", "solar quote leads", "home cleaning leads", "B2B SaaS demo leads",
                   "moving company leads", "dentist patient leads", "HVAC service leads"],
     },
-}
+})
 
 NICHES = [
     "pet owners", "new moms", "nurses", "teachers", "gym beginners", "small business owners", "realtors",

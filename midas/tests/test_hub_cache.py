@@ -98,3 +98,9 @@ def test_price_lab_sets_a_price_and_product_shows_cost_and_fees(tmp_path):
     assert db.one("SELECT price FROM products WHERE id=?", (pid,))["price"] == 24.5
     assert hub.product_action(db, "price", [f"p:{pid}"], "abc").get("error")
     assert hub.FEES["Polar"][0] < hub.FEES["Walmart"][0]
+
+
+def test_removed_avenues_never_crash_a_step():
+    from midas import avenues
+    assert avenues.AVENUES["kdp_books"]["marketplaces"] == avenues.AVENUES["digital_products"]["marketplaces"]
+    assert "kdp_books" not in avenues.AVENUES and avenues.AVENUES.get("kdp_books") is None

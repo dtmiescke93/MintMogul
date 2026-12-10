@@ -809,6 +809,9 @@ async function side() { try { const o = await api("api/overview"); $("#sf-engine
       setTimeout(open, retry); retry = Math.min(retry * 2, 60000); };
   };
   open();
+  // a console in the background doesn't hold a connection open; it reconnects (and catches up) when you come back
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { clearTimeout(S._esT); S._esT = setTimeout(() => { if (document.hidden && es) { es.close(); es = null; } }, 60000); }
+    else if (!es || es.readyState === 2) { clearTimeout(S._esT); retry = 2000; open(); last = 0; refresh(); } });
   const b = $("#alerts"); if (b) { const paint = () => { b.classList.toggle("on", alerts); b.setAttribute("aria-pressed", alerts); b.title = alerts ? "Sale alerts on" : "Sale alerts off"; };
     paint(); b.onclick = () => { alerts = !alerts;
       try { localStorage.setItem("hub_alerts", alerts ? "1" : "0"); } catch (e) {} paint(); if (alerts) chime(); toast(alerts ? "Sale alerts on: a chime and a notification for every sale" : "Sale alerts off");

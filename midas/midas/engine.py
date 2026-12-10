@@ -208,6 +208,13 @@ class Engine:
                 if float(db.get_setting(k) or 0) < v:
                     db.set_setting(k, v)
             db.set_setting("_cpu_schedule_v1", True)
+        if not db.get_setting("_retire_removed_avenues"):        # books/printables/white label etc. were removed (owner)
+            keep = tuple(avenues.AVENUES.keys())
+            marks = ",".join("?" * len(keep))
+            db.x(f"UPDATE products SET status='rejected' WHERE status NOT IN ('rejected','killed') AND avenue NOT IN ({marks})", keep)
+            db.x(f"UPDATE opportunities SET status='skipped' WHERE status IN ('queued','validating') AND avenue NOT IN ({marks})", keep)
+            db.log("info", "engine", "retired products and ideas from removed avenues (books, printables, white label...)")
+            db.set_setting("_retire_removed_avenues", True)
         if not db.get_setting("_undercut_2"):                               # owner 2026-12-10: $2 under, one-time
             db.set_setting("undercut", 2.0)
             db.set_setting("_undercut_2", True)
