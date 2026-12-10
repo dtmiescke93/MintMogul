@@ -19,7 +19,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-from . import config
+from . import config, polar
 
 CATALOG = Path(__file__).resolve().parent.parent / "catalog"
 BRAND = "Northvale Supply Co"
@@ -41,7 +41,7 @@ Liability is limited to the price paid.
 # price by what the tool saves a developer; every tool is tested, documented and dependency-free
 TOOL_PRICE = {"payments-infra": 29.0, "onchain-data": 24.0, "agent-security": 24.0, "web-search-research": 15.0,
               "data-utility": 12.0}
-STORES = {"software_tools": ["Gumroad", "Payhip"]}
+STORES = {"software_tools": ["Gumroad", "Payhip"]}   # by hand; Polar publishes by itself when its key is set
 
 
 def _dir(db=None):
@@ -172,6 +172,7 @@ def tick(db, check_tools=True):
     seed_tools(db)
     close_published(db)
     made = 0
+    published = publish_all(db) if polar.configured() and sellsites.on("polar", db) else 0
     tools = {t["name"]: t for t in catalog()}
     for p in db.q("SELECT * FROM products WHERE avenue='software_tools' AND status NOT IN ('killed','rejected') ORDER BY id"):
         d = json.loads(p["data"] or "{}")
@@ -192,12 +193,33 @@ def tick(db, check_tools=True):
             continue
         d["files"] = files
         bid = _register(db, p["id"], out, kind)
-        stores = [s for s in (d.get("stores") or STORES[p["avenue"]]) if sellsites.on(s, db)]
+        auto = polar.configured() and sellsites.on("polar", db)
+        stores = ["Polar"] if auto else [s for s in (d.get("stores") or STORES[p["avenue"]]) if sellsites.on(s, db)]
         d["stores"] = stores
         db.update("products", p["id"], data=d)
-        if stores:
+        if stores and not auto:
             _task(db, p["id"], p["name"], stores, bid, files["download"], d.get("listing"), p["price"])
         made += 1
     if made:
         db.log("info", "digital", f"packaged {made} software tools")
+    if polar.configured() and sellsites.on("polar", db):
+        published += publish_all(db)                  # the ones packaged just now
+        close_published(db)
+    elif not db.get_setting("_polar_hint"):
+        from .board import Board
+        Board(db).add_human_task("connect", "Add POLAR_ACCESS_TOKEN so MIDAS publishes the software tools by itself")
+        db.set_setting("_polar_hint", True)
     return made
+
+
+def publish_all(db, http=None, put=None):
+    """Publish every packaged tool that has no Polar link yet (owner's standing yes for digital, 2026-12-09)."""
+    n = 0
+    for p in db.q("SELECT * FROM products WHERE avenue='software_tools' AND status NOT IN ('killed','rejected') ORDER BY id"):
+        d = json.loads(p["data"] or "{}")
+        f = (d.get("files") or {}).get("download")
+        if not f or (d.get("polar") or {}).get("url"):
+            continue
+        if polar.publish(db, dict(p), f, http=http, put=put).get("url"):
+            n += 1
+    return n

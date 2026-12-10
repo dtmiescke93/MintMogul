@@ -169,6 +169,8 @@ jobs:
           ETSY_TOKEN: ${{ secrets.ETSY_TOKEN }}
           ETSY_SHOP_ID: ${{ secrets.ETSY_SHOP_ID }}
           GUMROAD_TOKEN: ${{ secrets.GUMROAD_TOKEN }}
+          POLAR_ACCESS_TOKEN: ${{ secrets.POLAR_ACCESS_TOKEN }}
+          POLAR_SANDBOX: ${{ secrets.POLAR_SANDBOX }}
           AMAZON_ASSOC_TAG: ${{ secrets.AMAZON_ASSOC_TAG }}
           CJ_DROPSHIP_KEY: ${{ secrets.CJ_DROPSHIP_KEY }}
           PINTEREST_TOKEN: ${{ secrets.PINTEREST_TOKEN }}

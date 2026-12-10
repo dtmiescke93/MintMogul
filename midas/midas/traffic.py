@@ -19,7 +19,7 @@ SOURCES = [                     # (label, host or utm pattern)
     ("Amazon", r"amazon\.|amzn\."), ("Etsy", r"etsy\."), ("eBay", r"ebay\."), ("Gumroad", r"gumroad\."),
     ("Email", r"mail\.|outlook\.|brevo|sendinblue|mailchimp|beehiiv|substack"),
 ]
-STORE_OF_HOST = [("Amazon", r"amazon\.|amzn\.to"), ("Gumroad", r"gumroad\.com"), ("Etsy", r"etsy\.com"), ("eBay", r"ebay\.com"),
+STORE_OF_HOST = [("Polar", r"polar\.sh"), ("Amazon", r"amazon\.|amzn\.to"), ("Gumroad", r"gumroad\.com"), ("Etsy", r"etsy\.com"), ("eBay", r"ebay\.com"),
                  ("Lulu", r"lulu\.com"), ("Payhip", r"payhip\.com"), ("Shopify", r"myshopify\.com"),
                  ("Teachers Pay Teachers", r"teacherspayteachers\.com"), ("Barnes & Noble", r"barnesandnoble\.com")]
 

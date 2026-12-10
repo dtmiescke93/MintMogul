@@ -15,7 +15,8 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   CLOUDFLARE_ACCOUNT_ID, NTFY_TOPIC, MINTMOGUL_* settings.
 - Problems seen: eBay Browse API returns 401 (production keyset not active: eBay Marketplace Account Deletion
   page needs Save); Printify product create returns 403 (token scopes).
-- Not set (needed later): WALMART_CLIENT_ID/SECRET + WALMART_IO_* (after LLC), AMAZON_CREATORS_* (after 3 sales),
+- Not set (needed later): POLAR_ACCESS_TOKEN (owner: free Polar.sh account -> Settings -> Organization Access Token),
+  WALMART_CLIENT_ID/SECRET + WALMART_IO_* (after LLC), AMAZON_CREATORS_* (after 3 sales),
   ETSY_API_KEY, EBAY_REFRESH_TOKEN; optional research: KEEPA_KEY, YOUTUBE_API_KEY, GOOGLE_SEARCH_API_KEY,
   BESTBUY_API_KEY, TAVILY_API_KEY (Composio covers search).
 - Composio (COMPOSIO_CONNECT_KEY on the server): Facebook Page, Instagram, Pinterest, Gmail, YouTube (unused),
@@ -52,6 +53,9 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   listing) -> owner creates it on Gumroad/Payhip -> pastes the link in Products > Add by link -> task closes, product
   shows listed (Stores, Products, Brain branches Gumroad/Payhip) -> Gumroad sales sync onto that tool; Payhip sales
   added on Sales. Agent tool: digital. Printables removed (owner 2026-12-09).
+  Self-publishing (owner: post digital products itself): midas/midas/polar.py. With POLAR_ACCESS_TOKEN (GitHub secret;
+  POLAR_SANDBOX=1 for test) each tool -> file -> downloads benefit -> one-time product -> checkout link (listing_url),
+  resumable, never twice; Polar orders sync every 10 min. Gumroad/Payhip have no create API (hand tasks only without Polar).
 - Restock finder (midas/restock.py): every 90 min; $5 min profit ($2.50 for scarce high-demand + 100+ units);
   out-of-stock pages at Walmart's price, in-stock top sellers $3 under; market-following + weekly sales tuning;
   anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,
@@ -72,6 +76,7 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
 - Off: Top 10 lists, comment replies (their platforms are on hold).
 
 ## Owner rules (never break)
+(Standing yes, 2026-12-09: MIDAS publishes the digital software tools by itself, on Polar.)
 Keys only in GitHub secrets, never in chat or code. Never log in for him or handle passwords/2FA. Nothing public or
 paid without his yes. No ad spend before real sales; paid AI only from revenue. Genuine goods only, US suppliers only,
 no retail arbitrage, no buying inventory. No stealth scraping. No robocalls. Don't push to main; branch

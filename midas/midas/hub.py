@@ -16,7 +16,7 @@ from pathlib import Path
 from . import config, earnings, traffic
 
 DAY = 86400
-NAMES = {"gumroad": "Gumroad", "etsy": "Etsy", "walmart": "Walmart", "ebay": "eBay", "amazon_kdp": "Amazon KDP",
+NAMES = {"polar": "Polar", "gumroad": "Gumroad", "etsy": "Etsy", "walmart": "Walmart", "ebay": "eBay", "amazon_kdp": "Amazon KDP",
          "kdp": "Amazon KDP", "shopify": "Shopify", "payhip": "Payhip", "lulu": "Lulu", "manual": "Entered by hand",
          "report": "Uploaded sales reports", "real_estate": "Real estate", "printify": "Printify",
          "commission:amazon_associates": "Amazon Associates", "commission:ebay_partner": "eBay Partner Network",
@@ -115,6 +115,9 @@ def stores(db, days=7, real=True, money=None, tr=None):
          "Keys are in. Tap Save on eBay's Marketplace Account Deletion page to switch them on."
          if _secret("EBAY_CLIENT_ID") and not _secret("EBAY_REFRESH_TOKEN") else ""),
         ("Etsy", on("Etsy"), "Live" if on("Etsy") else ("Ready to connect" if _secret("ETSY_API_KEY") else "Not set up"), ""),
+        ("Polar", on("polar"), "Live" if on("polar") else ("Publishing" if _secret("POLAR_ACCESS_TOKEN") else "Not set up"),
+         "MIDAS publishes the software tools here by itself and books every sale." if _secret("POLAR_ACCESS_TOKEN")
+         else "Add POLAR_ACCESS_TOKEN and MIDAS publishes the software tools here by itself."),
         ("Gumroad", on("Gumroad"), "Live" if on("Gumroad") else (f"{ready} ready to publish" if ready else "Connected"),
          "Digital products (the software tools). Sales sync every 10 minutes." if _secret("GUMROAD_TOKEN")
          else "Add GUMROAD_TOKEN so sales sync automatically."),
@@ -200,7 +203,7 @@ def _needs(db):
     return out
 
 
-FOCUS = ("Walmart", "Amazon", "eBay", "Etsy", "Gumroad", "Payhip")
+FOCUS = ("Walmart", "Amazon", "eBay", "Etsy", "Polar", "Gumroad", "Payhip")
 
 
 def _focus_series(series):
@@ -382,7 +385,7 @@ def assistant(db=None):
 
 
 # ------------------------------------------------------------------------------------------ brain (knowledge graph)
-CH = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy", "gumroad": "Gumroad", "payhip": "Payhip"}
+CH = {"walmart": "Walmart", "amazon": "Amazon", "ebay": "eBay", "etsy": "Etsy", "polar": "Polar", "gumroad": "Gumroad", "payhip": "Payhip"}
 
 
 def brain(db, limit=260):
@@ -477,3 +480,117 @@ def brain(db, limit=260):
     for n in keep:
         counts[n["type"]] = counts.get(n["type"], 0) + 1
     return {"nodes": keep, "links": links, "counts": counts, "ts": time.time()}
+
+
+# ------------------------------------------------------------------------------------------------ the flow (Home)
+SCHEDULE = [   # Central time, mirrors engine._slot (owner 2026-12-09: minimize CPU)
+    ("Research teams", (0, 6, 12, 18), "all six stores: what sells, who sells it, what's next"),
+    ("Restock + prices", (3, 9, 15, 21), "out-of-stock and fast sellers matched to supplier stock"),
+    ("Web leads", (1, 7, 13, 19), "supplier and product leads from search"),
+    ("Market trends", (4,), "trends, competitors, the analyst agent"),
+    ("Digital packaging", (5,), "software tools tested and zipped"),
+    ("Daily batch", (7,), "one coordinated commerce pass"),
+]
+FLOW_STAGES = [
+    ("found", "Found", "Popular products the research teams proved are selling"),
+    ("sourced", "Sourced", "A US supplier that ships one unit, or a tested file"),
+    ("listed", "Listed", "Live on a store, or ready for you to publish"),
+    ("sold", "Sold", "Real orders in this period"),
+    ("paid", "Paid", "Money kept after costs in this period"),
+]
+
+
+def _next_runs(now=None):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    t = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Chicago"))
+    out = []
+    for name, hours, what in SCHEDULE:
+        nxt = None
+        for d in (0, 1):
+            day = (t + timedelta(days=d)).replace(minute=0, second=0, microsecond=0)
+            for h in sorted(hours):
+                c = day.replace(hour=h)
+                if c > t:
+                    nxt = c
+                    break
+            if nxt:
+                break
+        out.append({"job": name, "what": what, "at": nxt.timestamp(), "label": nxt.strftime("%-I %p").lower()})
+    return sorted(out, key=lambda r: r["at"])
+
+
+def _activity(db, n=8):
+    skip = ("cycle", "market", "decide", "allocate", "risk", "pipeline", "creatives", "skills", "evolve")
+    rows = []
+    try:
+        for r in db.q("SELECT ts, module, message FROM events WHERE level IN ('info','warn') ORDER BY id DESC LIMIT 200"):
+            if r["module"] in skip or len(rows) >= n:
+                continue
+            rows.append({"ts": r["ts"], "who": r["module"].replace("_", " "), "what": str(r["message"])[:160]})
+    except Exception:  # noqa: BLE001
+        pass
+    return rows
+
+
+def flow(db, days=7, real=True):
+    """One universal pipeline for every product, physical or digital: found -> sourced -> listed -> sold -> paid.
+    Each stage says how many, shows a few examples and why they are there. Nothing is estimated."""
+    from . import research_teams
+    try:
+        b = research_teams.brief(db)
+    except Exception:  # noqa: BLE001
+        b = {}
+    found = []
+    for ch, site in (b.get("sites") or {}).items():
+        for x in [x for x in site.get("proven") or [] if x.get("popular")]:
+            found.append({"name": x["product"], "tag": CH.get(ch, ch), "why": f"{x.get('confidence', '')} confidence, "
+                          f"evidence {x.get('evidence', 0)}".strip(", "), "score": x.get("evidence", 0)})
+    for p in (b.get("next_winners") or {}).get("products") or []:
+        found.append({"name": p["product"], "tag": "Next winner", "why": p.get("why_now") or "rising", "score": 99})
+    found.sort(key=lambda r: -r["score"])
+    seen, uniq = set(), []
+    for f in found:
+        k = f["name"].lower()
+        if k not in seen:
+            seen.add(k)
+            uniq.append(f)
+    sourced = []
+    for t in (db.get_setting("restock_targets") or [])[:200]:
+        if t.get("supplier") or t.get("distributor"):
+            sourced.append({"name": t.get("title") or t.get("name") or "item", "tag": t.get("supplier") or t.get("distributor"),
+                            "why": f"profit ${float(t.get('profit') or 0):.2f}" if t.get("profit") else "supplier stock matched"})
+    try:
+        from . import distributor_fit
+        fits = [i for i in distributor_fit.board(db)["items"] if i.get("verdict") == "fits"]
+    except Exception:  # noqa: BLE001
+        fits = []
+    prods = products(db, days, real)["items"]
+    tools = [i for i in prods if i["type"] == "Software tools"]
+    sourced += [{"name": i["name"], "tag": "Digital", "why": "tested and packaged"} for i in tools if i["listed"]]
+    listed = [{"name": i["name"], "tag": ", ".join(sorted({l["store"] for l in i["listed"]})),
+               "why": "live" if i["status"] in ("Listed", "Selling") else "ready for you to publish", "ready": i["status"] == "Ready to publish"}
+              for i in prods if i["listed"] and i["type"] != "Commission link"]
+    money = _money(db, days, real)
+    sales = [r for r in money["rows"] if r["kind"] == "revenue" and float(r["amount"] or 0) > 0]
+    sold = [{"name": earnings._item(r["note"], r["name"]), "tag": _store_of(r, real), "why": f"${float(r['amount']):.2f}"}
+            for r in sorted(sales, key=lambda r: -r["ts"])]
+    by_store = {}
+    for r in sales:
+        k = _store_of(r, real)
+        by_store[k] = by_store.get(k, 0) + float(r["amount"] or 0)
+    paid = [{"name": k, "tag": "store", "why": f"${v:,.2f}"} for k, v in sorted(by_store.items(), key=lambda x: -x[1])]
+    stage = {"found": (len(uniq), uniq), "sourced": (len(sourced), sourced), "listed": (len(listed), listed),
+             "sold": (money["orders"], sold), "paid": (money["net"], paid)}
+    notes = {"found": f"{len(b.get('cross') or [])} winning on 2+ stores" if b.get("cross") else "research runs 12, 6, 12, 6",
+             "sourced": f"{len(fits)} distributors fit your model" if fits else "distributor checks run Sundays",
+             "listed": f"{sum(1 for x in listed if x.get('ready'))} ready for you to publish" if any(x.get("ready") for x in listed)
+             else "needs a connected store", "sold": f"{len(by_store)} store{'s' if len(by_store) != 1 else ''} with sales",
+             "paid": f"${money['revenue']:,.2f} in, ${money['costs']:,.2f} costs"}
+    out = []
+    for key, name, means in FLOW_STAGES:
+        n, items = stage[key]
+        out.append({"key": key, "name": name, "means": means, "count": n, "money": key == "paid",
+                    "items": items[:3], "note": notes[key]})
+    return {"stages": out, "next": _next_runs(), "activity": _activity(db), "needs": _needs(db)[:4],
+            "real": real, "days": days, "mode": config.get(db, "mode"), "ts": time.time()}

@@ -8,7 +8,7 @@ not list, build or publish for it. Turning one back on = add it to the owner set
     on(site, db)  -> is this site switched on (owner setting first, then ON)
     label(name)   -> "On hold" text for the dashboard, or None
 """
-ON = ("walmart", "amazon", "ebay", "etsy", "gumroad", "payhip")   # + digital stores (owner, 2026-12-09)
+ON = ("walmart", "amazon", "ebay", "etsy", "polar", "gumroad", "payhip")   # + digital stores (owner, 2026-12-09)
 
 HELD = {
     "shopify": "Shopify store",
@@ -20,7 +20,7 @@ HELD = {
 # store and channel names used around the code -> the site key above
 ALIASES = {"amazon kdp": "amazon", "kdp": "amazon", "amazon_kdp": "amazon", "amazon associates": "amazon",
            "merch on demand": "amazon", "ebay partner network": "ebay", "ebay": "ebay", "etsy": "etsy",
-           "walmart": "walmart", "walmart creator": "walmart", "gumroad": "gumroad", "payhip": "payhip",
+           "walmart": "walmart", "walmart creator": "walmart", "gumroad": "gumroad", "payhip": "payhip", "polar": "polar",
            "shopify": "shopify", "tiktok": "tiktok", "tiktok shop": "tiktok", "custom_integration": "printify_popup",
            "printify pop-up store": "printify_popup", "northvale storefront (direct)": "storefront",
            "storefront": "storefront"}

@@ -171,6 +171,13 @@ def sync(db):
             _mark(db, "gumroad", now)
         except Exception as e:
             db.log("warn", "sales", f"gumroad sales sync failed: {e}")
+    from . import polar
+    if polar.configured():
+        try:
+            booked += polar.sync_sales(db)
+            _mark(db, "polar", now)
+        except Exception as e:
+            db.log("warn", "sales", f"polar sales sync failed: {e}")
     etsy = connectors.get("etsy")
     if etsy and etsy.configured():
         try:
