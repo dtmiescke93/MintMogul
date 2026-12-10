@@ -483,13 +483,13 @@ def brain(db, limit=260):
 
 
 # ------------------------------------------------------------------------------------------------ the flow (Home)
-SCHEDULE = [   # Central time, mirrors engine._slot (owner 2026-12-09: minimize CPU)
-    ("Research teams", (0, 6, 12, 18), "all six stores: what sells, who sells it, what's next"),
-    ("Restock + prices", (3, 9, 15, 21), "out-of-stock and fast sellers matched to supplier stock"),
-    ("Web leads", (1, 7, 13, 19), "supplier and product leads from search"),
-    ("Market trends", (4,), "trends, competitors, the analyst agent"),
-    ("Digital packaging", (5,), "software tools tested and zipped"),
-    ("Daily batch", (7,), "one coordinated commerce pass"),
+SCHEDULE = [   # Central time, mirrors engine._slot (owner 2026-12-09: minimize CPU); last item: event modules it logs as
+    ("Research teams", (0, 6, 12, 18), "all six stores: what sells, who sells it, what's next", ("research", "research_teams", "next_winners")),
+    ("Restock + prices", (3, 9, 15, 21), "out-of-stock and fast sellers matched to supplier stock", ("restock", "restock_sync", "repricer")),
+    ("Web leads", (1, 7, 13, 19), "supplier and product leads from search", ("web_leads", "hunter", "leads")),
+    ("Market trends", (4,), "trends, competitors, the analyst agent", ("market_intel", "trends")),
+    ("Digital packaging", (5,), "software tools tested and zipped", ("digital", "polar")),
+    ("Daily batch", (7,), "one coordinated commerce pass", ("commerce-loop", "commerce_daily", "retail-loop")),
 ]
 FLOW_STAGES = [
     ("found", "Found", "Popular products the research teams proved are selling"),
@@ -500,12 +500,19 @@ FLOW_STAGES = [
 ]
 
 
-def _next_runs(now=None):
+def _last_runs(db):
+    try:
+        return {r["module"]: r["last"] for r in db.q("SELECT module, MAX(ts) last FROM events GROUP BY module")}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _next_runs(now=None, db=None):
     from datetime import datetime, timedelta
     from zoneinfo import ZoneInfo
     t = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Chicago"))
-    out = []
-    for name, hours, what in SCHEDULE:
+    out, last = [], (_last_runs(db) if db is not None else {})
+    for name, hours, what, mods in SCHEDULE:
         nxt = None
         for d in (0, 1):
             day = (t + timedelta(days=d)).replace(minute=0, second=0, microsecond=0)
@@ -516,7 +523,8 @@ def _next_runs(now=None):
                     break
             if nxt:
                 break
-        out.append({"job": name, "what": what, "at": nxt.timestamp(), "label": nxt.strftime("%-I %p").lower()})
+        ran = max([last[m] for m in mods if last.get(m)] or [0]) or None
+        out.append({"job": name, "what": what, "at": nxt.timestamp(), "label": nxt.strftime("%-I %p").lower(), "last": ran})
     return sorted(out, key=lambda r: r["at"])
 
 
@@ -531,6 +539,30 @@ def _activity(db, n=8):
     except Exception:  # noqa: BLE001
         pass
     return rows
+
+
+QUIET_MODULES = ("cycle", "market", "decide", "allocate", "risk", "pipeline", "creatives", "skills", "evolve")
+
+
+def activity(db, n=300, who="", q="", everything=False, problems=False):
+    """Everything MIDAS logged, newest first, for the owner to read: who did it, what, when, and whether it was a problem.
+    Routine engine chatter is left out unless everything=True."""
+    sql, args = "SELECT ts, module, level, message FROM events WHERE level IN ('info','warn','error')", []
+    if who:
+        sql += " AND module=?"; args.append(who)
+    if problems:
+        sql += " AND level IN ('warn','error')"
+    if q:
+        sql += " AND message LIKE ?"; args.append(f"%{q[:60]}%")
+    try:
+        rows = db.q(sql + " ORDER BY id DESC LIMIT ?", (*args, max(1, min(int(n), 1000))))
+        jobs = db.q("SELECT module, COUNT(*) n FROM events WHERE level IN ('info','warn','error') GROUP BY module ORDER BY n DESC")
+    except Exception:  # noqa: BLE001
+        rows, jobs = [], []
+    items = [{"ts": r["ts"], "who": r["module"].replace("_", " "), "job": r["module"], "level": r["level"], "what": str(r["message"])[:400]}
+             for r in rows if everything or who or r["module"] not in QUIET_MODULES]
+    return {"items": items, "jobs": [{"job": j["module"], "who": j["module"].replace("_", " "), "n": j["n"]} for j in jobs
+                                     if everything or j["module"] not in QUIET_MODULES], "ts": time.time()}
 
 
 def flow(db, days=7, real=True):
@@ -592,5 +624,5 @@ def flow(db, days=7, real=True):
         n, items = stage[key]
         out.append({"key": key, "name": name, "means": means, "count": n, "money": key == "paid",
                     "items": items[:3], "note": notes[key]})
-    return {"stages": out, "next": _next_runs(), "activity": _activity(db), "needs": _needs(db)[:4],
+    return {"stages": out, "next": _next_runs(db=db), "activity": _activity(db), "needs": _needs(db)[:4],
             "real": real, "days": days, "mode": config.get(db, "mode"), "ts": time.time()}

@@ -725,3 +725,47 @@ body.scrolled .top::before{opacity:1}
   body.scrolled .top .title{display:block}
   body.scrolled .top h1{font-size:24px}
 }
+
+/* ---------- 2026-12-10d: explanations, setup checklist, full activity log */
+.info{all:unset;cursor:pointer;display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;margin-left:5px;vertical-align:1px;
+  font:700 10.5px/1 var(--font);font-style:italic;color:var(--ink-3);border:1.3px solid var(--hair-2);transition:color .2s,border-color .2s,background .2s}
+.info:hover,.info:focus-visible{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.info:focus-visible{outline:2.5px solid var(--sky);outline-offset:2px}
+@media (max-width:860px){.info{width:22px;height:22px;font-size:12px}}
+.infopop{position:absolute;z-index:90;background:var(--card-solid);border:1px solid var(--hair-2);border-radius:14px;padding:13px 15px;box-shadow:var(--shadow-lg);
+  font-size:13.5px;line-height:1.5;color:var(--ink-2);animation:pop .18s var(--ease)}
+.infopop b{display:block;color:var(--ink);font:600 14.5px/1.3 var(--display);margin-bottom:4px}.infopop p{margin:0 0 6px}.infopop small{color:var(--ink-3)}
+.setup{margin-bottom:22px;padding:0;overflow:hidden}
+.setup summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto 1fr 22px;gap:18px;align-items:center;padding:18px 22px}
+.setup summary::-webkit-details-marker{display:none}
+.setup-h{display:flex;flex-direction:column;gap:2px}.setup-h b{font:600 17px/1.2 var(--display)}.setup-h span{font-size:13px;color:var(--ink-3)}
+.setup-bar{height:8px;border-radius:999px;background:var(--track);overflow:hidden;max-width:420px;justify-self:end;width:100%}
+.setup-bar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.setup[open] .chev{transform:rotate(180deg)}
+.steps-list{list-style:none;margin:0;padding:0 22px 14px;display:grid;gap:0;animation:dropin .3s var(--ease)}
+.steps-list li{display:grid;grid-template-columns:26px 1fr auto;gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--hair)}
+.steps-list .tick{width:22px;height:22px;border-radius:50%;border:2px solid var(--hair-2);display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;margin-top:1px}
+.steps-list li.done .tick{background:var(--accent);border-color:var(--accent)}.steps-list li.wait .tick{border-color:var(--amber);border-style:dashed}
+.steps-list li>span:nth-child(2){display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px}
+.steps-list .why{flex-basis:100%;font-size:13px;color:var(--ink-3);line-height:1.45}
+.run .last{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+#live[role=button]{cursor:pointer;border-radius:8px}#live[role=button]:hover{background:var(--wash)}
+.sheet-bg{position:fixed;inset:0;z-index:65;background:rgba(14,42,34,.2);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:none;justify-content:flex-end}
+:root[data-theme="dusk"] .sheet-bg{background:rgba(0,0,0,.5)}
+.sheet-bg.on{display:flex;animation:fade .2s ease}
+.sheet{width:min(560px,100%);height:100%;background:var(--card-solid);border-left:1px solid var(--hair-2);box-shadow:var(--shadow-lg);display:flex;flex-direction:column;animation:sheetin .32s cubic-bezier(.2,.8,.2,1)}
+@keyframes sheetin{from{transform:translateX(40px);opacity:0}}
+.sheet header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 22px 10px}
+.sheet-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:0 22px 10px}.sheet-tools .in{flex:1 1 220px}
+.tgl{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);cursor:pointer}
+.sheet .chips{padding:0 22px;margin-bottom:8px}
+.sheet-list{flex:1;overflow:auto;padding:4px 22px 30px;overscroll-behavior:contain}
+.sheet-list .day{position:sticky;top:0;background:var(--card-solid);padding:12px 0 6px;font:600 13px/1 var(--display);color:var(--ink-2);z-index:2}
+.sheet-list .ev{border-bottom:1px solid var(--hair)}
+.ev.warn i{border-color:var(--amber);background:var(--amber-soft)}
+body.sheet-on{overflow:hidden}
+@media (max-width:860px){.sheet{width:100%;border-left:0;animation-name:sheetup}@keyframes sheetup{from{transform:translateY(30px);opacity:0}}
+  .setup summary{grid-template-columns:1fr 22px;gap:10px;padding:16px 18px}.setup-bar{grid-column:1/-1;grid-row:2;max-width:none}.steps-list{padding:0 18px 10px}
+  .sheet-list .ev{grid-template-columns:12px 1fr;}.sheet-list .ev small{grid-column:2}}
+html{scroll-padding-top:120px}
+@media (max-width:860px){html{scroll-padding-top:12px;scroll-padding-bottom:96px}}

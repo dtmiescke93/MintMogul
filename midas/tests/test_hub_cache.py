@@ -22,3 +22,19 @@ def test_the_assistant_can_describe_every_tool():
     doc = agent._tool_doc()
     assert "- digital:" in doc and "- earnings:" in doc and doc.count("\n") + 1 == len(agent.TOOLS)
     assert "%s" not in agent.SYSTEM.replace("%s", agent._tool_doc(), 1)   # percent signs in the rules are plain text
+
+
+def test_activity_log_filters_and_last_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("MIDAS_DATA", str(tmp_path))
+    from midas import db as dbm, hub
+    db = dbm.DB(str(tmp_path / "t.db")) if hasattr(dbm, "DB") else dbm.get_db()
+    for mod, lvl, msg in (("research", "info", "found 3 winners"), ("digital", "warn", "zip failed once"), ("cycle", "info", "tick")):
+        db.x("INSERT INTO events(ts, module, level, message) VALUES (strftime('%s','now'), ?, ?, ?)", (mod, lvl, msg))
+    a = hub.activity(db)
+    assert {x["job"] for x in a["items"]} >= {"research", "digital"} and "cycle" not in {x["job"] for x in a["items"]}
+    assert [x["what"] for x in hub.activity(db, problems=True)["items"]] == ["zip failed once"]
+    assert [x["job"] for x in hub.activity(db, who="research")["items"]] == ["research"]
+    assert hub.activity(db, q="winners")["items"][0]["job"] == "research"
+    assert "cycle" in {x["job"] for x in hub.activity(db, everything=True)["items"]}
+    runs = {r["job"]: r["last"] for r in hub._next_runs(db=db)}
+    assert runs["Research teams"] and runs["Digital packaging"] and runs["Web leads"] is None

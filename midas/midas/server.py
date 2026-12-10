@@ -462,6 +462,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/hub/distributors": lambda: __import__("midas.hub", fromlist=["x"]).distributors(get_db()),
                 "/api/hub/assistant": lambda: __import__("midas.hub", fromlist=["x"]).assistant(get_db()),
                 "/api/hub/brain": lambda: __import__("midas.hub", fromlist=["x"]).brain(get_db()),
+                "/api/hub/activity": lambda: __import__("midas.hub", fromlist=["x"]).activity(
+                    get_db(), q.get("n", 300), q.get("who", ""), q.get("q", ""), q.get("all") == "1", q.get("problems") == "1"),
                 "/api/hub/flow": lambda: __import__("midas.hub", fromlist=["x"]).flow(
                     get_db(), _days(q), q.get("view", "real") != "practice"),
                 "/api/hub/research": lambda: __import__("midas.research_teams", fromlist=["x"]).brief(get_db()),

@@ -131,6 +131,68 @@ function needsList(needs, limit, buttons) {
 }
 
 /* ---------- pages ---------- */
+/* an (i) next to a number: how it is worked out and where it comes from, in plain words */
+const info = (title, body) => `<button class="info" type="button" aria-label="How ${esc(title)} is worked out" data-info="${esc(title)}" data-body="${esc(body)}">i</button>`;
+function popInfo(btn) {
+  $$(".infopop").forEach(x => x.remove());
+  const p = document.createElement("div"); p.className = "infopop"; p.setAttribute("role", "dialog");
+  p.innerHTML = `<b>${esc(btn.dataset.info)}</b><p>${esc(btn.dataset.body)}</p><small>Updated ${ago(S._loadedAt / 1000 || Date.now() / 1000)}</small>`;
+  p.dataset.y = scrollY; document.body.append(p);
+  const r = btn.getBoundingClientRect(), w = Math.min(300, innerWidth - 24);
+  p.style.width = w + "px"; p.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + "px";
+  p.style.top = (r.bottom + 8 + scrollY) + "px";
+  setTimeout(() => addEventListener("pointerdown", function off(e) { if (!p.contains(e.target)) { p.remove(); removeEventListener("pointerdown", off); } }), 0);
+}
+document.addEventListener("click", e => { const b = e.target.closest(".info"); if (b) { e.stopPropagation(); popInfo(b); } });
+addEventListener("keydown", e => { if (e.key === "Escape") $$(".infopop").forEach(x => x.remove()); });
+addEventListener("scroll", () => { const p = $(".infopop"); if (p && Math.abs(scrollY - (+p.dataset.y || 0)) > 60) p.remove(); }, { passive: true });
+
+/* "Get MIDAS selling": every store and key that still needs the owner, in order, with what to do next */
+function setupCard(d) {
+  const steps = d.stores.map(s => ({ name: s.store, done: STATUS_CLASS(s.status) === "good", waiting: /waiting/i.test(s.status), status: s.status, note: s.note || "" }));
+  const done = steps.filter(x => x.done).length;
+  if (done === steps.length) return "";
+  let closed = true; try { closed = localStorage.getItem("hub_setup_closed") !== "0"; } catch (e) {}
+  const next = steps.find(x => !x.done && !x.waiting) || steps.find(x => !x.done);
+  return `<details class="card setup" ${closed ? "" : "open"} id="setup">
+    <summary><span class="setup-h"><b>Get MIDAS selling</b><span>${done} of ${steps.length} stores live${next ? `. Next: ${esc(next.name)}${next.note ? " — " + esc(next.note) : ""}` : ""}</span></span>
+      <span class="setup-bar" aria-hidden="true"><i style="width:${(done / steps.length * 100).toFixed(0)}%"></i></span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+    <ol class="steps-list">${steps.map(x => `<li class="${x.done ? "done" : x.waiting ? "wait" : ""}"><span class="tick" aria-hidden="true">${x.done ? "✓" : ""}</span>
+      <span><b>${esc(x.name)}</b> <span class="st ${STATUS_CLASS(x.status)}">${esc(x.status)}</span>${x.note && !x.done ? `<span class="why">${esc(x.note)}</span>` : ""}</span>
+      <button class="btn sm ghost" onclick="S.openStore=${esc(JSON.stringify(x.name))};go('stores')">Open</button></li>`).join("")}</ol></details>`;
+}
+
+/* the whole log of what MIDAS did, filterable, in a sheet over the page */
+async function openActivity(opt) {
+  opt = Object.assign({ who: "", q: "", problems: false, all: false }, opt || {});
+  let sh = $("#sheet");
+  if (!sh) { sh = document.createElement("div"); sh.id = "sheet"; sh.className = "sheet-bg";
+    sh.innerHTML = `<section class="sheet" role="dialog" aria-modal="true" aria-label="Everything MIDAS did"><header><div><h2>Everything MIDAS did</h2><div class="sub" id="sh-sub"></div></div>
+      <button class="icon-btn" id="sh-x" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="sheet-tools"><label class="sr" for="sh-q">Search the log</label><input class="in" id="sh-q" placeholder="Search what it did"><label class="tgl"><input type="checkbox" id="sh-p"> Problems only</label><label class="tgl"><input type="checkbox" id="sh-a"> Include routine</label></div>
+      <div class="chips" id="sh-jobs" role="group" aria-label="Which job"></div><div id="sh-list" class="sheet-list"></div></section>`;
+    document.body.append(sh);
+    const close = () => { sh.classList.remove("on"); document.body.classList.remove("sheet-on"); };
+    sh.addEventListener("click", e => { if (e.target === sh) close(); }); $("#sh-x").onclick = close;
+    addEventListener("keydown", e => { if (e.key === "Escape" && sh.classList.contains("on")) close(); });
+    $("#sh-q").oninput = () => { clearTimeout(sh._t); sh._t = setTimeout(() => openActivity(Object.assign(sh._o, { q: $("#sh-q").value })), 250); };
+    $("#sh-p").onchange = e => openActivity(Object.assign(sh._o, { problems: e.target.checked }));
+    $("#sh-a").onchange = e => openActivity(Object.assign(sh._o, { all: e.target.checked }));
+  }
+  sh._o = opt; sh.classList.add("on"); document.body.classList.add("sheet-on");
+  const qs2 = `?n=400&who=${encodeURIComponent(opt.who)}&q=${encodeURIComponent(opt.q)}${opt.problems ? "&problems=1" : ""}${opt.all ? "&all=1" : ""}`;
+  const d = await api("api/hub/activity" + qs2);
+  $("#sh-sub").textContent = `${d.items.length} entr${d.items.length === 1 ? "y" : "ies"}, newest first. Nothing here is estimated: it is MIDAS's own log.`;
+  $("#sh-jobs").innerHTML = [`<button data-j="" class="${opt.who ? "" : "on"}">All</button>`].concat(d.jobs.slice(0, 14).map(j => `<button data-j="${esc(j.job)}" class="${opt.who === j.job ? "on" : ""}">${esc(j.who)} <span>${j.n}</span></button>`)).join("");
+  $$("#sh-jobs button").forEach(b => b.onclick = () => openActivity(Object.assign(sh._o, { who: b.dataset.j })));
+  let day = "";
+  $("#sh-list").innerHTML = d.items.length ? d.items.map(a => { const dd = new Date(a.ts * 1000).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    const head = dd !== day ? `<div class="day">${esc(dd)}</div>` : ""; day = dd;
+    return head + `<div class="ev ${a.level !== "info" ? "warn" : ""}"><i></i><span><b>${esc(a.who)}</b> <span class="muted">${esc(a.what)}</span></span><small>${new Date(a.ts * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</small></div>`; }).join("")
+    : `<div class="empty">Nothing matches. Try another job or clear the search.</div>`;
+}
+
 async function overview() {
   const [d, f, m] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/flow" + qs()), api(`api/hub/overview?days=30&view=${S.view}`)]), t = d.totals;
   setNeeds(d.needs.length);
@@ -153,7 +215,7 @@ async function overview() {
     <div class="hero-l">
       <div class="sub">${hi}, Dylan</div>
       <div class="hero-big ${t.net < 0 ? "down" : ""}"><span class="cur">$</span>${esc(money(Math.abs(t.net)).replace("$", ""))}</div>
-      <div class="hero-cap">kept after costs, ${period()}</div>
+      <div class="hero-cap">kept after costs, ${period()} ${info("Kept after costs", `Revenue ${money(t.revenue)} minus recorded costs ${money(t.costs || 0)} (supplier cost, store fees and ad spend), ${period()}. Only sales MIDAS has booked from your stores count; nothing is estimated. ${S.view === "practice" ? "This is the practice view: simulated sales, not real money." : "Real money only."}`)}</div>
       <p class="hero-line">${esc(line)}</p>
       <div class="facts">${fact(f.mode === "live" ? "" : "warn", f.mode === "live" ? "Live mode" : "Practice mode")}${fact(liveN ? "" : "off", `${liveN} of ${d.stores.length} stores live`)}${d.needs.length ? fact("warn", `${d.needs.length} need${d.needs.length === 1 ? "s" : ""} you`) : fact("", "Nothing needs you")}</div>
       ${ready ? `<div><button class="btn primary" onclick="S.filter='ready';go('products')">Publish ${esc(ready.replace(/ ready.*/, ""))} products</button></div>` : ""}
@@ -164,11 +226,12 @@ async function overview() {
       ${tot.some(x => x) ? chart(S.heroSplit === "stores" ? d.series : { days, lines: [{ store: "All stores", values: tot }] }) : `<div class="hero-empty">The chart starts with your first sale.</div>`}</div>
   </section>
   ${insights(d, tot, days, ready)}
+  ${setupCard(d)}
   <div class="kpis">
-    ${tile("Revenue", money(t.revenue), delta(ch.revenue))}
-    ${tile("Orders", num(t.orders), delta(ch.orders))}
-    ${tile("Average order", t.orders ? money(aov, 2) : "—", `<span class="dl flat">per order, ${period()}</span>`)}
-    ${tile("Visitors", num(t.visits), `<span class="dl flat">${t.clicks ? num(t.clicks) + " clicks out to stores" : "to your own pages"}</span>`)}
+    ${tile("Revenue " + info("Revenue", "Every sale booked from your stores in this period, before costs. Gumroad, Etsy and Polar sync on their own every 10 minutes; Payhip and affiliate reports come in when you add them on Sales."), money(t.revenue), delta(ch.revenue))}
+    ${tile("Orders " + info("Orders", "How many separate sales were booked in this period. A refund shows as its own line on Sales and is not counted as an order."), num(t.orders), delta(ch.orders))}
+    ${tile("Average order " + info("Average order", "Revenue divided by orders for this period."), t.orders ? money(aov, 2) : "—", `<span class="dl flat">per order, ${period()}</span>`)}
+    ${tile("Visitors " + info("Visitors", "People who opened your own pages, counted without cookies and with bots left out. Marketplace visits (eBay, Etsy...) are counted by those stores, not here."), num(t.visits), `<span class="dl flat">${t.clicks ? num(t.clicks) + " clicks out to stores" : "to your own pages"}</span>`)}
   </div>
   <section class="sect"><div class="sect-h"><div><h2>Stores</h2><div class="sub">Where each one stands, and what it brought in ${period()}</div></div><button class="btn sm ghost" onclick="go('stores')">All stores</button></div>
     <div class="stores-grid">${d.stores.map((s, i) => storeCard(s, i, t.revenue, ((d.series.lines || []).find(l => l.store === s.store) || {}).values)).join("")}</div></section>
@@ -177,10 +240,10 @@ async function overview() {
     <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Only what MIDAS can't or shouldn't do alone</div></div><button class="btn sm ghost" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
   </div>
   <div class="lanes">
-    <section class="card panel"><div class="panel-h"><div><h2>What MIDAS did</h2><div class="sub">Its latest work, newest first</div></div></div>
+    <section class="card panel"><div class="panel-h"><div><h2>What MIDAS did</h2><div class="sub">Its latest work, newest first</div></div><button class="btn sm ghost" onclick="openActivity()">See everything</button></div>
       ${acts.length ? `<div class="feed">${acts.map(a => `<div class="ev"><i></i><span><b>${esc(a.who)}</b> <span class="muted">${esc(a.what)}</span></span><small>${ago(a.ts)}</small></div>`).join("")}</div>` : `<div class="empty">No work logged yet. The first research run fills this in.</div>`}</section>
     <section class="card panel"><div class="panel-h"><div><h2>Next up</h2><div class="sub">When each job runs, Central time</div></div></div>
-      <div class="runs">${(f.next || []).map(r => `<div class="run"><span class="at">${esc(r.label)}</span><span><b>${esc(r.job)}</b><span>${esc(r.what)}</span></span></div>`).join("")}</div></section>
+      <div class="runs">${(f.next || []).map(r => `<div class="run"><span class="at">${esc(r.label)}</span><span><b>${esc(r.job)}</b><span>${esc(r.what)}</span><span class="last">${r.last ? "Last ran " + ago(r.last) : "Hasn't run yet"}</span></span></div>`).join("")}</div></section>
   </div>`;
 }
 /* the same job logging many lines in a row ("#15 ready", "#14 ready"...) reads as one line */
@@ -577,6 +640,7 @@ async function render(opts) {
   S._html = html; S._htmlPage = S.page;
   const before = opts.quiet ? $$(".hero-big, .kpi .v, .scard-num b", el).map(x => x.textContent) : null;
   const paint = () => {
+    $$(".infopop").forEach(x => x.remove());
     $("#title").textContent = PAGES[S.page][0]; $("#lead").textContent = PAGES[S.page][1];
     if (window.nova) nova.swap(el, html, opts.nav ? {} : { quiet: true }); else el.innerHTML = html;
     if (opts.nav) scrollTo(0, (S.scroll || {})[S.page] || 0);
@@ -593,6 +657,8 @@ async function render(opts) {
   } else paint();
   S._prevPage = S.page;
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
+  S._loadedAt = Date.now();
+  const su = $("#setup"); if (su) su.ontoggle = () => { try { localStorage.setItem("hub_setup_closed", su.open ? "0" : "1"); } catch (e) {} };
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";
@@ -647,6 +713,9 @@ async function side() { try { const o = await api("api/overview"); $("#sf-engine
     if (e.key === "Escape") { const o = $("#keys"); if (o) o.remove(); }
   });
 })();
+{ const lv = $("#live"); if (lv) { lv.setAttribute("role", "button"); lv.tabIndex = 0; lv.title = "Refresh now";
+  const now = async () => { CACHE.clear(); await render({ quiet: true }); toast("Up to date"); };
+  lv.onclick = now; lv.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); now(); } }; } }
 syncControls();
 const start = (location.hash || "").slice(1);
 go(PAGES[start] ? start : "overview"); S._first = true;
