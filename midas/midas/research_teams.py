@@ -384,7 +384,7 @@ def market(db, ch, ebay=None, wio=None):
     return rows
 
 
-EDGE_RUBRIC = ("fits a no-inventory dropship seller (US distributors, $3 under, 90-min stock sync)",
+EDGE_RUBRIC = ("fits a no-inventory dropship seller (US distributors, $2 under, 90-min stock sync)",
                "specific and doable this week", "backed by the data given", "beats a named weakness of top sellers",
                "within marketplace rules (no fake reviews, counterfeits, gated brands, health claims)")
 BANNED_MOVE = re.compile(r"fake review|buy reviews|counterfeit|knock-?off|replica|review swap|incentivi[sz]ed review|"

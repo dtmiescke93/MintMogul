@@ -57,7 +57,7 @@ Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Sof
   POLAR_SANDBOX=1 for test) each tool -> file -> downloads benefit -> one-time product -> checkout link (listing_url),
   resumable, never twice; Polar orders sync every 10 min. Gumroad/Payhip have no create API (hand tasks only without Polar).
 - Restock finder (midas/restock.py): every 90 min; $5 min profit ($2.50 for scarce high-demand + 100+ units);
-  out-of-stock pages at Walmart's price, in-stock top sellers $3 under; market-following + weekly sales tuning;
+  every listing $2 under the competition, or $2 under the store's own price when there is none (owner 2026-12-10); market-following + weekly sales tuning;
   anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,
   research picks, $15-$50, profit. Every listing must be a popular, high-demand product (Walmart reviews 200+ at
   4.0+, Walmart high-demand list, or research-proven popular) — pet catalog included (owner 2026-12-09).

@@ -18,8 +18,8 @@ Rules every target must pass:
     (Walmart requires a returns path), brand not on the gated list, profit after Walmart's referral fee and the
     supplier's shipping >= $5, or >= $2.50 for a high-demand item the supplier has 100+ of while Walmart is
     out or nearly out (highest profit lists first), price never above the item's MSRP / Walmart
-    reference price; an in-stock page also needs high demand and is priced $3 under the current price
-    (less if $3 leaves no profit).
+    reference price. Price (owner 2026-12-10): $2 under the competition on the page; with no competitor, $2 under
+    the store's own price (Walmart's price / MSRP); less only if $2 would leave no profit.
   * Walmart only while it's switched on (sellsites); eBay and Amazon reuse the same matches once their seller
     connections are in.
 
@@ -29,8 +29,8 @@ Rules every target must pass:
     scan(db, ...)        -> new targets (queued), the best first
     tick(db, ...)        -> scan + list every queued target on Walmart (no cap; `restock_batch` > 0 caps)
     sync(db, ...)        -> keep listed offers' stock in line with the supplier; pull when the supplier runs low
-    market(db, wm)       -> every 90 min: re-read each listed page's price; stay `undercut` under the competition
-    autotune(db, wm)     -> weekly per listing, from real orders: +$1 if selling well, -$1 for an unsold top seller
+    market(db, wm)       -> every 90 min: re-read each listed page's price; stay `undercut` ($2) under the competition
+    autotune(db, wm)     -> weekly per listing, from real orders: -$1 for an unsold top seller, back up when it sells
 """
 import csv
 import io
@@ -44,7 +44,7 @@ PET_RESTRICTED = ("flea", "tick", "pesticide", "dewormer", "medication", "prescr
 LARGE_STOCK = 100           # supplier units that count as "large inventory"
 MIN_MARGIN = 0.0
 SWEET_LO, SWEET_HI = 15.0, 50.0   # price band listed first
-UNDERCUT = 3.0              # in-stock top sellers: this many dollars under the current price
+UNDERCUT = 2.0              # owner 2026-12-10: every listing $2 under the competition, or $2 under the store's own price
 REPRICE_GAP = 86400         # anti-churn: one price change per listing per day at most
 MIN_PRICE_MOVE = 1.00       # ignore competitor moves under $1
 MAX_STEP = 0.15             # one change moves the price at most 15%
@@ -266,15 +266,13 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     if not ceiling:
         why.append("no reference price (Walmart or MSRP)")
         return False, why, None
-    # Out of stock: no one to undercut, so price at the ceiling (Walmart's own price / MSRP), never above, so
-    # Walmart's price-reasonableness check doesn't unpublish it. In stock: `undercut` dollars (owner setting,
-    # default $3) below the current price to win sales; less if $3 would leave no profit, matching at worst.
-    price = round(ceiling, 2)
-    if kind == "topseller":
-        cur = min(ceiling, wal.get("price") or ceiling)
-        cut = float((db.get_setting("undercut") if db else None) or UNDERCUT)
-        floor = (item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)   # lowest price that keeps the minimum
-        price = round(max(cur - cut, min(cur, -(-floor * 100 // 1) / 100)), 2)
+    # Owner 2026-12-10: `undercut` dollars (default $2) under the competition's price; out of stock (no competitor)
+    # $2 under the store's own price (Walmart's price / MSRP). Never above that, and less of a cut only when $2 would
+    # leave no profit (matching the price at worst).
+    cur = min(ceiling, wal.get("price") or ceiling) if kind == "topseller" else ceiling
+    cut = float((db.get_setting("undercut") if db else None) or UNDERCUT)
+    floor = (item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)   # lowest price that keeps the minimum
+    price = round(max(cur - cut, min(cur, -(-floor * 100 // 1) / 100)), 2)
     profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
     margin = round(profit / price, 3) if price else 0
     if profit < min_profit or margin < MIN_MARGIN:
@@ -464,13 +462,13 @@ def _cut(db):
 
 def price_for(t, cut=UNDERCUT):
     """A listing's price from the market + its own sales history (bump):
-    competitor on the page -> their price - cut + bump, never above their price or the MSRP;
-    no competitor (out of stock) -> Walmart's / MSRP price; never below the minimum-profit floor."""
+    competitor on the page -> their price - cut; no competitor -> the store's price (Walmart's / MSRP) - cut.
+    Sales tuning can only go lower (never above the $2-under price, owner 2026-12-10); never below the profit floor."""
     cap = t.get("msrp_cap") or float("inf")
     comp = t.get("comp")
     ceiling = min(cap, comp) if comp else min(cap, t.get("ceiling") or t["price"])
-    bump = max(-MAX_EXTRA_CUT, min(cut, t.get("bump", 0.0)))
-    base = (comp - cut) if comp else ceiling
+    bump = max(-MAX_EXTRA_CUT, min(0.0, t.get("bump", 0.0)))
+    base = ceiling - cut
     return round(max(t.get("floor", 0), min(ceiling, base + bump)), 2)
 
 
@@ -510,7 +508,7 @@ def market(db, wm, wio=None, limit=None, now=None):
 
 def autotune(db, wm, now=None):
     """The bot adjusts prices on its own, once a week per listing, from real Walmart orders:
-      * selling well (>= SELLING_WELL sales that week): +$1, never above Walmart's price / MSRP (more profit);
+      * selling well (>= SELLING_WELL sales that week): +$1 back up after an earlier cut, never above $2 under (owner 2026-12-10);
       * an in-stock top seller with no sales that week: -$1 to win the sale, never below the $5 / $2.50 minimum-profit floor and
         never more than MAX_EXTRA_CUT below where it started.
     Out-of-stock pages with no sales are left alone (no one is cheaper; a lower price wouldn't help)."""

@@ -53,7 +53,7 @@ def test_feed_parses_and_only_profitable_ungated_out_of_stock_items_list(tmp_pat
     r = restock.tick(db, wm=wm, feeds={"Kole": feed}, wio=FakeIO())
     assert r["added"] == 1 and r["listed"] == 1
     sku, upc, price, qty = wm.offers[0]
-    assert upc == "012345678905" and price == 32.99 and qty == 10 and wm.inv[sku] == 10   # under Walmart's price
+    assert upc == "012345678905" and price == 30.99 and qty == 10 and wm.inv[sku] == 10   # $2 under Walmart's price
     t = db.get_setting("restock_targets")[0]
     assert t["profit"] > 0 and t["status"] == "listed"
 
@@ -129,10 +129,10 @@ def test_in_stock_top_sellers_list_at_current_price_low_demand_skipped(tmp_path)
             "ship": 5, "msrp": 34.99}
     busy = {"found": True, "in_stock": True, "price": 29.97, "msrp": 34.99, "reviews": 1500, "rating": 4.6}
     ok, why, plan = restock.evaluate(item, busy, db, SUP)
-    assert ok and plan["kind"] == "topseller" and plan["price"] == 26.97 and plan["profit"] > 0   # $3 under
-    tight = dict(item, cost=14.0)   # $3 off would break the $5 minimum: cut only as far as it holds
+    assert ok and plan["kind"] == "topseller" and plan["price"] == 27.97 and plan["profit"] > 0   # $2 under (owner 2026-12-10)
+    tight = dict(item, cost=14.0)   # $2 off would break the $5 minimum: cut only as far as it holds
     ok, _, plan = restock.evaluate(tight, busy, db, SUP)
-    assert ok and 26.97 < plan["price"] <= 29.97 and plan["profit"] >= 5
+    assert ok and 27.97 < plan["price"] <= 29.97 and plan["profit"] >= 5
     ok, why, _ = restock.evaluate(item, dict(busy, reviews=12), db, SUP)
     assert not ok and any("demand" in w for w in why)
     ok, _, plan = restock.evaluate(item, dict(busy, reviews=12), db, SUP, hot={"012345678905"})
@@ -159,9 +159,9 @@ def test_autotune_raises_sellers_and_cuts_unsold_top_sellers_within_limits(tmp_p
 
     wm = WM()
     r = restock.autotune(db, wm, now=old + 8 * 86400)
-    assert wm.prices == {"hot": 27.97, "cold": 25.97} and r["repriced"] == 2
+    assert wm.prices == {"hot": 27.97, "oos": 30.99} and r["repriced"] == 2   # never above $2 under; cold stays $1 extra off
     t = {x["sku"]: x for x in db.get_setting("restock_targets")}
-    assert t["hot"]["sold"] == 3 and t["oos"]["price"] == 32.99
+    assert t["hot"]["sold"] == 3 and t["oos"]["price"] == 30.99 and t["cold"]["price"] == 26.97
     assert restock.autotune(db, wm, now=old + 9 * 86400)["repriced"] == 0     # once a week per listing
 
 
@@ -196,7 +196,7 @@ def test_only_popular_high_demand_products_even_pet_and_out_of_stock(tmp_path):
     assert not restock.evaluate(item, oos_quiet, db, pet)[0]              # out-of-stock page with no demand: skip
     popular = dict(quiet, reviews=2400, rating=4.7)
     ok, _, plan = restock.evaluate(item, popular, db, pet)
-    assert ok and plan["price"] == 41.99 and plan["profit"] >= 5
+    assert ok and plan["price"] == 42.99 and plan["profit"] >= 5
     db.set_setting("research_popular", {"ebay": [["orthopedic", "dog", "bed"]]})   # research proved it's popular
     assert restock.evaluate(item, oos_quiet, db, pet)[0]
     ok, why, _ = restock.evaluate(dict(item, title="Flea and Tick Collar"), popular, db, pet)
@@ -227,13 +227,13 @@ def test_market_follows_competition_slowly_and_within_limits(tmp_path):
     assert wm.prices["a"] == 31.02                     # they raised to 34.99: we climb, at most 15% in one change
     assert restock.market(db, wm, wio=io, now=t0 + 5400)["repriced"] == 0   # 90 min later: no second change today
     restock.market(db, wm, wio=io, now=t0 + day + 1)
-    assert wm.prices["a"] == 31.99                     # next day: reaches $3 under them
+    assert wm.prices["a"] == 32.99                     # next day: reaches $2 under them
     io.shown = 34.50                                   # a 49-cent move: noise, ignored
     assert restock.market(db, wm, wio=io, now=t0 + 2 * day + 2)["repriced"] == 0
     io.shown = 24.0
     restock.market(db, wm, wio=io, now=t0 + 3 * day + 3)
     restock.market(db, wm, wio=io, now=t0 + 4 * day + 4)
-    assert wm.prices["a"] == 23.11                     # a big drop is followed over several days, 15% at a time
+    assert wm.prices["a"] == 23.83                     # a big drop is followed over several days, 15% at a time
     restock.market(db, wm, wio=io, now=t0 + 5 * day + 5)
     assert wm.prices["a"] == 22.95                     # and stops at our minimum-profit floor
 
