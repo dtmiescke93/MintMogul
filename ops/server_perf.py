@@ -113,14 +113,25 @@ print(sh("top -bn1 | head -15"))
 import sys, urllib.request
 ROOT = Path("/app") if Path("/app/midas").exists() else Path.cwd()
 sys.path[:0] = [str(ROOT), str(ROOT / "midas")]
-for p in ("/login", "/hub.js", "/hub.css", "/api/hub/overview"):
+KEY = os.environ.get("MIDAS_DASHBOARD_PASSWORD") or os.environ.get("DASHBOARD_PASSWORD") or ""   # never printed
+for p in ("/", "/hub.js", "/midas.css", "/nova.js", "/api/hub/overview?view=real&days=7", "/api/hub/flow?view=real&days=7",
+          "/api/hub/overview?days=30&view=real", "/api/hub/products?view=real&days=7", "/api/hub/overview?view=real&days=7"):
     t = time.time()
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:8787{p}", timeout=30) as r:
+        req = urllib.request.Request(f"http://127.0.0.1:8787{p}", headers={"X-Midas-Key": KEY, "Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(req, timeout=30) as r:
             n = len(r.read()); code = r.status
     except Exception as e:  # 401/redirect still tells us the time
         n, code = 0, getattr(e, "code", type(e).__name__)
     print(f"GET {p}: {code} {n}B {time.time()-t:.2f}s")
+t = time.time()
+try:
+    req = urllib.request.Request("http://127.0.0.1:8787/api/hub/stream", headers={"X-Midas-Key": KEY})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        first = r.read(40)
+    print(f"stream: first bytes in {time.time()-t:.2f}s: {first[:20]!r}")
+except Exception as e:
+    print(f"stream: {type(e).__name__} after {time.time()-t:.2f}s")
 try:
     from midas import hub
     dbs = sorted(MIDAS.glob("*.db"), key=lambda p: p.stat().st_size, reverse=True)
