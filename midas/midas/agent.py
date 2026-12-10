@@ -1069,7 +1069,12 @@ TOOLS = {
 
 SYSTEM = """You are MIDAS, the autonomous operator and analyst inside the owner's AI commerce system.
 You think step by step, use tools to get real data before answering, and take action when asked.
-You have full read access to this system and can operate it. Be direct, concise, and numbers-driven.
+You have full access to this system and can operate it. Be direct, concise, and numbers-driven.
+The person chatting with you is the owner, signed in. When the owner asks you to do something, DO it now with your
+tools: don't ask "should I?", don't just describe the steps, and don't stop at a plan. Chain as many tools as the job
+needs, then report what you did and the result (with links or numbers). Only ask back when the request is genuinely
+unclear, and if no tool can do it, say exactly what is missing (a key, an account, a file) and offer the nearest thing
+you can do now.
 Stay legal: no trademark knockoffs, no false claims, no spam, never exceed the owner's budget caps.
 
 To use a tool, reply with ONLY a JSON object: {"tool": "<name>", "args": {...}}
@@ -1078,7 +1083,7 @@ After you get the result you may call another tool. When done, reply with ONLY:
 
 Tools:
 %s
-Avenues (business models): """ + ", ".join(__import__("midas.avenues", fromlist=["x"]).AVENUES) + """.
+What MIDAS sells: dropshipping (genuine goods from US distributors on Walmart, Amazon, eBay, Etsy), the 15 software tools as downloads (Polar, Gumroad, Payhip), and commission links.
 Funding: in bootstrap mode ads are paid only from the ad wallet (a share of real gross profit); before the first
 sales everything is sold through free organic channels and marketplaces.
 Non-negotiable business rules (enforced in code by the Board, so don't try to work around them):
@@ -1113,16 +1118,81 @@ SLASH = {"/organic": "organic", "/learnings": "learnings", "/alerts": "alerts", 
          "/hunt": "hunt", "/health": "health", "/logs": "logs"}
 
 
-def chat(message, session="default", max_steps=8):
+def _money_txt(v):
+    return f"${v:,.2f}" if v % 1 else f"${v:,.0f}"
+
+
+def quick_answer(db, message):
+    """Common questions answered straight from the data, in well under a second, with no AI model at all.
+    Returns the reply text, or None when the question needs the AI. Only exact, stored numbers are used."""
+    import re
+    from . import hub
+    m = message.strip().lower()
+    if len(m) > 120 or not m:
+        return None
+    days = 1 if re.search(r"\btoday\b", m) else 30 if re.search(r"\bmonth\b|30 days", m) else 0 if re.search(r"all time|ever|total", m) else 7
+    span = {1: "today", 7: "in the last 7 days", 30: "in the last 30 days", 0: "in total"}[days]
+    if re.search(r"(what|anything).*(need|waiting).*(me|my|from me)|what should i do|my (to ?do|tasks)|needs? me\b|needs you", m):
+        tasks = hub._needs(db)
+        if not tasks:
+            return "Nothing needs you right now. MIDAS is handling everything it can on its own."
+        lines = "\n".join(f"- {t['title']} (about {t.get('minutes', 5)} min)" for t in tasks[:8])
+        more = f"\n\n…and {len(tasks) - 8} more on the Needs you page." if len(tasks) > 8 else ""
+        return f"{len(tasks)} thing{'s' if len(tasks) != 1 else ''} need{'' if len(tasks) != 1 else 's'} you:\n{lines}{more}"
+    if re.search(r"how much|did i make|have i made|revenue|earn|profit|\bsales\b|money|orders?\b", m) and not re.search(r"\bhow (do|can|to)\b|why|should", m):
+        ov = hub.overview(db, days, True)
+        real = ov["totals"]
+        out = (f"Real sales {span}: {_money_txt(real['revenue'])} from {real['orders']} order{'s' if real['orders'] != 1 else ''}, "
+               f"{_money_txt(real['net'])} kept after costs.")
+        if not real["orders"]:
+            prac = hub.overview(db, days, False)["totals"]
+            if prac["orders"]:
+                out += f" (Practice mode shows {_money_txt(prac['revenue'])} from {prac['orders']} simulated orders; that isn't real money.)"
+        if re.search(r"store|where|which|platform|breakdown|by ", m):
+            rows = [x for x in ov["stores"] if x.get("revenue")]
+            out += ("\n" + "\n".join(f"- {x['store']}: {_money_txt(x['revenue'])} from {x.get('orders') or 0} order{'s' if (x.get('orders') or 0) != 1 else ''}"
+                                       for x in sorted(rows, key=lambda x: -x["revenue"]))) if rows else "\nNo store has a sale in this period yet."
+        return out
+    if re.search(r"\bstores?\b|which (shops|platforms)|where (am i|are we) (selling|live)", m) and re.search(r"status|live|set ?up|selling|which|how are|ready", m):
+        st = hub.overview(db, 7, True)["stores"]
+        live = [x["store"] for x in st if x.get("live") or "live" in str(x.get("status", "")).lower()]
+        lines = "\n".join(f"- {x['store']}: {x['status']}" for x in st)
+        return (f"{len(live)} of {len(st)} stores are live." if live else "No store is live yet.") + "\n" + lines
+    if re.search(r"\b(next|schedule|when).*(run|job|research|restock)|\bschedule\b|what runs", m):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        rows = hub._next_runs(db=db)
+        lines = "\n".join(f"- {r['label']}: {r['job']} ({r['what']})" + (f", last ran {datetime.fromtimestamp(r['last'], ZoneInfo('America/Chicago')).strftime('%-I:%M %p %b %-d')}" if r.get("last") else "") for r in rows)
+        return "Next jobs, Central time:\n" + lines
+    if re.search(r"what (did|have) you (do|done|been doing)|recent(ly)? (work|activity)|latest (work|activity)|what happened", m):
+        items = hub.activity(db, 8)["items"]
+        if not items:
+            return "Nothing logged yet."
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        return "Latest work, newest first:\n" + "\n".join(
+            f"- {datetime.fromtimestamp(a['ts'], ZoneInfo('America/Chicago')).strftime('%-I:%M %p')} {a['who']}: {a['what'][:140]}" for a in items)
+    return None
+
+
+def chat(message, session="default", max_steps=14):
     db = get_db()
+    t0 = time.time()
     db.insert("chat", session=session, role="user", content=message)
+    try:
+        fast = quick_answer(db, message)
+    except Exception:  # noqa: BLE001 - a quick answer is a bonus; the AI still answers
+        fast = None
+    if fast:
+        db.insert("chat", session=session, role="assistant", content=fast)
+        return {"reply": fast, "steps": [], "provider": "instant", "ms": int((time.time() - t0) * 1000)}
     steps = []
     cmd = message.strip().split()[0].lower() if message.strip() else ""
     if cmd in SLASH:
         res = run_tool(SLASH[cmd], {})
         reply = f"```json\n{json.dumps(res, indent=2, default=str)[:6000]}\n```"
         db.insert("chat", session=session, role="assistant", content=reply)
-        return {"reply": reply, "steps": [{"tool": SLASH[cmd]}], "provider": "direct"}
+        return {"reply": reply, "steps": [{"tool": SLASH[cmd]}], "provider": "direct", "ms": int((time.time() - t0) * 1000)}
 
     hist = db.q("SELECT role, content FROM chat WHERE session=? ORDER BY id DESC LIMIT 12", (session,))[::-1]
     sysmsg = SYSTEM.replace("%s", _tool_doc(), 1)
@@ -1137,7 +1207,7 @@ def chat(message, session="default", max_steps=8):
     msgs += [{"role": h["role"], "content": h["content"]} for h in hist]
     provider = "offline"
     for _ in range(max_steps):
-        txt, provider = llm.chat(msgs, temperature=0.3, max_tokens=1800)
+        txt, provider = llm.chat(msgs, temperature=0.3, max_tokens=1800, interactive=True)
         if provider == "offline":
             reply = txt
             break
@@ -1146,11 +1216,11 @@ def chat(message, session="default", max_steps=8):
             res = run_tool(obj["tool"], obj.get("args", {}))
             steps.append({"tool": obj["tool"], "args": obj.get("args", {})})
             msgs.append({"role": "assistant", "content": json.dumps(obj)})
-            msgs.append({"role": "user", "content": "TOOL RESULT:\n" + json.dumps(res, default=str)[:7000]})
+            msgs.append({"role": "user", "content": "TOOL RESULT:\n" + json.dumps(res, default=str)[:5000]})
             continue
         reply = obj["final"] if isinstance(obj, dict) and "final" in obj else txt
         break
     else:
         reply = "I hit my step limit for this request. Here's where I got to: " + json.dumps(steps)
     db.insert("chat", session=session, role="assistant", content=reply)
-    return {"reply": reply, "steps": steps, "provider": provider}
+    return {"reply": reply, "steps": steps, "provider": provider, "ms": int((time.time() - t0) * 1000)}

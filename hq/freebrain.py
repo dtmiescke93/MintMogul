@@ -310,6 +310,9 @@ def _order(route):
     return [p for p in ordered if not slow(p)] + [p for p in ordered if slow(p)]
 
 
+_CALL_TIMEOUT = {"s": None}     # set for one interactive call (chat with the owner): give up on a slow model sooner
+
+
 def _one(p, m, messages, temperature, max_tokens, json_mode):
     """One call. Returns (text, finish_reason) or raises."""
     body = {"model": m, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
@@ -320,7 +323,8 @@ def _one(p, m, messages, temperature, max_tokens, json_mode):
         body["reasoning_effort"] = "high"
     if json_mode and p in ("gemini", "groq", "cerebras", "mistral", "openrouter", "sambanova", "nvidia", "deepseek"):
         body["response_format"] = {"type": "json_object"}
-    out = _http("POST", _base(p) + "/chat/completions", _key(p), body,
+    kw = {"timeout": _CALL_TIMEOUT["s"]} if _CALL_TIMEOUT["s"] else {}
+    out = _http("POST", _base(p) + "/chat/completions", _key(p), body, **kw,
                 headers={"HTTP-Referer": "https://github.com/dtmiescke93/MintMogul", "X-Title": "Goldloop"}
                 if p == "openrouter" else None)
     ch = (out.get("choices") or [{}])[0]
@@ -377,7 +381,7 @@ CONTINUE = ("Your previous answer was cut off. Continue EXACTLY where it stopped
 
 
 def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=False, providers=None, private=False,
-         max_handoffs=6, race=False):
+         max_handoffs=6, race=False, timeout=None):
     """Returns (text, 'provider/model[+...]') or (None, None) when no eligible provider answers. Never raises.
 
     Seamless handoff: if an answer is cut off (token limit) or its provider dies mid-task, the partial answer is
@@ -407,11 +411,15 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
     if sum(len(m["content"]) for m in messages if isinstance(m.get("content"), str)) > budget:
         messages = [dict(m, content=compact(m["content"], budget // max(1, len(messages))))
                     if isinstance(m.get("content"), str) else m for m in messages]
-    if race:
-        r = _race(messages, task, temperature, max_tokens, json_mode, providers, private)
-        if r:
-            return r
-    got = _attempt(_candidates(task, providers, private), messages, temperature, max_tokens, json_mode)
+    _CALL_TIMEOUT["s"] = timeout
+    try:
+        if race:
+            r = _race(messages, task, temperature, max_tokens, json_mode, providers, private, timeout or 120)
+            if r:
+                return r
+        got = _attempt(_candidates(task, providers, private), messages, temperature, max_tokens, json_mode)
+    finally:
+        _CALL_TIMEOUT["s"] = None
     try:
         from hq import skillmesh
         skillmesh.observe("model", f"{got[2]}/{got[3]}" if got else "none", bool(got), (time.time() - _t0) * 1000,
@@ -459,7 +467,7 @@ def _join(a, b):
     return a + sep + b
 
 
-def _race(messages, task, temperature, max_tokens, json_mode, providers, private):
+def _race(messages, task, temperature, max_tokens, json_mode, providers, private, wait=120):
     import concurrent.futures as cf
     picks, seen = [], set()
     for p, m in _candidates(task, providers, private):
@@ -473,7 +481,7 @@ def _race(messages, task, temperature, max_tokens, json_mode, providers, private
     ex = cf.ThreadPoolExecutor(2)
     futs = {ex.submit(_attempt, iter([pm]), messages, temperature, max_tokens, json_mode): pm for pm in picks}
     try:
-        for f in cf.as_completed(futs, timeout=120):
+        for f in cf.as_completed(futs, timeout=wait):
             r = f.result()
             if r and r[1] != "length":
                 return r[0], f"{r[2]}/{r[3]}"

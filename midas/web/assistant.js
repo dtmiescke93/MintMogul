@@ -87,12 +87,13 @@
     const t0 = Date.now(), think = document.createElement("div");
     think.className = "msg bot thinking"; think.innerHTML = `<div class="av" aria-hidden="true"><i></i></div><div class="b"><span class="dots"><i></i><i></i><i></i></span><span class="tt">Thinking</span></div>`;
     log.appendChild(think); log.scrollTop = log.scrollHeight;
-    const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); think.querySelector(".tt").textContent = s < 4 ? "Thinking" : s < 12 ? `Checking your data · ${s}s` : `Using plugins · ${s}s`; }, 1000);
+    const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); think.querySelector(".tt").textContent = s < 3 ? "Thinking" : s < 10 ? `Asking the fastest AI · ${s}s` : `Working through plugins · ${s}s`; }, 1000);
     try {
       const r = await api("api/chat", { message: msg, session: SESSION });
       think.remove(); const nb = bubble("assistant", r.reply || "No answer came back. Try asking again.", r.steps);
-      if (window.gsap && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-        gsap.from(nb.querySelectorAll(".b > *"), { y: 8, autoAlpha: 0, duration: 0.35, stagger: 0.06, ease: "power2.out", clearProps: "all" });
+      const secs = ((r.ms != null ? r.ms : Date.now() - t0) / 1000), how = r.provider === "instant" ? "straight from your data" : r.provider === "direct" ? "plugin result" : r.provider === "cache" ? "remembered answer" : r.provider === "offline" ? "offline" : `AI${r.steps && r.steps.length ? `, ${r.steps.length} plugin${r.steps.length === 1 ? "" : "s"} used` : ""}`;
+      const meta = document.createElement("div"); meta.className = "ai-meta"; meta.textContent = `${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s · ${how}`;
+      (nb.querySelector(".b") || nb).appendChild(meta);
       if (r.provider === "offline") toast("The AI brain is offline right now. Check Connectors for an AI key.");
     } catch (e) { think.remove(); bubble("assistant", `That didn't go through: ${e.message}. Check your connection and send it again.`); }
     clearInterval(tick); busy = false; el("ai-send").disabled = false; pick(null);

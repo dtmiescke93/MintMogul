@@ -38,3 +38,13 @@ def test_activity_log_filters_and_last_runs(tmp_path, monkeypatch):
     assert "cycle" in {x["job"] for x in hub.activity(db, everything=True)["items"]}
     runs = {r["job"]: r["last"] for r in hub._next_runs(db=db)}
     assert runs["Research teams"] and runs["Digital packaging"] and runs["Web leads"] is None
+
+
+def test_common_questions_are_answered_instantly_without_the_ai(tmp_path, monkeypatch):
+    from midas import agent, db as dbm
+    db = dbm.DB(str(tmp_path / "q.db"))
+    assert "Nothing needs you" in agent.quick_answer(db, "What needs me today?")
+    assert agent.quick_answer(db, "How much did we make this week, by store?").startswith("Real sales in the last 7 days: $0")
+    assert "stores are live" in agent.quick_answer(db, "which stores are live?") or "No store is live" in agent.quick_answer(db, "which stores are live?")
+    assert agent.quick_answer(db, "Write a listing for a ceramic mug") is None          # real work still goes to the AI
+    assert agent.quick_answer(db, "how do I set up eBay") is None

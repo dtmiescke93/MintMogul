@@ -91,12 +91,25 @@ def _try_gemini(messages, temperature, max_tokens):
     return out["candidates"][0]["content"]["parts"][0]["text"]
 
 
+# For a live chat with the owner speed matters most: the fastest capable free providers first, two asked at once
+# (the first good answer wins), and a slow model is dropped after FAST_TIMEOUT seconds instead of two minutes.
+FAST_ROUTE = ["cerebras", "groq", "sambanova", "gemini", "nvidia", "mistral", "omniroute", "openrouter", "cloudflare",
+              "zai", "longcat", "deepseek", "huggingface", "ollamacloud", "cohere", "ollama"]
+FAST_TIMEOUT = 25
+_mode = {"interactive": False}
+
+
 def _try_goldloop(messages, temperature, max_tokens):
     """The shared Goldloop free brain (Gemini / Groq / Cerebras / Mistral / OpenRouter-free / Cloudflare)."""
     fb = _freebrain()
     if not fb or not fb.configured():
         raise RuntimeError("no free brain keys")
     task = "long" if sum(len(m["content"]) for m in messages) > 24000 else "smart"
+    if _mode["interactive"] and task == "smart":
+        txt, _ = fb.chat(messages, task="smart", temperature=temperature, max_tokens=max_tokens,
+                         providers=FAST_ROUTE, private=True, race=True, timeout=FAST_TIMEOUT)
+        if txt:
+            return txt
     txt, _ = fb.chat(messages, task=task, temperature=temperature, max_tokens=max_tokens)
     if not txt:
         raise RuntimeError("all free tiers busy")
@@ -134,8 +147,16 @@ def _observe(provider, ok, t0, note=""):
         pass
 
 
-def chat(messages, temperature=0.7, max_tokens=1500):
-    """Returns (text, provider_name). Never raises."""
+def chat(messages, temperature=0.7, max_tokens=1500, interactive=False):
+    """Returns (text, provider_name). Never raises. interactive=True: the owner is waiting, answer as fast as possible."""
+    _mode["interactive"] = interactive
+    try:
+        return _chat(messages, temperature, max_tokens)
+    finally:
+        _mode["interactive"] = False
+
+
+def _chat(messages, temperature=0.7, max_tokens=1500):
     try:                                    # project-wide skills + learned brief (skipped if already added)
         _freebrain()
         from hq import skillmesh

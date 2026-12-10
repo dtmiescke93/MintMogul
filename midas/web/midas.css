@@ -769,3 +769,4 @@ body.sheet-on{overflow:hidden}
   .sheet-list .ev{grid-template-columns:12px 1fr;}.sheet-list .ev small{grid-column:2}}
 html{scroll-padding-top:120px}
 @media (max-width:860px){html{scroll-padding-top:12px;scroll-padding-bottom:96px}}
+.ai-meta{font-size:11.5px;color:var(--ink-3);margin-top:6px}
