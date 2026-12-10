@@ -12,6 +12,8 @@ DEFAULTS = {
     "mode": "simulation",            # simulation | live   (live requires connected accounts)
     # --- funding: start with $0 for ads; ads are paid only from money the business has earned ---
     "funding_mode": "bootstrap",     # bootstrap = ad wallet funded by sales | fixed = owner-funded daily cap
+    "max_discount": 0.15,            # biggest price cut MIDAS makes on its own in one step (owner can change it)
+    "price_floor_on": True,          # MIDAS never prices below cost + fees + margin on its own (owner can turn off)
     "reinvest_pct": 0.2,             # ADS GET 20% of gross profit from real sales; you keep 80%. Your manual dial (0-100%).
     "ads_structure": "team",         # team = no per-product paid ads (the book ad team was removed) | per_product
     "ads_objective": "traffic",      # traffic (Amazon/Etsy links) | sales (needs META_PIXEL_ID on your own shop)
@@ -170,7 +172,7 @@ def coerce(key, val):
         return d
 
 
-BOUNDS = {"aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests": (1, 200),
+BOUNDS = {"max_discount": (0, 0.95), "aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests": (1, 200),
           "launch_per_cycle": (0, 50), "total_daily_ad_cap": (0, 1e6), "default_test_budget": (0, 1e5),
           "kill_confidence": (0.5, 0.99), "win_confidence": (0.5, 0.99), "explore_share": (0, 1),
           "max_product_share": (0.05, 1), "defensive_cap_pct": (0, 1), "scale_step": (0.01, 2),

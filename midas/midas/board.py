@@ -62,16 +62,28 @@ def price_floor(avenue, unit_cost=0.0, pages=0):
     return round(max(unit_cost * 1.25 + 0.5, (unit_cost + 1.0) / (1 - fee)), 2)
 
 
+def _owner_limits():
+    """The owner's own dials (Settings, or Ask MIDAS): biggest automatic cut, and whether the floor applies."""
+    try:
+        from . import config
+        from .db import get_db
+        db = get_db()
+        return float(config.get(db, "max_discount")), bool(config.get(db, "price_floor_on"))
+    except Exception:  # noqa: BLE001
+        return MAX_DISCOUNT, True
+
+
 def check_price(product, new_price, reason="change"):
-    """Clamp any price change: never below the floor, never a cut bigger than MAX_DISCOUNT at once."""
+    """Clamp an automatic price change: never below the floor, never a cut bigger than the owner's max discount."""
     old = float(product.get("price") or new_price)
     floor = price_floor(product.get("avenue"), float(product.get("unit_cost") or 0))
     p = float(new_price)
     notes = []
-    if p < old * (1 - MAX_DISCOUNT):
-        p = round(old * (1 - MAX_DISCOUNT), 2)
-        notes.append(f"cut limited to {int(MAX_DISCOUNT * 100)}%")
-    if p < floor:
+    cap, floor_on = _owner_limits()
+    if p < old * (1 - cap):
+        p = round(old * (1 - cap), 2)
+        notes.append(f"cut limited to {int(cap * 100)}%")
+    if floor_on and p < floor:
         p = floor
         notes.append(f"raised to floor ${floor}")
     return p, notes

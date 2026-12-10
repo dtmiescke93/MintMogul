@@ -48,3 +48,21 @@ def test_common_questions_are_answered_instantly_without_the_ai(tmp_path, monkey
     assert "stores are live" in agent.quick_answer(db, "which stores are live?") or "No store is live" in agent.quick_answer(db, "which stores are live?")
     assert agent.quick_answer(db, "Write a listing for a ceramic mug") is None          # real work still goes to the AI
     assert agent.quick_answer(db, "how do I set up eBay") is None
+
+
+def test_owner_can_set_any_price_and_limit_and_have_midas_post_for_him(monkeypatch, tmp_path):
+    from midas import agent, board, config, db as dbm, gmail_composio
+    db = dbm.DB(str(tmp_path / "o.db"))
+    monkeypatch.setattr(agent, "get_db", lambda: db)
+    pid = db.insert("products", name="Mug", price=20.0, avenue="dropshipping", status="testing")
+    r = agent.t_owner("price", id=pid, price=1.5)                       # below any floor: the owner decided
+    assert r["ok"] and db.one("SELECT price FROM products WHERE id=?", (pid,))["price"] == 1.5
+    assert agent.t_owner("set", key="max_discount", value=0.5)["max_discount"] == 0.5
+    monkeypatch.setattr(board, "_owner_limits", lambda: (0.5, False))
+    assert board.check_price({"price": 20, "avenue": "dropshipping"}, 10)[0] == 10   # his new limits are honoured
+    calls = []
+    monkeypatch.setattr(gmail_composio, "execute", lambda slug, a: (calls.append((slug, a)) or (True, {"id": "1"})))
+    assert agent.t_act("post", platform="x", text="New mugs are in", link="https://x.y")["ok"]
+    assert calls[-1][0] == "TWITTER_CREATION_OF_A_POST" and "New mugs" in calls[-1][1]["text"]
+    assert agent.t_act("run", slug="FACEBOOK_LIKE_POST", args={"post_id": "9"})["ok"] and calls[-1][0] == "FACEBOOK_LIKE_POST"
+    assert any("asked by owner" in e["message"] for e in db.q("SELECT message FROM events"))
