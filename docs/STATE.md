@@ -95,3 +95,8 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
   upgrade Oracle to Pay As You Go so the free-server grab can succeed; publish the digital products (Needs you).
 - Claude: verify research output + AI brain on the server (audit); distributor order routing + tracking upload to
   Walmart; customer-message auto-replies; profit tracker; speed up midas/tests/test_midas.py (CI near its limit).
+
+## Console design (2026-12-09)
+- "Daylight" design: midas/web/midas.css (frosted glass on soft daylight, green money, blue digital, amber needs-you; Dusk is the dark variant).
+- Home = the Flow (/api/hub/flow): found -> sourced -> listed -> sold -> paid, plus What MIDAS did, Next up, money, revenue by store.
+- Nav trimmed to Run / Know / You; Traffic, Top lists, Programs reachable from search. Hologram removed from Home. hub.css only for classic.html.

@@ -33,7 +33,7 @@
 
   // numbers count up from zero when a page arrives (money keeps its format)
   function countUp(el) {
-    el.querySelectorAll(".kpi .v, .minis b").forEach(n => {
+    el.querySelectorAll(".kpi .v, .minis b, .stage .n, .money .big").forEach(n => {
       const txt = n.textContent.trim(), m = txt.match(/-?[\d,]*\.?\d+/);
       if (!m || n.children.length) return;
       const target = parseFloat(m[0].replace(/,/g, "")); if (!isFinite(target) || target === 0) return;
@@ -80,7 +80,7 @@
           axisLine: { lineStyle: { color: grid } }, axisTick: { show: false }, axisLabel: { color: t3, hideOverlap: true } },
         yAxis: { type: "value", splitLine: { lineStyle: { color: grid } }, axisLabel: { color: t3, formatter: v => fmt(v) } },
         dataZoom: innerWidth < 860 || d.n < 15 ? [] : [{ type: "inside" }, { type: "slider", height: 16, bottom: 4, borderColor: "transparent", backgroundColor: "transparent",
-          fillerColor: "rgba(242,193,78,.12)", handleStyle: { color: cssv("--gold") }, textStyle: { color: t3 }, dataBackground: { lineStyle: { color: line }, areaStyle: { color: "transparent" } } }],
+          fillerColor: "rgba(15,123,95,.10)", handleStyle: { color: cssv("--gold") }, textStyle: { color: t3 }, dataBackground: { lineStyle: { color: line }, areaStyle: { color: "transparent" } } }],
         series: d.lines.map(l => ({ name: l.store, type: "line", smooth: 0.35, showSymbol: false, symbolSize: 7, data: l.values,
           lineStyle: { width: 2.6, color: l.color, shadowBlur: 12, shadowColor: l.color + "88" }, itemStyle: { color: l.color },
           areaStyle: { color: new ec.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: l.color + "55" }, { offset: 1, color: l.color + "00" }]) },
@@ -130,12 +130,11 @@
   // ---------- light / dark
   const themeBtn = document.getElementById("theme");
   function setTheme(t) {
-    document.documentElement.dataset.theme = t === "day" ? "day" : "";
-    if (t !== "day") delete document.documentElement.dataset.theme;
-    try { localStorage.setItem("hub_theme", t === "day" ? "day" : ""); } catch (e) {}
-    document.querySelector('meta[name="theme-color"]').content = t === "day" ? "#f3f4fb" : "#0d1026";
+    if (t === "dusk") document.documentElement.dataset.theme = "dusk"; else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem("hub_theme", t === "dusk" ? "dusk" : ""); } catch (e) {}
+    document.querySelector('meta[name="theme-color"]').content = t === "dusk" ? "#0e1915" : "#edf2ef";
   }
-  if (themeBtn) themeBtn.onclick = () => { const day = document.documentElement.dataset.theme !== "day"; const go = () => { setTheme(day ? "day" : "night"); setTimeout(() => render({ quiet: true }), 50); };
+  if (themeBtn) themeBtn.onclick = () => { const dusk = document.documentElement.dataset.theme !== "dusk"; const go = () => { setTheme(dusk ? "dusk" : "day"); setTimeout(() => render({ quiet: true }), 50); };
     document.startViewTransition && !reduce ? document.startViewTransition(go) : go(); buzz(8); };
 
   // ---------- command palette

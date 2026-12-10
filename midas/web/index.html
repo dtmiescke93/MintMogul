@@ -5,26 +5,26 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MIDAS · Northvale Supply Co</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0d1026">
+<meta name="theme-color" content="#edf2ef">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<script>try{var t=localStorage.getItem("hub_theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="hub.css">
+<script>try{if(localStorage.getItem("hub_theme")==="dusk")document.documentElement.dataset.theme="dusk"}catch(e){}</script>
+<link rel="stylesheet" href="midas.css">
 </head>
 <body>
 <div class="shell">
   <aside class="side" id="side" aria-label="Menu">
-    <div class="brand"><div class="mark">M</div><div><b>MIDAS</b><small>Northvale Supply Co</small></div></div>
+    <div class="brand"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18c3 0 3-9 6-9s3 6 6 6 3-9 6-9"/><circle cx="21" cy="6" r="1.4" fill="currentColor" stroke="none"/></svg></div><div><b>MIDAS</b><small>Northvale Supply Co</small></div></div>
     <nav class="nav" id="nav" aria-label="Pages">
-      <button data-p="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Overview</button>
+      <div class="grp">Run</div>
+      <button data-p="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>Home</button>
       <button data-p="products"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Products</button>
       <button data-p="stores"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9h18l-2 11H5zM5 9l2-5h10l2 5"/></svg>Stores</button>
-      <button data-p="traffic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Traffic</button>
       <button data-p="sales"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>Sales</button>
-      <button data-p="toplists"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Top lists</button>
-      <button data-p="programs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h7v6H4zM15 14h5v6h-5z"/></svg>Programs</button>
+      <div class="grp">Know</div>
       <button data-p="research"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Research</button>
       <button data-p="brain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 7l3.2 3.2M17 7l-3.2 3.2M7 17l3.2-3.2M17 17l-3.2-3.2"/></svg>Brain</button>
       <button data-p="distributors"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg>Distributors</button>
+      <div class="grp">You</div>
       <button data-p="needs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>Needs you<span class="count" id="needs-n" hidden></span></button>
       <button data-p="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
     </nav>
@@ -34,24 +34,19 @@
   <main class="main" id="main">
     <header class="top">
       <div class="title">
-        <div class="core" id="core" title="MIDAS engine" aria-hidden="true"><svg viewBox="0 0 58 58">
-          <defs><radialGradient id="coreGold" cx="40%" cy="35%"><stop offset="0" stop-color="#fff3c4"/><stop offset=".45" stop-color="#f2c14e"/><stop offset="1" stop-color="#b8820f"/></radialGradient></defs>
-          <circle class="ring" cx="29" cy="29" r="27"/><circle class="ring" cx="29" cy="29" r="20" stroke-dasharray="2 4"/><circle class="ring" cx="29" cy="29" r="13"/>
-          <g class="orb o1"><circle class="sat" cx="29" cy="2" r="2.6"/></g>
-          <g class="orb o2"><circle class="sat" cx="49" cy="29" r="2.1"/></g>
-          <g class="orb o3"><circle class="sat" cx="29" cy="42" r="1.8"/></g>
-          <circle class="nucleus" cx="29" cy="29" r="7.5"/></svg></div>
-        <div><h1 id="title">Overview</h1><div class="lead" id="lead">Everything across your stores</div></div>
+        <div><h1 id="title">Home</h1><div class="lead" id="lead"></div></div>
       </div>
-      <span class="live" id="live"><i></i><span id="live-t">Live</span></span>
-      <div class="seg" role="group" aria-label="Which money to show" id="view">
-        <button data-v="real" class="on" aria-pressed="true">Real</button><button data-v="practice" aria-pressed="false">Practice</button>
+      <div class="top-tools">
+        <span class="live" id="live"><i></i><span id="live-t">Live</span></span>
+        <div class="seg" role="group" aria-label="Which money to show" id="view">
+          <button data-v="real" class="on" aria-pressed="true">Real</button><button data-v="practice" aria-pressed="false">Practice</button>
+        </div>
+        <label class="sr" for="days">Period</label>
+        <select class="in" id="days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All time</option></select>
+        <button class="icon-btn" id="cmdk" aria-label="Search and commands" title="Search (Ctrl K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span class="kbd sr" id="kbd">Ctrl K</span></button>
+        <button class="icon-btn" id="theme" aria-label="Switch daylight or dusk"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
+        <button class="btn sm ask-btn" id="ask-open" aria-label="Ask MIDAS"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>Ask MIDAS</button>
       </div>
-      <label class="sr" for="days">Period</label>
-      <button class="btn sm ask-btn" id="ask-open" aria-label="Ask MIDAS"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>Ask MIDAS</button>
-      <button class="btn sm" id="cmdk" aria-label="Search and commands"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>Search<span class="kbd" id="kbd">Ctrl K</span></button>
-      <button class="icon-btn" id="theme" aria-label="Switch light or dark"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
-      <select class="in" id="days"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="0">All time</option></select>
     </header>
     <div id="page" aria-live="polite"></div>
   </main>
@@ -92,7 +87,6 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script src="hub.js"></script>
 <script src="nova.js"></script>
-<script src="holo.js"></script>
 <script src="assistant.js"></script>
 </body>
 </html>

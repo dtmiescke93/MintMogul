@@ -26,7 +26,7 @@ const qs = extra => `?view=${S.view}&days=${S.days}${extra || ""}`;
 
 /* ---------- navigation ---------- */
 const PAGES = {
-  overview: ["Overview", "Everything across your stores"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
+  overview: ["Home", "One flow for everything MIDAS sells"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
   stores: ["Stores", "Each store's listings, clicks and money, side by side"], traffic: ["Traffic", "Where visitors come from, and where they go to buy"],
   sales: ["Sales", "Every order and which store it came from"],
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
@@ -39,7 +39,7 @@ function go(p) {
   if (p === "more") { $("#side").classList.add("open"); return; }
   const changed = S.page !== p; S.page = p; S.sel = null;
   if (changed && $("#page")) $("#page").innerHTML = "";
-  $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores", "traffic"].includes(p))));
+  $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores"].includes(p))));
   $("#title").textContent = PAGES[p][0]; $("#lead").textContent = PAGES[p][1];
   $("#side").classList.remove("open");
   try { history.replaceState(null, "", "#" + p); } catch (e) {}
@@ -61,7 +61,7 @@ function bars(rows, key, val, cls, foot) {
   const max = Math.max(...rows.map(r => r[val])) || 1;
   return `<div class="bars">${rows.slice(0, 8).map(r => `<div class="bar ${cls}"><span>${esc(r[key])}</span><div class="t"><i style="width:${Math.max(3, r[val] / max * 100)}%"></i></div><span class="num">${num(r[val])}</span></div>`).join("")}</div>`;
 }
-const COLORS = ["#f2c14e", "#5ce1e6", "#a78bfa", "#ff8a7a", "#4ade9b"];
+const COLORS = ["#0f7b5f", "#2f6fd6", "#c48a12", "#8b5cc4", "#d1543c", "#178a8a", "#7d8c86"];
 function chart(series) {
   const lines = series.lines || [];
   if (!lines.length || !lines.some(l => l.values.some(v => v))) return `<div class="empty">No ${S.view === "real" ? "real " : ""}sales in this period yet. The chart fills in as sales come in.</div>`;
@@ -105,37 +105,79 @@ function needsList(needs, limit, buttons) {
 
 /* ---------- pages ---------- */
 async function overview() {
-  const d = await api("api/hub/overview" + qs()), t = d.totals;
+  const [d, f] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/flow" + qs())]), t = d.totals;
   setNeeds(d.needs.length);
-  S._holo = d.stores;
   const liveN = d.stores.filter(s => STATUS_CLASS(s.status) === "good").length;
+  const st = Object.fromEntries(f.stages.map(x => [x.key, x]));
+  const ready = (st.listed.items || []).length && /ready/.test(st.listed.note) ? st.listed.note : "";
+  const h = new Date().getHours(), hi = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const line = t.orders ? `${num(t.orders)} order${t.orders === 1 ? "" : "s"} and ${money(t.net)} kept, ${period()}.`
+    : st.listed.count ? `${num(st.listed.count)} products are listed or ready. No real orders ${period()} yet.`
+    : `MIDAS is researching and sourcing. Nothing is listed yet.`;
+  const fact = (cls, txt) => `<span class="fact ${cls}"><i></i>${txt}</span>`;
+  // the day-by-day total, for the sparkline
+  const days = d.series.days || [], tot = days.map((_, i) => (d.series.lines || []).reduce((a, l) => a + (+l.values[i] || 0), 0));
   return practiceBanner() + `
-  <section class="card holo-card" aria-label="Your stores as a hologram">
-    <div class="holo-stage"><canvas id="holo" aria-hidden="true"></canvas></div>
-    <div class="holo-side">
-      <div class="sub">Net profit, ${period()}</div>
-      <div class="holo-big ${t.net > 0 ? "up" : t.net < 0 ? "down" : ""}">${money(t.net)}</div>
-      <div class="holo-stats"><div><b>${liveN}</b><span>stores live</span></div><div><b>${d.stores.length - liveN}</b><span>getting ready</span></div><div><b>${num(t.orders)}</b><span>orders</span></div></div>
-      <div class="sub" style="margin-top:14px">Drag the globe to turn it. Tap a store to open its stats.</div>
-    </div>
-  </section>
-  <section class="kpis" aria-label="Totals, ${period()}">
-    ${kpi("Revenue", money(t.revenue), change(t.change.revenue))}
-    ${kpi("Orders", num(t.orders), change(t.change.orders))}
-    ${kpi("Visitors to your pages", num(t.visits), "bots not counted")}
-    ${kpi("Clicks out to stores", num(t.clicks), t.visits ? pct(t.clicks, t.visits) + " of visitors" : "from your Buy buttons")}
-    ${kpi("Net profit", money(t.net), t.costs ? `after ${money(t.costs)} in costs` : "after fees, printing and ads", t.net > 0 ? "up" : t.net < 0 ? "down" : "")}
-  </section>
-  <section class="card panel"><div class="panel-h"><div><h2>Revenue by store</h2><div class="sub">Daily, ${period()}</div></div></div>${chart(d.series)}</section>
-  <section class="card panel"><div class="panel-h"><div><h2>Sales by store</h2><div class="sub">Every store, live or not yet set up</div></div><button class="btn sm" onclick="go('stores')">All stores</button></div>${storesTable(d.stores.slice(0, 7))}</section>
-  <div class="two" style="margin-bottom:18px">
-    <section class="card panel"><h2>Traffic in</h2><div class="sub" style="margin-bottom:14px">Where visitors to your pages came from</div>${bars(d.traffic.in, "source", "visits", "", "No visits counted yet. Counting starts with this update.")}</section>
-    <section class="card panel"><h2>Traffic out</h2><div class="sub" style="margin-bottom:14px">Clicks from your Buy buttons to each store</div>${bars(d.traffic.out, "store", "clicks", "out", "No Buy-button clicks yet.")}</section>
+  <div class="glance">
+    <section class="card hello" aria-label="Today">
+      <div><div class="sub">${hi}, Dylan</div><h2 style="margin-top:8px">${esc(line)}</h2></div>
+      <p>Every product moves through the same five steps below, whether it ships from a US distributor or downloads as a file. Tap a step to see what is in it.</p>
+      <div class="facts">${fact(f.mode === "live" ? "" : "warn", f.mode === "live" ? "Live mode" : "Practice mode")}${fact(liveN ? "" : "off", `${liveN} of ${d.stores.length} stores live`)}${d.needs.length ? fact("warn", `${d.needs.length} need${d.needs.length === 1 ? "s" : ""} you`) : fact("", "Nothing needs you")}</div>
+    </section>
+    <section class="card money" aria-label="Money, ${period()}">
+      <div><div class="sub">Kept after costs, ${period()}</div><div class="big ${t.net < 0 ? "down" : ""}">${money(t.net)}</div></div>
+      ${spark(tot)}
+      <div class="row"><div><b>${money(t.revenue)}</b>revenue</div><div><b>${num(t.orders)}</b>orders</div><div><b>${num(t.visits)}</b>visitors</div></div>
+    </section>
   </div>
+  <section class="card flow" aria-label="How products move">
+    <div class="flow-head"><div><h2>The flow</h2><div class="sub">Found, sourced, listed, sold, paid: one path for every product, ${period()}</div></div>
+      ${ready ? `<button class="btn sm primary" onclick="S.filter='ready';go('products')">${esc(ready)}</button>` : ""}</div>
+    <div class="flow-body"><svg class="flow-rail" aria-hidden="true"></svg>
+      <div class="stages">${f.stages.map(stageCard).join("")}</div></div>
+  </section>
+  <div class="lanes" style="margin-bottom:22px">
+    <section class="card panel"><div class="panel-h"><div><h2>What MIDAS did</h2><div class="sub">The latest work, newest first</div></div></div>
+      ${f.activity.length ? `<div class="feed">${f.activity.map(a => `<div class="ev"><i></i><span><b>${esc(a.who)}</b> <span class="muted">${esc(a.what)}</span></span><small>${ago(a.ts)}</small></div>`).join("")}</div>` : `<div class="empty">No work logged yet. The first research run fills this in.</div>`}</section>
+    <section class="card panel"><div class="panel-h"><div><h2>Next up</h2><div class="sub">When each job runs, Central time</div></div></div>
+      <div class="runs">${f.next.map(r => `<div class="run"><span class="at">${esc(r.label)}</span><span><b>${esc(r.job)}</b><span>${esc(r.what)}</span></span></div>`).join("")}</div></section>
+  </div>
+  <section class="card panel"><div class="panel-h"><div><h2>Revenue by store</h2><div class="sub">Daily, ${period()}</div></div><button class="btn sm" onclick="go('stores')">All stores</button></div>${chart(d.series)}</section>
   <div class="two">
     <section class="card panel"><div class="panel-h"><div><h2>Latest sales</h2><div class="sub">Which store, and what you made</div></div><button class="btn sm" onclick="go('sales')">All sales</button></div>${salesList(d.sales, 6)}</section>
-    <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Things waiting on your yes or your hands</div></div><button class="btn sm" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
+    <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Only what MIDAS can't or shouldn't do alone</div></div><button class="btn sm" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
   </div>`;
+}
+const STAGE_GO = { found: "research", sourced: "distributors", listed: "products", sold: "sales", paid: "sales" };
+function stageCard(x) {
+  const n = x.money ? money(x.count) : num(x.count);
+  const items = x.items.length ? x.items.map(i => `<span class="it ${i.ready ? "ready" : ""}"><b>${esc(i.name)}</b><span>${esc(i.tag)}${i.why ? ", " + esc(i.why) : ""}</span></span>`).join("")
+    : `<span class="none">Nothing here yet</span>`;
+  return `<button class="stage ${x.count ? "has" : ""}" data-stage="${x.key}" onclick="go('${STAGE_GO[x.key]}')" aria-label="${esc(x.name)}: ${esc(n)}. ${esc(x.means)}">
+    <span class="node"><span class="dot"></span><span class="nm">${esc(x.name)}</span></span>
+    <span class="head"><span class="n">${n}</span><span class="m-name">${esc(x.name)}</span></span>
+    <span class="means">${esc(x.means)}</span><span class="items">${items}</span><span class="note">${esc(x.note)}</span></button>`;
+}
+function spark(v) {
+  if (!v.length || !v.some(x => x)) return `<div class="sub">The line fills in with the first real sale.</div>`;
+  const W = 300, H = 56, max = Math.max(...v) || 1, x = i => v.length === 1 ? W / 2 : i * W / (v.length - 1), y = n => H - 3 - n / max * (H - 8);
+  const pts = v.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" L");
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="M0,${H} L${pts} L${W},${H}Z"/><path class="l" d="M${pts}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+/* the rail under the five steps: grey all the way, green as far as products have got. Drawn once per visit. */
+function wireFlow() {
+  const body = $(".flow-body"), svg = $(".flow-rail"); if (!body || !svg) return;
+  const draw = () => {
+    const dots = $$(".stage .dot", body); if (!dots.length || innerWidth <= 1080) { svg.innerHTML = ""; return; }
+    const b = body.getBoundingClientRect(), c = dots.map(d => { const r = d.getBoundingClientRect(); return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; });
+    svg.setAttribute("viewBox", `0 0 ${b.width} 22`); svg.style.height = "22px"; svg.style.top = (c[0][1] - 11) + "px";
+    let far = -1; $$(".stage", body).forEach((s, i) => { if (s.classList.contains("has")) far = i; });
+    const seg = (i, j) => `M${c[i][0]},11 L${c[j][0]},11`, len = far > 0 ? c[far][0] - c[0][0] : 0;
+    svg.innerHTML = `<path class="base" d="${seg(0, c.length - 1)}"/>${far > 0 ? `<path class="run" d="${seg(0, far)}" style="--len:${len}${S._flowDrawn ? ";animation:none;stroke-dashoffset:0" : ""}"/>` : ""}`;
+    S._flowDrawn = true;
+  };
+  requestAnimationFrame(draw);
+  if (!S._flowRs) { S._flowRs = true; addEventListener("resize", () => { clearTimeout(S._flowT); S._flowT = setTimeout(() => S.page === "overview" && wireFlow(), 150); }); }
 }
 
 async function products() {
@@ -196,7 +238,7 @@ async function stores() {
   const body = r => {
     const line = lines.find(l => l.store === r.store), k = lines.indexOf(line);
     const prods = (p.items || []).filter(i => i.listed.some(l => l.store === r.store || (r.store === "Amazon" && String(l.store).startsWith("Amazon")))).sort((a, b) => (b.revenue || 0) - (a.revenue || 0)).slice(0, 6);
-    const spark = line && line.values.some(v => v) ? chart({ days: d.series.days, lines: [{ ...line }] }).replace(/#f2c14e/g, COLORS[k] || "#f2c14e") : `<div class="empty" style="padding:16px">No ${S.view === "real" ? "real " : ""}sales on ${esc(r.store)} in this period yet.</div>`;
+    const spark = line && line.values.some(v => v) ? chart({ days: d.series.days, lines: [{ ...line }] }).replace(/#0f7b5f/g, COLORS[k] || "#0f7b5f") : `<div class="empty" style="padding:16px">No ${S.view === "real" ? "real " : ""}sales on ${esc(r.store)} in this period yet.</div>`;
     return `<div class="minis store-minis">
         <div><b>${num(r.listings)}</b><span>listings</span></div><div><b>${r.clicks_in == null ? "—" : num(r.clicks_in)}</b><span>clicks from your pages</span></div>
         <div><b>${r.orders ? num(r.orders) : "0"}</b><span>orders</span></div><div><b>${r.revenue ? money(r.revenue) : "$0"}</b><span>revenue</span></div>
@@ -431,7 +473,7 @@ function wireBrain() {
     panel.querySelector(".bp-x").onclick = () => { panel.hidden = true; S._bapi && S._bapi.reset(); }; };
   const list = () => { stage.innerHTML = `<div class="bp-list" style="padding:14px">${d.nodes.map(x => `<button type="button" data-bid="${esc(x.id)}"><i style="background:var(--bt-${x.type})"></i><span>${esc(x.name)}</span><small>${esc(BRAIN_TYPES[x.type] || x.type)}</small></button>`).join("")}</div>`; };
   const types = new Set(Object.keys(BRAIN_TYPES));
-  const mountView = () => { S._bapi && S._bapi.dispose && S._bapi.dispose(); stage.innerHTML = "";
+  const mountView = () => { S._bapi && S._bapi.dispose && S._bapi.dispose(); stage.innerHTML = ""; stage.classList.toggle("ink", S.bview === "3d" || S.bview === "2d");
     import(new URL({ "3d": "brain3d.js", "2d": "brain2d.js" }[S.bview] || "braintree.js", document.baseURI).href)
       .then(m => { S._bapi = m.mount(stage, d, { onSelect: show }); if (types.size < Object.keys(BRAIN_TYPES).length) S._bapi.filter(types); }).catch(list); };
   mountView();
@@ -454,7 +496,7 @@ async function render(opts) {
   $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
   if (S.page === "products" && S.sel) { S._reopen = true; detail(S.sel); }
   $$("details.drop-card").forEach(dc => dc.addEventListener("toggle", () => { if (dc.open) { S.openStore = dc.dataset.store; $$("details.drop-card").forEach(o => { if (o !== dc) o.open = false; }); if (window.nova) nova.charts(dc); } else if (S.openStore === dc.dataset.store) S.openStore = null; }));
-  const hc = $("#holo"); if (hc && window.holo) holo.mount(hc, S._holo || [], st => { S.openStore = st.store; go("stores"); });
+  if (S.page === "overview") wireFlow();
   wireRecord();
   wireLink();
   wireDistributors();

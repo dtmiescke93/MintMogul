@@ -2,7 +2,7 @@
 // Suppliers; each branch fans out its own items with readable radial labels. Big branches start folded (tap to open),
 // so it never turns into a hairball. Tap an item for its details. Wheel/pinch to zoom, drag to pan. SVG, no libraries.
 const BR = { store: "#4E79A7", next: "#E15759", supply: "#76B7B2" };
-const DOT = { core: "#F2C14E", store: "#4E79A7", winner: "#59A14F", seller: "#B07AA1", next: "#E15759", company: "#FF9DA7",
+const DOT = { core: "#0f7b5f", store: "#4E79A7", winner: "#59A14F", seller: "#B07AA1", next: "#E15759", company: "#FF9DA7",
   product: "#EDC948", distributor: "#76B7B2", category: "#9C9AB5" };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KIND = { winner: "Selling now", seller: "Top seller", product: "Our product", next: "Next winner", company: "Growing company",
@@ -64,7 +64,7 @@ export function mount(stage, data, ui) {
 
   function draw() {
     const L = layout(), parts = [];
-    parts.push(`<defs><radialGradient id="bt-core"><stop offset="0" stop-color="#fff3c4"/><stop offset=".55" stop-color="#F2C14E"/><stop offset="1" stop-color="#b8820f"/></radialGradient>
+    parts.push(`<defs><radialGradient id="bt-core"><stop offset="0" stop-color="#7fe0bb"/><stop offset=".55" stop-color="#0f7b5f"/><stop offset="1" stop-color="#0a4f3c"/></radialGradient>
       <filter id="bt-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>`);
     // guide rings
     parts.push(`<circle r="170" class="bt-ring"/>${open.size ? `<circle r="330" class="bt-ring"/>` : ""}`);
@@ -102,7 +102,7 @@ export function mount(stage, data, ui) {
         <text class="bt-bname" y="${(b.y < 0) !== isOpen ? -46 : 56}">${esc(b.name)}</text>
         ${!open.size ? `<text class="bt-bsub" y="${b.y < 0 ? -28 : 74}">${esc(sub(b))}</text>` : ""}</g>`);
     }
-    parts.push(`<g class="bt-core" data-core="1"><circle r="58" fill="#F2C14E" opacity=".25" filter="url(#bt-glow)"/><circle r="40" fill="url(#bt-core)"/><text dy="6">MIDAS</text></g>`);
+    parts.push(`<g class="bt-core" data-core="1"><circle r="58" fill="#0f7b5f" opacity=".25" filter="url(#bt-glow)"/><circle r="40" fill="url(#bt-core)"/><text dy="6">MIDAS</text></g>`);
     svg.innerHTML = parts.join("");
     svg.querySelectorAll(".bt-branch").forEach(g => { const go = e => { e.stopPropagation(); focus(open.has(g.dataset.branch) ? null : g.dataset.branch); };
       g.onclick = go; g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } }; });
