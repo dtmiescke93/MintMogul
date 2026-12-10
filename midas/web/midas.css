@@ -253,12 +253,10 @@ svg.chart .line{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);animati
 .skel i{display:block;height:110px;border-radius:var(--r-lg);background:linear-gradient(100deg,var(--glass) 30%,var(--glass-hi) 50%,var(--glass) 70%) 0 0/300% 100%;animation:shimmer 1.4s linear infinite}
 .skel i.tall{height:280px}
 @keyframes shimmer{to{background-position:-150% 0}}
-#page{animation:pagein .4s var(--ease)}
 #page.swap{animation:none}
 .gs #page{animation:none}
 @keyframes pagein{from{opacity:0;transform:translateY(8px)}}
-::view-transition-old(page),::view-transition-new(page){animation-duration:.28s;animation-timing-function:var(--ease)}
-#page{view-transition-name:page}
+
 
 /* ---------- Home: the Flow */
 .glance{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px;margin-bottom:22px;align-items:stretch}
@@ -677,3 +675,41 @@ body.scrolled .top .lead{display:none}
 .form .in,.form select,.form input{min-width:0;max-width:100%;width:100%}
 /* phone: search lives in the top bar, nothing floats over the content */
 @media (max-width:860px){.fab{display:none!important}#cmdk{display:grid}.top-tools .icon-btn{width:34px;height:34px}}
+
+/* ---------- motion system (2026-12-10c): one movement per page change, nothing else competes with it */
+#page{view-transition-name:page}
+#title{view-transition-name:title}
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(page){animation-duration:.32s}
+html[data-dir="fwd"]::view-transition-old(page){animation:vt-out-l .2s cubic-bezier(.4,0,1,1) both}
+html[data-dir="fwd"]::view-transition-new(page){animation:vt-in-r .32s cubic-bezier(.2,.8,.2,1) .04s both}
+html[data-dir="back"]::view-transition-old(page){animation:vt-out-r .2s cubic-bezier(.4,0,1,1) both}
+html[data-dir="back"]::view-transition-new(page){animation:vt-in-l .32s cubic-bezier(.2,.8,.2,1) .04s both}
+::view-transition-old(title){animation:fade-out .16s ease both}::view-transition-new(title){animation:fade-in .26s ease .06s both}
+@keyframes vt-out-l{to{opacity:0;transform:translateX(-28px)}}@keyframes vt-out-r{to{opacity:0;transform:translateX(28px)}}
+@keyframes vt-in-r{from{opacity:0;transform:translateX(36px)}}@keyframes vt-in-l{from{opacity:0;transform:translateX(-36px)}}
+@keyframes fade-out{to{opacity:0}}@keyframes fade-in{from{opacity:0}}
+#page.in-fwd{animation:vt-in-r .32s cubic-bezier(.2,.8,.2,1) both}#page.in-back{animation:vt-in-l .32s cubic-bezier(.2,.8,.2,1) both}
+/* the phone tab bar's highlight slides between tabs */
+.tabbar.has-pill{position:fixed}
+.tpill{position:absolute;top:6px;bottom:6px;left:0;border-radius:16px;background:var(--ink);transition:transform .35s cubic-bezier(.2,.8,.2,1),width .35s cubic-bezier(.2,.8,.2,1);pointer-events:none;z-index:0}
+.tabbar button{position:relative;z-index:1;-webkit-tap-highlight-color:transparent}
+.tabbar.has-pill button.on{background:transparent}
+.tabbar button:active{transform:scale(.94)}
+button,a,.row-btn,.scard{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* smooth scrolling on phones: blur only on the bars that float, plain frosted cards underneath */
+@media (max-width:860px){
+  .card,.scard,.top-tools{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--glass-hi)}
+  :root[data-theme="dusk"] .card,:root[data-theme="dusk"] .scard{background:#15241f}
+  .scard:hover{transform:none}
+}
+/* keep long pages light: sections far below the screen are drawn when they come near */
+.lanes,.two,.sect{content-visibility:auto;contain-intrinsic-size:auto 520px}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}.tpill{transition:none}}
+.chart-wrap.ec-wait{min-height:250px}
+@media (max-width:860px){.chart-wrap.ec-wait{min-height:230px}}
+@media (max-width:860px){
+  .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-14px;margin-right:-14px;padding:2px 14px;scroll-snap-type:x proximity}
+  .chips::-webkit-scrollbar{display:none}.chips button{flex:none;scroll-snap-align:start}
+  #psearch{flex:1 1 100%}
+}

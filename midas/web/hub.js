@@ -65,8 +65,12 @@ function syncControls() { $$("#view button").forEach(b => { const on = b.dataset
 
 /* ---------- pieces ---------- */
 /* scroll state for the compact header, and the sliding nav pill */
-addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 40), { passive: true });
+addEventListener("resize", () => movePill(), { passive: true });
+{ let sc = false; addEventListener("scroll", () => { const n = scrollY > 40; if (n !== sc) { sc = n; document.body.classList.toggle("scrolled", n); } }, { passive: true }); }
 function movePill() {
+  const tb = $("#tabbar"), ton = tb && $("#tabbar button.on");
+  if (tb) { let tp = $(".tpill", tb); if (!tp) { tp = document.createElement("span"); tp.className = "tpill"; tb.prepend(tp); tb.classList.add("has-pill"); }
+    if (ton) { tp.style.opacity = 1; tp.style.width = ton.offsetWidth + "px"; tp.style.transform = `translateX(${ton.offsetLeft}px)`; } else tp.style.opacity = 0; }
   const nav = $("#nav"), on = nav && $("#nav button.on"); if (!nav) return;
   let pill = $(".pill", nav); if (!pill) { pill = document.createElement("span"); pill.className = "pill"; nav.prepend(pill); nav.classList.add("has-pill"); }
   if (!on) { pill.style.opacity = 0; return; }
@@ -566,8 +570,16 @@ async function render(opts) {
     if (opts.nav) scrollTo(0, (S.scroll || {})[S.page] || 0);
     if (before) $$(".hero-big, .kpi .v, .scard-num b", el).forEach((x, i) => { if (before[i] != null && before[i] !== x.textContent) { x.classList.remove("bump"); void x.offsetWidth; x.classList.add("bump"); } });
   };
-  if (opts.nav && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) { const vt = document.startViewTransition(paint); vt.ready.catch(() => {}); vt.finished.catch(() => {}); await vt.updateCallbackDone.catch(paint); }
-  else paint();
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (opts.nav && !S._first0) { S._first0 = true; paint(); }                       // the very first page just appears
+  else if (opts.nav && !calm) {
+    const ORDER = ["overview", "products", "stores", "traffic", "sales", "needs", "research", "brain", "distributors", "toplists", "programs", "settings"];
+    const dir = ORDER.indexOf(S.page) >= ORDER.indexOf(S._prevPage || "overview") ? "fwd" : "back";
+    document.documentElement.dataset.dir = dir;
+    if (document.startViewTransition) { const vt = document.startViewTransition(paint); vt.ready.catch(() => {}); vt.finished.catch(() => {}); await vt.updateCallbackDone.catch(paint); }
+    else { paint(); el.classList.remove("in-fwd", "in-back"); void el.offsetWidth; el.classList.add("in-" + dir); }
+  } else paint();
+  S._prevPage = S.page;
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true }), 0);
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {

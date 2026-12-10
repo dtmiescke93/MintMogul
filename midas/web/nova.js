@@ -4,7 +4,7 @@
 (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
-  let lastSync = Date.now(), arrived = true;
+  let lastSync = Date.now(), arrived = true, firstDone = false;
   // free open-source libraries from jsDelivr, loaded only when a page needs them
   const LIBS = { echarts: "https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js", gsap: "https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" };
   const _lib = {};
@@ -27,13 +27,16 @@
   // ---------- after every render
   function after(el) {
     lastSync = Date.now(); tickLive();
-    if (arrived && !reduce) { countUp(el); enter(el); }
-    charts(el);
+    if (arrived && !reduce && !firstDone) countUp(el);
+    firstDone = true;
+    // charts are drawn once the page has finished sliding in, so the slide never stutters
+    if (arrived && window.echarts) el.querySelectorAll(".chart-wrap").forEach(w => w.classList.add("ec", "ec-wait"));
+    if (arrived) setTimeout(() => (window.requestIdleCallback || (f => f()))(() => charts(el), { timeout: 300 }), 340); else charts(el);
   }
 
   // numbers count up from zero when a page arrives (money keeps its format)
   function countUp(el) {
-    el.querySelectorAll(".kpi .v, .minis b, .stage .n, .money .big").forEach(n => {
+    el.querySelectorAll(".kpi .v, .minis b, .scard-num b").forEach(n => {
       const txt = n.textContent.trim(), m = txt.match(/-?[\d,]*\.?\d+/);
       if (!m || n.children.length) return;
       const target = parseFloat(m[0].replace(/,/g, "")); if (!isFinite(target) || target === 0) return;
@@ -53,25 +56,17 @@
     }).catch(() => {});
   }
 
-  // tilt + glare on the number cards, following the pointer
-  if (!reduce && matchMedia("(hover: hover)").matches) {
-    document.addEventListener("pointermove", e => { const c = e.target.closest && e.target.closest(".kpi, .holo-stats > div, .minis > div");
-      document.querySelectorAll(".tilt").forEach(t => { if (t !== c) { t.classList.remove("tilt"); t.style.removeProperty("--rx"); t.style.removeProperty("--ry"); } });
-      if (!c) return; const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-      c.classList.add("tilt"); c.style.setProperty("--rx", ((0.5 - y) * 7).toFixed(2) + "deg"); c.style.setProperty("--ry", ((x - 0.5) * 9).toFixed(2) + "deg");
-      c.style.setProperty("--mx", (x * 100).toFixed(1) + "%"); c.style.setProperty("--my", (y * 100).toFixed(1) + "%"); }, { passive: true });
-  }
 
   // charts: Apache ECharts (smooth lines, gradient areas, axis tooltip, zoom); the SVG chart stays as the fallback
   function echart(w, d) {
     return load("echarts").then(ec => {
       if (!w.isConnected || w.querySelector(".echart")) return;
-      const box = document.createElement("div"); box.className = "echart"; w.prepend(box); w.classList.add("ec");
+      const box = document.createElement("div"); box.className = "echart"; w.prepend(box); w.classList.add("ec"); w.classList.remove("ec-wait");
       const t3 = cssv("--text-3"), grid = cssv("--grid"), card = cssv("--card-solid"), text = cssv("--text"), line = cssv("--line-2");
       const ch = ec.init(box, null, { renderer: "canvas" });
       const fmt = v => "$" + (+v || 0).toLocaleString(undefined, { maximumFractionDigits: v % 1 ? 2 : 0 });
       ch.setOption({
-        backgroundColor: "transparent", animationDuration: reduce ? 0 : 1100, animationEasing: "cubicOut",
+        backgroundColor: "transparent", animation: arrived && !reduce, animationDuration: 700, animationEasing: "cubicOut",
         textStyle: { fontFamily: "Instrument Sans, system-ui, sans-serif", color: t3 },
         grid: { left: 8, right: 22, top: 14, bottom: innerWidth < 860 ? 8 : 34, containLabel: true },
         tooltip: { trigger: "axis", backgroundColor: card, borderColor: line, textStyle: { color: text, fontSize: 12.5 }, padding: [8, 11],
