@@ -66,6 +66,9 @@ function syncControls() { $$("#view button").forEach(b => { const on = b.dataset
 /* ---------- pieces ---------- */
 /* scroll state for the compact header, and the sliding nav pill */
 addEventListener("resize", () => movePill(), { passive: true });
+addEventListener("pointerdown", () => { S._pressing = true; }, { passive: true });
+addEventListener("pointerup", () => setTimeout(() => { S._pressing = false; }, 300), { passive: true });
+addEventListener("pointercancel", () => { S._pressing = false; }, { passive: true });
 { let sc = false; addEventListener("scroll", () => { const n = scrollY > 40; if (n !== sc) { sc = n; document.body.classList.toggle("scrolled", n); } }, { passive: true }); }
 function movePill() {
   const tb = $("#tabbar"), ton = tb && $("#tabbar button.on");
@@ -563,6 +566,15 @@ async function render(opts) {
   let html;
   try { html = await RENDER[S.page](); if (rid !== S._rid) return; }
   catch (e) { el.innerHTML = `<div class="card panel"><div class="empty">Couldn't load this page (${esc(e.message)}). <button class="btn sm" onclick="render()">Try again</button></div></div>`; return; }
+  // a background refresh never disturbs you: nothing is redrawn when nothing changed, and it waits while you are typing,
+  // pressing, or have something open on the page
+  if (opts.bg) {
+    if (html === S._html && S._htmlPage === S.page) return;
+    const busy = (document.activeElement && /input|textarea|select/i.test(document.activeElement.tagName) && el.contains(document.activeElement))
+      || S._pressing || $(".pdrop, .goal-edit, details.drop-card[open]", el);
+    if (busy) { clearTimeout(S._later); S._later = setTimeout(() => render({ quiet: true, bg: true }), 4000); return; }
+  }
+  S._html = html; S._htmlPage = S.page;
   const before = opts.quiet ? $$(".hero-big, .kpi .v, .scard-num b", el).map(x => x.textContent) : null;
   const paint = () => {
     $("#title").textContent = PAGES[S.page][0]; $("#lead").textContent = PAGES[S.page][1];
@@ -580,7 +592,7 @@ async function render(opts) {
     else { paint(); el.classList.remove("in-fwd", "in-back"); void el.offsetWidth; el.classList.add("in-" + dir); }
   } else paint();
   S._prevPage = S.page;
-  if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true }), 0);
+  if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";
@@ -639,4 +651,4 @@ syncControls();
 const start = (location.hash || "").slice(1);
 go(PAGES[start] ? start : "overview"); S._first = true;
 side();
-setInterval(() => { if (document.visibilityState === "visible" && !$("input:focus") && !$("#pal-bg.on")) { render({ quiet: true }); side(); } }, 60000);
+setInterval(() => { if (document.visibilityState === "visible" && !$("input:focus") && !$("#pal-bg.on")) { render({ quiet: true, bg: true }); side(); } }, 60000);
