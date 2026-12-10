@@ -49,7 +49,7 @@ function go(p) {
   if (changed) { (S.scroll = S.scroll || {})[S.page] = scrollY; S.sel = null; }
   S.page = p;
   $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores"].includes(p))));
-  $("#side").classList.remove("open");
+  $("#side").classList.remove("open"); movePill();
   try { history.replaceState(null, "", "#" + p); } catch (e) {}
   render({ nav: changed });
 }
@@ -63,6 +63,14 @@ $("#days").onchange = e => { S.days = +e.target.value; try { localStorage.setIte
 function syncControls() { $$("#view button").forEach(b => { const on = b.dataset.v === S.view; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); $("#days").value = S.days; }
 
 /* ---------- pieces ---------- */
+/* scroll state for the compact header, and the sliding nav pill */
+addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 40), { passive: true });
+function movePill() {
+  const nav = $("#nav"), on = nav && $("#nav button.on"); if (!nav) return;
+  let pill = $(".pill", nav); if (!pill) { pill = document.createElement("span"); pill.className = "pill"; nav.prepend(pill); nav.classList.add("has-pill"); }
+  if (!on) { pill.style.opacity = 0; return; }
+  pill.style.opacity = 1; pill.style.height = on.offsetHeight + "px"; pill.style.transform = `translateY(${on.offsetTop}px)`;
+}
 const STATUS_CLASS = s => /live|connected/i.test(s) ? "good" : /waiting|ready|draft/i.test(s) ? "warn" : "off";
 const practiceBanner = () => S.view === "practice" ? `<div class="banner"><b>Practice numbers.</b>&nbsp;These are simulated so MIDAS can learn what sells. They are not real money and never mix with your real numbers.</div>` : "";
 function kpi(label, value, foot, cls) { return `<div class="card kpi"><div class="l">${label}</div><div class="v ${cls || ""}">${value}</div><div class="f">${foot}</div></div>`; }
@@ -87,7 +95,7 @@ function chart(series) {
   const area = lines.map((l, k) => `<polygon fill="url(#cg${uid}${k})" points="${x(0)},${H - B} ${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")} ${x(n - 1)},${H - B}"/>`).join("");
   const pl = lines.map((l, k) => `<polyline class="line" pathLength="1000" style="--len:1000" fill="none" stroke="${COLORS[k]}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${l.values.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`).join("");
   const data = esc(JSON.stringify({ days: series.days, lines: lines.map((l, k) => ({ store: l.store, values: l.values, color: COLORS[k] })), L, W, n }));
-  return `<div class="legend" style="margin-bottom:8px">${lines.map((l, k) => `<span><i style="background:${COLORS[k]}"></i>${esc(l.store)}</span>`).join("")}</div>
+  return (lines.length < 2 ? "" : `<div class="legend" style="margin-bottom:8px">${lines.map((l, k) => `<span><i style="background:${COLORS[k]}"></i>${esc(l.store)}</span>`).join("")}</div>`) + `
     <div class="chart-wrap" data-chart="${data}"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Revenue by store, ${period()}"><defs>${defs}</defs><g font-size="12" font-family="Manrope,system-ui,sans-serif">${grid}${xl}</g>${area}${pl}</svg><div class="xhair"></div><div class="tip"></div></div>`;
 }
 function storesTable(rows, full) {
@@ -119,46 +127,83 @@ async function overview() {
   const [d, f] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/flow" + qs())]), t = d.totals;
   setNeeds(d.needs.length);
   const liveN = d.stores.filter(s => STATUS_CLASS(s.status) === "good").length;
-  const st = Object.fromEntries(f.stages.map(x => [x.key, x]));
-  const ready = (st.listed.items || []).length && /ready/.test(st.listed.note) ? st.listed.note : "";
+  const st = Object.fromEntries((f.stages || []).map(x => [x.key, x]));
+  const ready = st.listed && /ready/.test(st.listed.note || "") ? st.listed.note : "";
   const h = new Date().getHours(), hi = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  const line = t.orders ? `${num(t.orders)} order${t.orders === 1 ? "" : "s"} and ${money(t.net)} kept, ${period()}.`
-    : st.listed.count ? `${num(st.listed.count)} products are listed or ready. No real orders ${period()} yet.`
-    : `MIDAS is researching and sourcing. Nothing is listed yet.`;
-  const fact = (cls, txt) => `<span class="fact ${cls}"><i></i>${txt}</span>`;
-  // the day-by-day total, for the sparkline
   const days = d.series.days || [], tot = days.map((_, i) => (d.series.lines || []).reduce((a, l) => a + (+l.values[i] || 0), 0));
+  const best = d.stores.slice().sort((a, b) => (b.revenue || 0) - (a.revenue || 0))[0];
+  const line = t.orders ? `${num(t.orders)} order${t.orders === 1 ? "" : "s"} ${period()}${best && best.revenue ? `, most of it on ${best.store}` : ""}.`
+    : ready ? `No orders ${period()} yet. ${ready}.` : `No orders ${period()} yet. MIDAS keeps researching and sourcing.`;
+  const fact = (cls, txt) => `<span class="fact ${cls}"><i></i>${txt}</span>`;
+  const ch = t.change || {};
+  const delta = v => v == null ? `<span class="dl flat">No earlier period yet</span>` : `<span class="dl ${v >= 0 ? "up" : "down"}">${v >= 0 ? "▲" : "▼"} ${Math.abs(v).toFixed(0)}% vs the period before</span>`;
+  const aov = t.orders ? t.revenue / t.orders : 0;
+  const tile = (l, v, sub, extra) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div>${sub}${extra || ""}</div>`;
+  const acts = dedupeActivity(f.activity || []);
   return practiceBanner() + `
-  <div class="glance">
-    <section class="card hello" aria-label="Today">
-      <div><div class="sub">${hi}, Dylan</div><h2 style="margin-top:8px">${esc(line)}</h2></div>
-      ${ready ? `<p>${esc(ready)}. <a href="#products" onclick="S.filter='ready';go('products');return false">Open them</a></p>` : ""}
+  <section class="card hero" aria-label="Today">
+    <div class="hero-l">
+      <div class="sub">${hi}, Dylan</div>
+      <div class="hero-big ${t.net < 0 ? "down" : ""}"><span class="cur">$</span>${esc(money(Math.abs(t.net)).replace("$", ""))}</div>
+      <div class="hero-cap">kept after costs, ${period()}</div>
+      <p class="hero-line">${esc(line)}</p>
       <div class="facts">${fact(f.mode === "live" ? "" : "warn", f.mode === "live" ? "Live mode" : "Practice mode")}${fact(liveN ? "" : "off", `${liveN} of ${d.stores.length} stores live`)}${d.needs.length ? fact("warn", `${d.needs.length} need${d.needs.length === 1 ? "s" : ""} you`) : fact("", "Nothing needs you")}</div>
-    </section>
-    <section class="card money" aria-label="Money, ${period()}">
-      <div><div class="sub">Kept after costs, ${period()}</div><div class="big ${t.net < 0 ? "down" : ""}">${money(t.net)}</div></div>
-      ${spark(tot)}
-      <div class="row"><div><b>${money(t.revenue)}</b>revenue</div><div><b>${num(t.orders)}</b>orders</div><div><b>${num(t.visits)}</b>visitors</div></div>
-    </section>
+      ${ready ? `<div><button class="btn primary" onclick="S.filter='ready';go('products')">Publish ${esc(ready.replace(/ ready.*/, ""))} products</button></div>` : ""}
+    </div>
+    <div class="hero-r">${tot.some(x => x) ? chart({ days, lines: [{ store: "All stores", values: tot }] }) : `<div class="hero-empty">The chart starts with your first sale.</div>`}</div>
+  </section>
+  <div class="kpis">
+    ${tile("Revenue", money(t.revenue), delta(ch.revenue))}
+    ${tile("Orders", num(t.orders), delta(ch.orders))}
+    ${tile("Average order", t.orders ? money(aov, 2) : "—", `<span class="dl flat">per order, ${period()}</span>`)}
+    ${tile("Visitors", num(t.visits), `<span class="dl flat">${t.clicks ? num(t.clicks) + " clicks out to stores" : "to your own pages"}</span>`)}
   </div>
-  <section class="card panel"><div class="panel-h"><div><h2>Your stores</h2><div class="sub">Every store, live or getting ready</div></div><button class="btn sm" onclick="go('stores')">Open stores</button></div>${storesTable(d.stores.slice(0, 7))}</section>
-  <div class="lanes" style="margin-bottom:22px">
-    <section class="card panel"><div class="panel-h"><div><h2>What MIDAS did</h2><div class="sub">The latest work, newest first</div></div></div>
-      ${f.activity.length ? `<div class="feed">${f.activity.map(a => `<div class="ev"><i></i><span><b>${esc(a.who)}</b> <span class="muted">${esc(a.what)}</span></span><small>${ago(a.ts)}</small></div>`).join("")}</div>` : `<div class="empty">No work logged yet. The first research run fills this in.</div>`}</section>
+  <section class="sect"><div class="sect-h"><div><h2>Stores</h2><div class="sub">Where each one stands, and what it brought in ${period()}</div></div><button class="btn sm ghost" onclick="go('stores')">All stores</button></div>
+    <div class="stores-grid">${d.stores.map((s, i) => storeCard(s, i, t.revenue)).join("")}</div></section>
+  <div class="lanes">
+    <section class="card panel"><div class="panel-h"><div><h2>Latest sales</h2><div class="sub">Which store, and what you made</div></div><button class="btn sm ghost" onclick="go('sales')">All sales</button></div>${salesList(d.sales, 6)}</section>
+    <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Only what MIDAS can't or shouldn't do alone</div></div><button class="btn sm ghost" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
+  </div>
+  <div class="lanes">
+    <section class="card panel"><div class="panel-h"><div><h2>What MIDAS did</h2><div class="sub">Its latest work, newest first</div></div></div>
+      ${acts.length ? `<div class="feed">${acts.map(a => `<div class="ev"><i></i><span><b>${esc(a.who)}</b> <span class="muted">${esc(a.what)}</span></span><small>${ago(a.ts)}</small></div>`).join("")}</div>` : `<div class="empty">No work logged yet. The first research run fills this in.</div>`}</section>
     <section class="card panel"><div class="panel-h"><div><h2>Next up</h2><div class="sub">When each job runs, Central time</div></div></div>
-      <div class="runs">${f.next.map(r => `<div class="run"><span class="at">${esc(r.label)}</span><span><b>${esc(r.job)}</b><span>${esc(r.what)}</span></span></div>`).join("")}</div></section>
-  </div>
-  <section class="card panel"><div class="panel-h"><div><h2>Revenue by store</h2><div class="sub">Daily, ${period()}</div></div><button class="btn sm" onclick="go('stores')">All stores</button></div>${chart(d.series)}</section>
-  <div class="two">
-    <section class="card panel"><div class="panel-h"><div><h2>Latest sales</h2><div class="sub">Which store, and what you made</div></div><button class="btn sm" onclick="go('sales')">All sales</button></div>${salesList(d.sales, 6)}</section>
-    <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Only what MIDAS can't or shouldn't do alone</div></div><button class="btn sm" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
+      <div class="runs">${(f.next || []).map(r => `<div class="run"><span class="at">${esc(r.label)}</span><span><b>${esc(r.job)}</b><span>${esc(r.what)}</span></span></div>`).join("")}</div></section>
   </div>`;
+}
+/* the same job logging many lines in a row ("#15 ready", "#14 ready"...) reads as one line */
+function dedupeActivity(list) {
+  const out = [];
+  for (const a of list) {
+    const key = a.who + "|" + String(a.what).replace(/#\d+|\d+/g, "#").slice(0, 18), last = out[out.length - 1];
+    if (last && last._k === key) { last._n++; last.what = last._base + ` (and ${last._n - 1} more)`; continue; }
+    out.push(Object.assign({}, a, { _k: key, _n: 1, _base: String(a.what).replace(/:.*/, "") }));
+    if (out.length === 6) break;
+  }
+  return out;
+}
+const STORE_TINT = ["#0f7b5f", "#2f6fd6", "#c48a12", "#8b5cc4", "#d1543c", "#178a8a", "#5b6f67"];
+function storeCard(s, i, total) {
+  const c = STATUS_CLASS(s.status), share = total ? (s.revenue || 0) / total : 0, tint = STORE_TINT[i % STORE_TINT.length];
+  const steps = [c !== "off", (s.listings || 0) > 0 || /ready/i.test(s.status), c === "good" && (s.orders || 0) > 0];
+  const at = steps.lastIndexOf(true) + 1;
+  return `<button class="card scard" onclick="S.openStore=${esc(JSON.stringify(s.store))};go('stores')" style="--tint:${tint}" aria-label="${esc(s.store)}: ${esc(s.status)}">
+    <span class="scard-top"><span class="mono" aria-hidden="true">${esc(s.store.slice(0, 1))}</span><span class="scard-name"><b>${esc(s.store)}</b><span class="st ${c}">${esc(s.status)}</span></span></span>
+    <span class="scard-num"><b>${s.revenue ? money(s.revenue) : "—"}</b><span>${s.orders ? num(s.orders) + (s.orders === 1 ? " order" : " orders") : "no orders yet"}</span></span>
+    <span class="share" aria-hidden="true"><i style="width:${Math.max(share * 100, s.revenue ? 3 : 0).toFixed(1)}%"></i></span>
+    <span class="ladder" aria-label="Step ${at} of 3">${["Set up", "Listed", "Selling"].map((n, k) => `<span class="${steps[k] ? "done" : ""}">${n}</span>`).join("")}</span>
+  </button>`;
 }
 function spark(v) {
   if (!v.length || !v.some(x => x)) return `<div class="sub">The line fills in with the first real sale.</div>`;
   const W = 300, H = 56, max = Math.max(...v) || 1, x = i => v.length === 1 ? W / 2 : i * W / (v.length - 1), y = n => H - 3 - n / max * (H - 8);
   const pts = v.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" L");
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="M0,${H} L${pts} L${W},${H}Z"/><path class="l" d="M${pts}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function thumb(i) {
+  if (i.image) return `<img class="thumb" src="${esc(i.image)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=thumb>${esc((i.name || "?").slice(0, 1))}</span>'">`;
+  const h = [...(i.name || "x")].reduce((a, c) => a + c.charCodeAt(0), 0) % STORE_TINT.length;
+  return `<span class="thumb" style="--tint:${STORE_TINT[h]}" aria-hidden="true">${esc((i.name || "?").replace(/^x402 /i, "").slice(0, 2))}</span>`;
 }
 async function products() {
   const d = await api("api/hub/products" + qs()), c = d.counts;
@@ -175,10 +220,10 @@ async function products() {
   </div>
   <div class="split" style="margin-top:10px">
     <section class="card"><div class="m-only list" style="padding:4px 16px">${rows.map(i => `<div class="mrow row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0" role="button" style="grid-template-columns:1fr auto">
-        <div><b>${esc(i.name)}</b><div class="muted" style="font-size:12.5px">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""}</div><div style="margin-top:6px">${listed(i)}</div></div>
+        <div class="prow">${thumb(i)}<div><b>${esc(i.name)}</b><div class="muted" style="font-size:12.5px">${esc(i.type)}${i.price ? " · " + money(i.price, 2) : ""}</div><div style="margin-top:6px">${listed(i)}</div></div></div>
         <div style="text-align:right"><b>${i.revenue ? money(i.revenue) : "—"}</b><div class="muted" style="font-size:12.5px">${i.orders ? num(i.orders) + (i.orders === 1 ? " order" : " orders") : "no orders"}</div></div></div>`).join("") || `<div class="empty">Nothing here yet.</div>`}</div>
       <div class="tw d-only" style="margin:0"><table><thead><tr><th>Product</th><th>Listed on</th><th class="num">Price</th><th class="num">Views</th><th class="num">Clicks out</th><th class="num">Orders</th><th class="num">Revenue</th></tr></thead><tbody>
-      ${rows.map(i => `<tr class="row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0"><td><b>${esc(i.name.length > 46 ? i.name.slice(0, 45) + "…" : i.name)}</b><br><span class="muted" style="font-size:12px">${esc(i.type)}</span></td>
+      ${rows.map(i => `<tr class="row-btn ${S.sel === i.key ? "sel" : ""}" data-k="${esc(i.key)}" tabindex="0"><td><span class="prow">${thumb(i)}<span><b>${esc(i.name.length > 46 ? i.name.slice(0, 45) + "…" : i.name)}</b><span class="muted">${esc(i.type)}</span></span></span></td>
         <td>${listed(i)}</td><td class="num">${i.price ? money(i.price, 2) : "—"}</td><td class="num">${num(i.views)}</td><td class="num">${num(i.clicks)}</td>
         <td class="num">${i.orders ? num(i.orders) : "—"}</td><td class="num">${i.revenue ? money(i.revenue) : "—"}</td></tr>`).join("") || `<tr><td colspan="7"><div class="empty">Nothing here yet.</div></td></tr>`}
     </tbody></table></div></section>
@@ -257,16 +302,19 @@ async function sales() {
 /* Add a product by link: MIDAS works out the store or program and files it (a product's store link, a new product,
    or the commission lane). Pasting a published tool's Gumroad/Payhip link closes its "Publish" task. */
 function addLinkPanel() {
-  return `<section class="card panel" style="margin-bottom:12px"><div class="panel-h"><div><h2>Add a product by link</h2>
-    <div class="sub">Paste a link to your Gumroad, Payhip, Etsy, eBay, Walmart or Amazon listing (it closes that product's "Publish" task), or to someone else's product to earn a commission.</div></div></div>
-    <div class="form"><label class="sr" for="lk">Product link</label><input class="in" id="lk" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="lkk" aria-label="Whose product" style="flex:1"><option value="">Let MIDAS decide</option><option value="mine">It's my listing</option><option value="affiliate">Someone else's (commission)</option></select>
+  return `<section class="card addlink" aria-label="Add a product by link">
+    <div class="addlink-row"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 14a5 5 0 007.1 0l3-3a5 5 0 00-7.1-7.1l-1.4 1.4M14 10a5 5 0 00-7.1 0l-3 3a5 5 0 007.1 7.1l1.4-1.4"/></svg>
+      <label class="sr" for="lk">Product link</label><input id="lk" type="url" inputmode="url" placeholder="Paste a product link to add it: your listing, or someone else's for a commission" autocomplete="off">
+      <button class="btn primary sm" id="lkb">Add</button></div>
+    <details class="addlink-more"><summary>More options</summary>
+      <div class="form"><div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="lkk" aria-label="Whose product" style="flex:1"><option value="">Let MIDAS decide whose it is</option><option value="mine">It's my listing</option><option value="affiliate">Someone else's (commission)</option></select>
       <input class="in" id="lkt" placeholder="Title (optional)" maxlength="160" style="flex:2"></div>
-      <label class="sub" for="lks">Screenshot of the product page (optional, helps check commission products)</label><input class="in" id="lks" type="file" accept="image/*">
-      <button class="btn" id="lkb">Add product</button><div id="lkr" class="sub" role="status" aria-live="polite"></div></div></section>`;
+      <label class="sub" for="lks">Screenshot of the product page (optional, helps check commission products)</label><input class="in" id="lks" type="file" accept="image/*"></div></details>
+    <div id="lkr" class="sub" role="status" aria-live="polite"></div></section>`;
 }
 function wireLink() {
   const b = $("#lkb"); if (!b) return;
+  $("#lk").onkeydown = e => { if (e.key === "Enter") b.click(); };
   b.onclick = async () => {
     const url = $("#lk").value.trim(); if (!/^https:\/\//.test(url)) return toast("Paste a full https:// link");
     b.disabled = true; b.textContent = "Working…"; const out = $("#lkr"); out.textContent = "";
@@ -276,7 +324,7 @@ function wireLink() {
       const r = await api("api/hub/link", { url, kind: $("#lkk").value, title: $("#lkt").value.trim(), screenshot: shot });
       out.innerHTML = r.ok ? `<b style="color:var(--good)">${esc(r.store || "")}${r.program && r.program !== r.store ? " → " + esc(r.program) : ""}</b> · ${esc(r.message || "Done")}` : `<b style="color:var(--bad, #b42318)">Not added.</b> ${esc(r.error || "")}`;
       if (r.ok) { $("#lk").value = ""; $("#lkt").value = ""; $("#lks").value = ""; setTimeout(() => render(), 2500); }
-    } catch (e) { out.textContent = "Failed: " + e.message; } finally { b.disabled = false; b.textContent = "Add product"; }
+    } catch (e) { out.textContent = "Failed: " + e.message; } finally { b.disabled = false; b.textContent = "Add"; }
   };
 }
 

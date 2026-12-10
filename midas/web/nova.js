@@ -72,8 +72,8 @@
       const fmt = v => "$" + (+v || 0).toLocaleString(undefined, { maximumFractionDigits: v % 1 ? 2 : 0 });
       ch.setOption({
         backgroundColor: "transparent", animationDuration: reduce ? 0 : 1100, animationEasing: "cubicOut",
-        textStyle: { fontFamily: "Manrope, system-ui, sans-serif", color: t3 },
-        grid: { left: 8, right: 12, top: 14, bottom: innerWidth < 860 ? 8 : 34, containLabel: true },
+        textStyle: { fontFamily: "Instrument Sans, system-ui, sans-serif", color: t3 },
+        grid: { left: 8, right: 22, top: 14, bottom: innerWidth < 860 ? 8 : 34, containLabel: true },
         tooltip: { trigger: "axis", backgroundColor: card, borderColor: line, textStyle: { color: text, fontSize: 12.5 }, padding: [8, 11],
           axisPointer: { type: "line", lineStyle: { color: line } }, valueFormatter: fmt },
         xAxis: { type: "category", boundaryGap: false, data: d.days.map(x => new Date(x + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })),
@@ -81,7 +81,7 @@
         yAxis: { type: "value", splitLine: { lineStyle: { color: grid } }, axisLabel: { color: t3, formatter: v => fmt(v) } },
         dataZoom: innerWidth < 860 || d.n < 15 ? [] : [{ type: "inside" }, { type: "slider", height: 16, bottom: 4, borderColor: "transparent", backgroundColor: "transparent",
           fillerColor: "rgba(15,123,95,.10)", handleStyle: { color: cssv("--gold") }, textStyle: { color: t3 }, dataBackground: { lineStyle: { color: line }, areaStyle: { color: "transparent" } } }],
-        series: d.lines.map(l => ({ name: l.store, type: "line", smooth: 0.35, showSymbol: false, symbolSize: 7, data: l.values,
+        series: d.lines.map(l => ({ name: l.store, type: "line", smooth: 0.35, smoothMonotone: "x", showSymbol: false, symbolSize: 7, data: l.values,
           lineStyle: { width: 2.6, color: l.color, shadowBlur: 12, shadowColor: l.color + "88" }, itemStyle: { color: l.color },
           areaStyle: { color: new ec.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: l.color + "55" }, { offset: 1, color: l.color + "00" }]) },
           emphasis: { focus: "series" } })),
