@@ -196,9 +196,9 @@
   document.getElementById("fab")?.addEventListener("click", open);
   const kbd = document.getElementById("kbd"); if (kbd && /Mac|iPhone|iPad/.test(navigator.platform)) kbd.textContent = "⌘K";
 
-  // smooth page changes where the browser supports it
+  // ask opens the assistant; every other page goes through hub.js
   const _go = window.go;
-  window.go = p => { if (p === "ask") { window.assistant && assistant.open(); return; } if (document.startViewTransition && !reduce && p !== "more") document.startViewTransition(() => _go(p)); else _go(p); };
+  window.go = p => { if (p === "ask") { window.assistant && assistant.open(); return; } _go(p); };   // hub.js crossfades once the new page is ready
   document.querySelectorAll("#nav button, #tabbar button").forEach(b => b.onclick = () => { buzz(6); window.go(b.dataset.p); });
 
   window.nova = { skeleton, swap, after, engine, charts };

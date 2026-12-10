@@ -14,19 +14,27 @@ const ago = ts => { const s = Date.now() / 1000 - ts; return s < 3600 ? Math.max
 const period = () => ({ 1: "today", 7: "last 7 days", 30: "last 30 days", 90: "last 90 days", 0: "all time" }[S.days]);
 function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2800); }
 
+const CACHE = new Map();
 async function api(path, body) {
-  const r = await fetch(BASE + path.replace(/^\//, ""), body
-    ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-    : { credentials: "same-origin" });
-  if (r.status === 401) { location.href = BASE + "login"; return new Promise(() => {}); }
-  if (!r.ok) throw new Error("HTTP " + r.status);
-  return r.json();
+  if (!body) { const c = CACHE.get(path); if (c && Date.now() - c.t < 300000) { if (Date.now() - c.t > 20000) S._stale = true; return c.p; } }
+  else CACHE.clear();
+  const p = (async () => {
+    const r = await fetch(BASE + path.replace(/^\//, ""), body
+      ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+      : { credentials: "same-origin" });
+    if (r.status === 401) { location.href = BASE + "login"; return new Promise(() => {}); }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  })();
+  if (!body) { CACHE.set(path, { t: Date.now(), p }); p.catch(() => CACHE.delete(path)); }
+  return p;
 }
+const fresh = () => { for (const [k, c] of CACHE) if (Date.now() - c.t > 20000) CACHE.delete(k); };
 const qs = extra => `?view=${S.view}&days=${S.days}${extra || ""}`;
 
 /* ---------- navigation ---------- */
 const PAGES = {
-  overview: ["Home", "One flow for everything MIDAS sells"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
+  overview: ["Home", "Everything across your stores"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
   stores: ["Stores", "Each store's listings, clicks and money, side by side"], traffic: ["Traffic", "Where visitors come from, and where they go to buy"],
   sales: ["Sales", "Every order and which store it came from"],
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
@@ -37,14 +45,17 @@ const PAGES = {
   settings: ["Settings", "Engine, sign-in and the advanced screens"] };
 function go(p) {
   if (p === "more") { $("#side").classList.add("open"); return; }
-  const changed = S.page !== p; S.page = p; S.sel = null;
-  if (changed && $("#page")) $("#page").innerHTML = "";
+  const changed = S.page !== p;
+  if (changed) { (S.scroll = S.scroll || {})[S.page] = scrollY; S.sel = null; }
+  S.page = p;
   $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores"].includes(p))));
-  $("#title").textContent = PAGES[p][0]; $("#lead").textContent = PAGES[p][1];
   $("#side").classList.remove("open");
   try { history.replaceState(null, "", "#" + p); } catch (e) {}
-  render();
+  render({ nav: changed });
 }
+/* warm the next page while the finger or mouse is on its button, so it opens instantly */
+function warm(p) { if (RENDER[p] && p !== S.page && p !== "brain") { const keep = { sel: S.sel, filter: S.filter }; RENDER[p]().catch(() => {}); Object.assign(S, keep); } }
+$$("#nav button, #tabbar button").forEach(b => { b.addEventListener("pointerenter", () => warm(b.dataset.p)); b.addEventListener("touchstart", () => warm(b.dataset.p), { passive: true }); });
 $$("#nav button, #tabbar button").forEach(b => b.onclick = () => go(b.dataset.p));
 document.addEventListener("click", e => { const sd = $("#side"); if (sd.classList.contains("open") && !sd.contains(e.target) && !e.target.closest("#tabbar")) sd.classList.remove("open"); });
 $$("#view button").forEach(b => b.onclick = () => { S.view = b.dataset.v; try { localStorage.setItem("hub_view", S.view); } catch (e) {} syncControls(); render(); });
@@ -121,7 +132,7 @@ async function overview() {
   <div class="glance">
     <section class="card hello" aria-label="Today">
       <div><div class="sub">${hi}, Dylan</div><h2 style="margin-top:8px">${esc(line)}</h2></div>
-      <p>Every product moves through the same five steps below, whether it ships from a US distributor or downloads as a file. Tap a step to see what is in it.</p>
+      ${ready ? `<p>${esc(ready)}. <a href="#products" onclick="S.filter='ready';go('products');return false">Open them</a></p>` : ""}
       <div class="facts">${fact(f.mode === "live" ? "" : "warn", f.mode === "live" ? "Live mode" : "Practice mode")}${fact(liveN ? "" : "off", `${liveN} of ${d.stores.length} stores live`)}${d.needs.length ? fact("warn", `${d.needs.length} need${d.needs.length === 1 ? "s" : ""} you`) : fact("", "Nothing needs you")}</div>
     </section>
     <section class="card money" aria-label="Money, ${period()}">
@@ -130,12 +141,7 @@ async function overview() {
       <div class="row"><div><b>${money(t.revenue)}</b>revenue</div><div><b>${num(t.orders)}</b>orders</div><div><b>${num(t.visits)}</b>visitors</div></div>
     </section>
   </div>
-  <section class="card flow" aria-label="How products move">
-    <div class="flow-head"><div><h2>The flow</h2><div class="sub">Found, sourced, listed, sold, paid: one path for every product, ${period()}</div></div>
-      ${ready ? `<button class="btn sm primary" onclick="S.filter='ready';go('products')">${esc(ready)}</button>` : ""}</div>
-    <div class="flow-body"><svg class="flow-rail" aria-hidden="true"></svg>
-      <div class="stages">${f.stages.map(stageCard).join("")}</div></div>
-  </section>
+  <section class="card panel"><div class="panel-h"><div><h2>Your stores</h2><div class="sub">Every store, live or getting ready</div></div><button class="btn sm" onclick="go('stores')">Open stores</button></div>${storesTable(d.stores.slice(0, 7))}</section>
   <div class="lanes" style="margin-bottom:22px">
     <section class="card panel"><div class="panel-h"><div><h2>What MIDAS did</h2><div class="sub">The latest work, newest first</div></div></div>
       ${f.activity.length ? `<div class="feed">${f.activity.map(a => `<div class="ev"><i></i><span><b>${esc(a.who)}</b> <span class="muted">${esc(a.what)}</span></span><small>${ago(a.ts)}</small></div>`).join("")}</div>` : `<div class="empty">No work logged yet. The first research run fills this in.</div>`}</section>
@@ -148,38 +154,12 @@ async function overview() {
     <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Only what MIDAS can't or shouldn't do alone</div></div><button class="btn sm" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
   </div>`;
 }
-const STAGE_GO = { found: "research", sourced: "distributors", listed: "products", sold: "sales", paid: "sales" };
-function stageCard(x) {
-  const n = x.money ? money(x.count) : num(x.count);
-  const items = x.items.length ? x.items.map(i => `<span class="it ${i.ready ? "ready" : ""}"><b>${esc(i.name)}</b><span>${esc(i.tag)}${i.why ? ", " + esc(i.why) : ""}</span></span>`).join("")
-    : `<span class="none">Nothing here yet</span>`;
-  return `<button class="stage ${x.count ? "has" : ""}" data-stage="${x.key}" onclick="go('${STAGE_GO[x.key]}')" aria-label="${esc(x.name)}: ${esc(n)}. ${esc(x.means)}">
-    <span class="node"><span class="dot"></span><span class="nm">${esc(x.name)}</span></span>
-    <span class="head"><span class="n">${n}</span><span class="m-name">${esc(x.name)}</span></span>
-    <span class="means">${esc(x.means)}</span><span class="items">${items}</span><span class="note">${esc(x.note)}</span></button>`;
-}
 function spark(v) {
   if (!v.length || !v.some(x => x)) return `<div class="sub">The line fills in with the first real sale.</div>`;
   const W = 300, H = 56, max = Math.max(...v) || 1, x = i => v.length === 1 ? W / 2 : i * W / (v.length - 1), y = n => H - 3 - n / max * (H - 8);
   const pts = v.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" L");
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="a" d="M0,${H} L${pts} L${W},${H}Z"/><path class="l" d="M${pts}" vector-effect="non-scaling-stroke"/></svg>`;
 }
-/* the rail under the five steps: grey all the way, green as far as products have got. Drawn once per visit. */
-function wireFlow() {
-  const body = $(".flow-body"), svg = $(".flow-rail"); if (!body || !svg) return;
-  const draw = () => {
-    const dots = $$(".stage .dot", body); if (!dots.length || innerWidth <= 1080) { svg.innerHTML = ""; return; }
-    const b = body.getBoundingClientRect(), c = dots.map(d => { const r = d.getBoundingClientRect(); return [r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top]; });
-    svg.setAttribute("viewBox", `0 0 ${b.width} 22`); svg.style.height = "22px"; svg.style.top = (c[0][1] - 11) + "px";
-    let far = -1; $$(".stage", body).forEach((s, i) => { if (s.classList.contains("has")) far = i; });
-    const seg = (i, j) => `M${c[i][0]},11 L${c[j][0]},11`, len = far > 0 ? c[far][0] - c[0][0] : 0;
-    svg.innerHTML = `<path class="base" d="${seg(0, c.length - 1)}"/>${far > 0 ? `<path class="run" d="${seg(0, far)}" style="--len:${len}${S._flowDrawn ? ";animation:none;stroke-dashoffset:0" : ""}"/>` : ""}`;
-    S._flowDrawn = true;
-  };
-  requestAnimationFrame(draw);
-  if (!S._flowRs) { S._flowRs = true; addEventListener("resize", () => { clearTimeout(S._flowT); S._flowT = setTimeout(() => S.page === "overview" && wireFlow(), 150); }); }
-}
-
 async function products() {
   const d = await api("api/hub/products" + qs()), c = d.counts;
   S._products = d.items;
@@ -487,16 +467,27 @@ function wireBrain() {
 }
 const RENDER = { brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render(opts) {
+  opts = opts || {};
   const el = $("#page");
-  if (!(opts && opts.quiet) && !el.childElementCount) el.innerHTML = window.nova ? nova.skeleton() : "";
-  try { const html = await RENDER[S.page](); window.nova ? await nova.swap(el, html, opts) : (el.innerHTML = html); }
+  if (opts.quiet) fresh();
+  S._stale = false; const rid = S._rid = (S._rid || 0) + 1;
+  if (!el.childElementCount) el.innerHTML = window.nova ? nova.skeleton() : "";
+  let html;
+  try { html = await RENDER[S.page](); if (rid !== S._rid) return; }
   catch (e) { el.innerHTML = `<div class="card panel"><div class="empty">Couldn't load this page (${esc(e.message)}). <button class="btn sm" onclick="render()">Try again</button></div></div>`; return; }
+  const paint = () => {
+    $("#title").textContent = PAGES[S.page][0]; $("#lead").textContent = PAGES[S.page][1];
+    if (window.nova) nova.swap(el, html, opts.nav ? {} : { quiet: true }); else el.innerHTML = html;
+    if (opts.nav) scrollTo(0, (S.scroll || {})[S.page] || 0);
+  };
+  if (opts.nav && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) { const vt = document.startViewTransition(paint); vt.ready.catch(() => {}); vt.finished.catch(() => {}); await vt.updateCallbackDone.catch(paint); }
+  else paint();
+  if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true }), 0);
   $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
   $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
   if (S.page === "products" && S.sel) { S._reopen = true; detail(S.sel); }
   $$("details.drop-card").forEach(dc => dc.addEventListener("toggle", () => { if (dc.open) { S.openStore = dc.dataset.store; $$("details.drop-card").forEach(o => { if (o !== dc) o.open = false; }); if (window.nova) nova.charts(dc); } else if (S.openStore === dc.dataset.store) S.openStore = null; }));
-  if (S.page === "overview") wireFlow();
   wireRecord();
   wireLink();
   wireDistributors();
@@ -511,8 +502,16 @@ async function render(opts) {
 function setNeeds(n) { const b = $("#needs-n"); b.hidden = !n; b.textContent = n; }
 async function side() { try { const o = await api("api/overview"); $("#sf-engine").textContent = o.paused ? "Paused" : "Running"; $("#sf-engine").style.color = o.paused ? "var(--warn)" : "var(--good)"; $("#sf-mode").textContent = o.mode === "live" ? "Live" : "Practice"; if (window.nova) nova.engine(!o.paused); } catch (e) {} }
 
+/* phone: swipe sideways to move between the main pages */
+(() => { const order = ["overview", "products", "stores", "sales", "needs"]; let x0, y0, ok;
+  document.addEventListener("touchstart", e => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY;
+    ok = innerWidth <= 860 && !e.target.closest(".tw, .echart, .chart-wrap, .brain-stage, .stages, input, textarea, select, .ai, .side, .pal-bg"); }, { passive: true });
+  document.addEventListener("touchend", e => { if (!ok) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.5) return; const i = order.indexOf(S.page); if (i < 0) return;
+    const n = order[i + (dx < 0 ? 1 : -1)]; if (n) go(n); }, { passive: true });
+})();
 syncControls();
 const start = (location.hash || "").slice(1);
-go(PAGES[start] ? start : "overview");
+go(PAGES[start] ? start : "overview"); S._first = true;
 side();
 setInterval(() => { if (document.visibilityState === "visible" && !$("input:focus") && !$("#pal-bg.on")) { render({ quiet: true }); side(); } }, 60000);
