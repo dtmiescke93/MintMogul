@@ -645,3 +645,32 @@ body.scrolled .top .lead{display:none}
 .scard-name .st{white-space:normal;align-items:flex-start;line-height:1.3}.scard-name .st::before{margin-top:4px;flex:none}
 .scard-top{align-items:flex-start}.sect-h .btn{white-space:nowrap}
 @media (max-width:860px){.sect-h .sub{font-size:12.5px}}
+
+/* ---------- 2026-12-10b: goal ring, insights, sparklines, live changes, pull to refresh, keys */
+.hero-tools{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap;position:relative}
+.goal{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:4px 12px 4px 4px;border-radius:999px;transition:background .2s}
+.goal:hover{background:var(--wash)}.goal:focus-visible{outline:2.5px solid var(--sky)}
+.goal svg{width:46px;height:46px}
+.goal .g0{fill:none;stroke:var(--track);stroke-width:7}
+.goal .g1{fill:none;stroke:var(--accent);stroke-width:7;stroke-linecap:round;stroke-dasharray:var(--c);stroke-dashoffset:var(--c);animation:ring 1.4s var(--ease) .2s forwards}
+@keyframes ring{to{stroke-dashoffset:var(--o)}}
+.goal>span{display:flex;flex-direction:column;line-height:1.2}.goal b{font:600 18px/1.1 var(--display)}.goal>span>span{font-size:12px;color:var(--ink-3)}
+.goal-edit{position:absolute;top:56px;left:0;z-index:5;background:var(--card-solid);border:1px solid var(--hair-2);border-radius:14px;padding:12px;box-shadow:var(--shadow-lg);display:grid;gap:8px;font-size:12.5px;color:var(--ink-2);animation:pop .2s var(--ease)}
+.goal-edit div{display:flex;gap:8px}.goal-edit .in{width:140px;min-height:34px}
+.insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:22px}
+.ins{display:flex;gap:12px;align-items:flex-start;padding:15px 17px}
+.ins svg{width:34px;height:34px;flex:none;padding:8px;border-radius:10px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:var(--accent);background:var(--accent-soft)}
+.ins-down svg{color:var(--coral);background:var(--coral-soft)}.ins-you svg{color:var(--amber);background:var(--amber-soft)}.ins-store svg{color:var(--sky);background:var(--sky-soft)}
+.ins>span{display:flex;flex-direction:column;gap:2px;font-size:13.5px;color:var(--ink-2);line-height:1.45}.ins b{color:var(--ink);font:600 14.5px/1.3 var(--display)}
+.mspark{width:100%;height:28px;display:block;margin:-4px 0 -6px}
+.mspark path:last-child{fill:none;stroke-width:1.8}
+.bump{animation:bump 1.2s var(--ease)}
+@keyframes bump{0%{color:var(--accent);text-shadow:0 0 18px var(--accent-soft)}100%{}}
+.ptr{position:fixed;top:0;left:50%;z-index:80;width:40px;height:40px;margin-left:-20px;border-radius:50%;background:var(--card-solid);box-shadow:var(--shadow-lg);display:grid;place-items:center;
+  transform:translateY(calc(-50px + var(--p,0) * 80px)) rotate(calc(var(--p,0) * 270deg));opacity:0;pointer-events:none;transition:opacity .2s}
+.ptr.on{opacity:1}.ptr i{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--hair-2);border-top-color:var(--accent)}
+.ptr.go i{border-color:var(--accent);border-top-color:transparent}.ptr.spin{transform:translateY(30px)}.ptr.spin i{animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.keys{position:fixed;right:24px;bottom:24px;z-index:70;padding:16px 18px;display:grid;gap:8px;min-width:250px;background:var(--card-solid);box-shadow:var(--shadow-lg);animation:pop .2s var(--ease);font-size:13.5px}
+.keys>div{display:flex;justify-content:space-between;gap:16px;align-items:center}.keys .kbd{margin:0}
+@media (max-width:860px){.hero-tools{flex-direction:row}.goal svg{width:40px;height:40px}.insights{grid-template-columns:1fr;gap:10px}.ins{padding:13px 14px}}

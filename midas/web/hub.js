@@ -109,7 +109,7 @@ function storesTable(rows, full) {
 }
 function salesList(sales, limit) {
   if (!sales.length) return `<div class="empty">${S.view === "real" ? "No real sales in this period yet. Each sale shows here with the store it came from." : "No practice sales in this period."}</div>`;
-  return `<div class="list">${sales.slice(0, limit).map(s => `<div class="li"><span>${esc(s.item)}</span><span class="muted">${esc(s.store)} · ${ago(s.ts)}</span><b class="num ${s.amount < 0 ? "down" : ""}">${s.amount < 0 ? "" : "+"}${money(s.amount, 2)}</b></div>`).join("")}</div>`;
+  return `<div class="list">${sales.slice(0, limit).map(s => `<div class="li"><span>${esc(/no product match/i.test(s.item) ? "Sale on " + s.store : s.item)}</span><span class="muted">${esc(s.store)} · ${ago(s.ts)}</span><b class="num ${s.amount < 0 ? "down" : ""}">${s.amount < 0 ? "" : "+"}${money(s.amount, 2)}</b></div>`).join("")}</div>`;
 }
 document.addEventListener("click", e => {          // "Copy listing" on a publish task: title, price, description, tags
   const b = e.target.closest && e.target.closest("[data-copy]"); if (!b) return;
@@ -124,7 +124,7 @@ function needsList(needs, limit, buttons) {
 
 /* ---------- pages ---------- */
 async function overview() {
-  const [d, f] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/flow" + qs())]), t = d.totals;
+  const [d, f, m] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/flow" + qs()), api(`api/hub/overview?days=30&view=${S.view}`)]), t = d.totals;
   setNeeds(d.needs.length);
   const liveN = d.stores.filter(s => STATUS_CLASS(s.status) === "good").length;
   const st = Object.fromEntries((f.stages || []).map(x => [x.key, x]));
@@ -150,8 +150,12 @@ async function overview() {
       <div class="facts">${fact(f.mode === "live" ? "" : "warn", f.mode === "live" ? "Live mode" : "Practice mode")}${fact(liveN ? "" : "off", `${liveN} of ${d.stores.length} stores live`)}${d.needs.length ? fact("warn", `${d.needs.length} need${d.needs.length === 1 ? "s" : ""} you`) : fact("", "Nothing needs you")}</div>
       ${ready ? `<div><button class="btn primary" onclick="S.filter='ready';go('products')">Publish ${esc(ready.replace(/ ready.*/, ""))} products</button></div>` : ""}
     </div>
-    <div class="hero-r">${tot.some(x => x) ? chart({ days, lines: [{ store: "All stores", values: tot }] }) : `<div class="hero-empty">The chart starts with your first sale.</div>`}</div>
+    <div class="hero-r">
+      <div class="hero-tools">${goalRing(m.totals.net)}
+        <div class="seg" role="group" aria-label="Chart">${["total", "stores"].map(k => `<button data-hs="${k}" class="${(S.heroSplit || "total") === k ? "on" : ""}" aria-pressed="${(S.heroSplit || "total") === k}">${k === "total" ? "Total" : "By store"}</button>`).join("")}</div></div>
+      ${tot.some(x => x) ? chart(S.heroSplit === "stores" ? d.series : { days, lines: [{ store: "All stores", values: tot }] }) : `<div class="hero-empty">The chart starts with your first sale.</div>`}</div>
   </section>
+  ${insights(d, tot, days, ready)}
   <div class="kpis">
     ${tile("Revenue", money(t.revenue), delta(ch.revenue))}
     ${tile("Orders", num(t.orders), delta(ch.orders))}
@@ -159,7 +163,7 @@ async function overview() {
     ${tile("Visitors", num(t.visits), `<span class="dl flat">${t.clicks ? num(t.clicks) + " clicks out to stores" : "to your own pages"}</span>`)}
   </div>
   <section class="sect"><div class="sect-h"><div><h2>Stores</h2><div class="sub">Where each one stands, and what it brought in ${period()}</div></div><button class="btn sm ghost" onclick="go('stores')">All stores</button></div>
-    <div class="stores-grid">${d.stores.map((s, i) => storeCard(s, i, t.revenue)).join("")}</div></section>
+    <div class="stores-grid">${d.stores.map((s, i) => storeCard(s, i, t.revenue, ((d.series.lines || []).find(l => l.store === s.store) || {}).values)).join("")}</div></section>
   <div class="lanes">
     <section class="card panel"><div class="panel-h"><div><h2>Latest sales</h2><div class="sub">Which store, and what you made</div></div><button class="btn sm ghost" onclick="go('sales')">All sales</button></div>${salesList(d.sales, 6)}</section>
     <section class="card panel"><div class="panel-h"><div><h2>Needs you</h2><div class="sub">Only what MIDAS can't or shouldn't do alone</div></div><button class="btn sm ghost" onclick="go('needs')">All</button></div>${needsList(d.needs, 4)}</section>
@@ -183,13 +187,44 @@ function dedupeActivity(list) {
   return out;
 }
 const STORE_TINT = ["#0f7b5f", "#2f6fd6", "#c48a12", "#8b5cc4", "#d1543c", "#178a8a", "#5b6f67"];
-function storeCard(s, i, total) {
+/* a monthly goal the owner sets once; the ring shows the last 30 days against it */
+function goalRing(kept30) {
+  let goal = 25000; try { goal = +localStorage.getItem("hub_goal") || goal; } catch (e) {}
+  const p = Math.max(0, Math.min(1, kept30 / goal)), R = 26, C = 2 * Math.PI * R;
+  return `<button class="goal" id="goal" title="Change your monthly goal" aria-label="${Math.round(p * 100)}% of your ${money(goal)} monthly goal. Tap to change it.">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${R}" class="g0"/><circle cx="32" cy="32" r="${R}" class="g1" style="--c:${C};--o:${C * (1 - p)}" transform="rotate(-90 32 32)"/></svg>
+    <span><b>${Math.round(p * 100)}%</b><span>of ${money(goal)} goal, last 30 days</span></span></button>`;
+}
+/* three things worth knowing, worked out from the numbers on screen */
+function insights(d, tot, days, ready) {
+  const out = [], fmtDay = x => new Date(x + "T12:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  if (tot.some(x => x)) { const i = tot.indexOf(Math.max(...tot)); out.push(["peak", "Best day", `${fmtDay(days[i])} brought in ${money(tot[i])}.`]); }
+  const full = days.length && days[days.length - 1] === new Date().toISOString().slice(0, 10) ? tot.slice(0, -1) : tot;
+  if (full.length >= 4) { const h = Math.floor(full.length / 2), a = full.slice(0, h).reduce((x, y) => x + y, 0), b = full.slice(-h).reduce((x, y) => x + y, 0);
+    if (a > 0) { const c = (b - a) / a * 100; out.push([c >= 0 ? "up" : "down", c >= 0 ? "Picking up" : "Slowing down", `The second half of the period is ${Math.abs(c).toFixed(0)}% ${c >= 0 ? "above" : "below"} the first.`]); } }
+  const top = d.stores.filter(x => x.revenue).sort((a, b) => b.revenue - a.revenue)[0], all = d.totals.revenue;
+  if (top && all) out.push(["store", "Leading store", `${top.store} made ${Math.round(top.revenue / all * 100)}% of revenue.`]);
+  const waiting = d.stores.filter(x => /waiting on your|not set up/i.test(x.status)).length;
+  if (out.length < 3 && waiting) out.push(["you", "Waiting on you", `${waiting} store${waiting === 1 ? " is" : "s are"} waiting on your accounts. Each one adds reach.`]);
+  if (out.length < 3 && ready) out.push(["you", "Ready to go", ready + "."]);
+  if (!out.length) return "";
+  const ico = { peak: "M3 17l6-6 4 4 8-8M15 7h6v6", up: "M3 17l6-6 4 4 8-8", down: "M3 7l6 6 4-4 8 8", store: "M4 9h16l-1-5H5zM5 9v11h14V9", you: "M12 8v5M12 16.5v.5M12 3l9 16H3z" };
+  return `<div class="insights">${out.slice(0, 3).map(([k, h, b]) => `<div class="card ins ins-${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ico[k]}"/></svg><span><b>${esc(h)}</b><span>${esc(b)}</span></span></div>`).join("")}</div>`;
+}
+function miniSpark(v, tint) {
+  if (!v || !v.some(x => x)) return "";
+  const W = 100, H = 28, max = Math.max(...v) || 1, x = i => v.length === 1 ? W : i * W / (v.length - 1), y = n => H - 2 - n / max * (H - 6);
+  const pts = v.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" L");
+  return `<svg class="mspark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="M0,${H} L${pts} L${W},${H}Z" style="fill:${tint};opacity:.12"/><path d="M${pts}" style="stroke:${tint}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function storeCard(s, i, total, line) {
   const c = STATUS_CLASS(s.status), share = total ? (s.revenue || 0) / total : 0, tint = STORE_TINT[i % STORE_TINT.length];
   const steps = [c !== "off", (s.listings || 0) > 0 || /ready/i.test(s.status), c === "good" && (s.orders || 0) > 0];
   const at = steps.lastIndexOf(true) + 1;
   return `<button class="card scard" onclick="S.openStore=${esc(JSON.stringify(s.store))};go('stores')" style="--tint:${tint}" aria-label="${esc(s.store)}: ${esc(s.status)}">
     <span class="scard-top"><span class="mono" aria-hidden="true">${esc(s.store.slice(0, 1))}</span><span class="scard-name"><b>${esc(s.store)}</b><span class="st ${c}">${esc(s.status)}</span></span></span>
     <span class="scard-num"><b>${s.revenue ? money(s.revenue) : "—"}</b><span>${s.orders ? num(s.orders) + (s.orders === 1 ? " order" : " orders") : "no orders yet"}</span></span>
+    ${miniSpark(line, tint)}
     <span class="share" aria-hidden="true"><i style="width:${Math.max(share * 100, s.revenue ? 3 : 0).toFixed(1)}%"></i></span>
     <span class="ladder" aria-label="Step ${at} of 3">${["Set up", "Listed", "Selling"].map((n, k) => `<span class="${steps[k] ? "done" : ""}">${n}</span>`).join("")}</span>
   </button>`;
@@ -523,14 +558,24 @@ async function render(opts) {
   let html;
   try { html = await RENDER[S.page](); if (rid !== S._rid) return; }
   catch (e) { el.innerHTML = `<div class="card panel"><div class="empty">Couldn't load this page (${esc(e.message)}). <button class="btn sm" onclick="render()">Try again</button></div></div>`; return; }
+  const before = opts.quiet ? $$(".hero-big, .kpi .v, .scard-num b", el).map(x => x.textContent) : null;
   const paint = () => {
     $("#title").textContent = PAGES[S.page][0]; $("#lead").textContent = PAGES[S.page][1];
     if (window.nova) nova.swap(el, html, opts.nav ? {} : { quiet: true }); else el.innerHTML = html;
     if (opts.nav) scrollTo(0, (S.scroll || {})[S.page] || 0);
+    if (before) $$(".hero-big, .kpi .v, .scard-num b", el).forEach((x, i) => { if (before[i] != null && before[i] !== x.textContent) { x.classList.remove("bump"); void x.offsetWidth; x.classList.add("bump"); } });
   };
   if (opts.nav && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) { const vt = document.startViewTransition(paint); vt.ready.catch(() => {}); vt.finished.catch(() => {}); await vt.updateCallbackDone.catch(paint); }
   else paint();
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true }), 0);
+  $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
+  const g = $("#goal"); if (g) g.onclick = () => {
+    const box = document.createElement("div"); box.className = "goal-edit";
+    box.innerHTML = `<label for="goal-in">Monthly goal, kept after costs</label><div><input class="in" id="goal-in" inputmode="numeric" value="${(+localStorage.getItem("hub_goal") || 25000)}"><button class="btn sm primary">Save</button></div>`;
+    g.after(box); const inp = $("#goal-in", box); inp.focus(); inp.select();
+    const save = () => { const v = Math.round(+inp.value.replace(/[^0-9.]/g, "")); if (v > 0) { try { localStorage.setItem("hub_goal", v); } catch (e) {} toast("Goal saved"); } render({ quiet: true }); };
+    $("button", box).onclick = save; inp.onkeydown = e => { if (e.key === "Enter") save(); if (e.key === "Escape") box.remove(); };
+  };
   $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
   $$(".row-btn").forEach(r => { r.onclick = () => detail(r.dataset.k); r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); detail(r.dataset.k); } }; });
@@ -557,6 +602,25 @@ async function side() { try { const o = await api("api/overview"); $("#sf-engine
   document.addEventListener("touchend", e => { if (!ok) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
     if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.5) return; const i = order.indexOf(S.page); if (i < 0) return;
     const n = order[i + (dx < 0 ? 1 : -1)]; if (n) go(n); }, { passive: true });
+})();
+/* phone: pull down at the top to refresh */
+(() => { let y0 = null, pulled = 0; const tip = document.createElement("div"); tip.className = "ptr"; tip.setAttribute("aria-hidden", "true"); tip.innerHTML = "<i></i>"; document.body.append(tip);
+  document.addEventListener("touchstart", e => { y0 = scrollY <= 0 && !e.target.closest(".ai, .pal-bg, .brain-stage, .side") ? e.touches[0].clientY : null; pulled = 0; }, { passive: true });
+  document.addEventListener("touchmove", e => { if (y0 == null) return; pulled = Math.max(0, e.touches[0].clientY - y0); tip.style.setProperty("--p", Math.min(pulled / 90, 1)); tip.classList.toggle("on", pulled > 12); tip.classList.toggle("go", pulled > 90); }, { passive: true });
+  document.addEventListener("touchend", async () => { if (y0 == null) return; y0 = null; if (pulled > 90) { tip.classList.add("spin"); CACHE.clear(); await render({ quiet: true }); toast("Up to date"); } tip.className = "ptr"; }, { passive: true });
+})();
+/* keyboard: g then h/p/s/l/n/r/b jumps to a page; ? lists the keys */
+(() => { const map = { h: "overview", p: "products", s: "stores", l: "sales", n: "needs", r: "research", b: "brain", d: "distributors" }; let gAt = 0;
+  addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /input|select|textarea/i.test(document.activeElement.tagName)) return;
+    if (e.key === "g") { gAt = Date.now(); return; }
+    if (Date.now() - gAt < 1200 && map[e.key]) { gAt = 0; go(map[e.key]); return; }
+    if (e.key === "?") { const o = $("#keys"); if (o) { o.remove(); return; }
+      const k = document.createElement("div"); k.id = "keys"; k.className = "keys card"; k.setAttribute("role", "dialog"); k.setAttribute("aria-label", "Keyboard shortcuts");
+      k.innerHTML = `<b>Keyboard</b>${[["Ctrl K or /", "Search and commands"], ["g h", "Home"], ["g p", "Products"], ["g s", "Stores"], ["g l", "Sales"], ["g n", "Needs you"], ["g r", "Research"], ["g b", "Brain"], ["?", "Show or hide this"]].map(([a, b]) => `<div><span class="kbd">${a}</span><span>${b}</span></div>`).join("")}`;
+      document.body.append(k); k.onclick = () => k.remove(); }
+    if (e.key === "Escape") { const o = $("#keys"); if (o) o.remove(); }
+  });
 })();
 syncControls();
 const start = (location.hash || "").slice(1);
