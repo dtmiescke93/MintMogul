@@ -1,0 +1,151 @@
+# Project state: read this first (updated 2026-12-09)
+
+Every Claude session working on MIDAS reads this before acting, and updates it before finishing when
+something here changes (keys, accounts, decisions, open items). It is the project's long-term memory: chat sessions
+get summarized and forget details; this file doesn't.
+
+## Owner
+Dylan Miescke (Wisconsin), works from his phone. Brand: Northvale Supply Co. Software: MIDAS (the repo and Fly app keep the old name mintmogul).
+
+## Keys and accounts (owner confirmed; server audit 2026-12-09)
+- Owner: all his API keys are GitHub secrets (2026-12-09). Don't ask again; check with the read-only audit (branch
+  claude/connection-check, ops/sales_audit.py, section "Every key the code uses").
+- On the server: OPENROUTER_API_KEY, GEMINI_API_KEY, GROQ_API_KEY (brain test answers), COMPOSIO_CONNECT_KEY,
+  EBAY_CLIENT_ID/SECRET/CAMPAIGN_ID/VERIFICATION_TOKEN, PRINTIFY_TOKEN/SHOP_ID, AMAZON_ASSOC_TAG, GUMROAD_TOKEN,
+  CLOUDFLARE_ACCOUNT_ID, NTFY_TOPIC, MINTMOGUL_* settings.
+- Problems seen: eBay Browse API returns 401 (production keyset not active: eBay Marketplace Account Deletion
+  page needs Save); Printify product create returns 403 (token scopes).
+- Not set (needed later): POLAR_ACCESS_TOKEN (owner: free Polar.sh account -> Settings -> Organization Access Token),
+  WALMART_CLIENT_ID/SECRET + WALMART_IO_* (after LLC), AMAZON_CREATORS_* (after 3 sales),
+  ETSY_API_KEY, EBAY_REFRESH_TOKEN; optional research: KEEPA_KEY, YOUTUBE_API_KEY, GOOGLE_SEARCH_API_KEY,
+  BESTBUY_API_KEY, TAVILY_API_KEY (Composio covers search).
+- Composio (COMPOSIO_CONNECT_KEY on the server): Facebook Page, Instagram, Pinterest, Gmail, YouTube (unused),
+  Printful, Tavily (instant account, ~$0.004/search; research web search uses it when TAVILY_API_KEY is absent).
+- Amazon Associates northvalesupp-20 (product API opens after 3 sales). eBay dev keys + Partner Network; eBay seller
+  account not yet activated (Seller Hub registration incomplete).
+- Printify stores: Etsy "Northvale Suppy Co." (PRINTIFY_SHOP_ID), eBay "Northvale Supply Co" 30047078, eBay "Midas"
+  29953818 (not used for sales).
+
+## Walmart status
+- Sole-proprietor EIN made 2026-12-08; Walmart rejected it. Walmart US does NOT accept sole proprietors (C-Corp,
+  S-Corp, Partnership, LLC-C-Corp, LLC-S-Corp only; entity type can't change after onboarding).
+- Plan: Wisconsin LLC -> new EIN -> S-Corp election (Form 2553) -> wait ~2 weeks for IRS records -> apply.
+  Then WALMART_CLIENT_ID / WALMART_CLIENT_SECRET, walmart.io keys (WALMART_IO_*), distributor feeds.
+- Distributor fit check (distributor_fit.py) runs daily with the scouts: fits/partly/no per distributor + documents
+  needed; owner ticks paperwork on the Distributors page. Apply under the LLC's name + new EIN; get the WI seller's
+  permit + resale certificate (S-211) under the LLC first.
+- Known dropship distributors list (41, midas/known_distributors.py, seeded into the distributor scouts as leads,
+  triple-checked like any lead). Start with: TopDawg + Doba (Walmart-approved integrations), Kole, BryBelly, HomeRoots,
+  D&H, Essential Pet Products, Pet Stores USA.
+- Distributors to apply to: Kole Imports, BryBelly, Essential Pet Products, Pet Stores USA, PetDropshipper; later
+  TopDawg (Walmart integration). Ask each: Walmart allowed? blind ship? feed/API with UPC + stock? order/tracking flow?
+
+## What runs (see AGENTS.md for detail)
+- Selling sites ON: Walmart, Amazon, eBay, Etsy + Gumroad and Payhip for digital products (owner 2026-12-09).
+  Everything else ON HOLD (kept, re-addable): midas/sellsites.py.
+- REMOVED from the code (owner 2026-12-09; git history keeps it): Goldloop cycle (hq/loop + 12 modules), brand line
+  (coffee/candles), white label, books (KDP line, book factory/studio, Wigglebee store pages, Lulu, faith books, book
+  ad team), MintMogul (package, x402 storefront, Moltbook team, freelance desk), the YouTube channel studio
+  (videos, uploads, subscriber tracking). MIDAS now serves the public address
+  (fly.toml http_service -> 8787; old /midas/ links redirect).
+- Digital products (midas/midas/digital.py, daily 5 am): the 15 tested software tools in midas/catalog (moved from
+  MintMogul, Northvale Commercial License), zipped after their own tests pass. Loop: Needs you task (File + Copy
+  listing) -> owner creates it on Gumroad/Payhip -> pastes the link in Products > Add by link -> task closes, product
+  shows listed (Stores, Products, Brain branches Gumroad/Payhip) -> Gumroad sales sync onto that tool; Payhip sales
+  added on Sales. Agent tool: digital. Printables removed (owner 2026-12-09).
+  Self-publishing (owner: post digital products itself): midas/midas/polar.py. With POLAR_ACCESS_TOKEN (GitHub secret;
+  POLAR_SANDBOX=1 for test) each tool -> file -> downloads benefit -> one-time product -> checkout link (listing_url),
+  resumable, never twice; Polar orders sync every 10 min. Gumroad/Payhip have no create API (hand tasks only without Polar).
+- Restock finder (midas/restock.py): every 90 min; $5 min profit ($2.50 for scarce high-demand + 100+ units);
+  every listing $2 under the competition, or $2 under the store's own price when there is none (owner 2026-12-10); market-following + weekly sales tuning;
+  anti-churn (1 change/listing/day, 15% max step, 300/day); pet distributor = whole catalog; rank: Walmart picks,
+  research picks, $15-$50, profit. Every listing must be a popular, high-demand product (Walmart reviews 200+ at
+  4.0+, Walmart high-demand list, or research-proven popular) — pet catalog included (owner 2026-12-09).
+- Research teams v2 (midas/research_teams.py): all four sites at midnight/6/noon/6 Central; APIs + any page (no
+  site rules), niche drill-downs, full-text deep reads, council-checked edge moves, evidence/confidence, trends,
+  seller tracking, cross-store winners that grow the focus list; store lists (Amazon best sellers/movers/wished/new,
+  Walmart best sellers + stock status -> restock_leads, eBay sold counts, Etsy bestsellers, Google Trends, Slickdeals). Free by default (searches + page reads on our Fly server); paid search only if research_budget_usd > 0. Only popular, high-demand products count. Dashboard:
+  Research page.
+- Affiliate Top 10s on FB/IG/Pinterest (drafts while those platforms are on hold).
+
+## Job schedule (owner 2026-12-09: minimize CPU; Central time, midas/midas/engine.py _slot)
+- Engine heartbeat every 5 min (was 1 min). Sales sync every 10 min. Stock sync (no oversell) every 90 min.
+- Research teams 0/6/12/18. Restock scan + price follow 3/9/15/21. Web sourcing leads 1/7/13/19.
+- Housekeeping 1 am, backup 2 am, market intel 4 am, digital packaging 5 am, daily commerce batch 7 am.
+- Distributor team Sundays 2 am. Product hunter hourly, demand mining every 6 h.
+- Off: Top 10 lists, comment replies (their platforms are on hold).
+
+## Owner rules (never break)
+(Standing yes, 2026-12-09: MIDAS publishes the digital software tools by itself, on Polar.)
+Keys only in GitHub secrets, never in chat or code. Never log in for him or handle passwords/2FA. Nothing public or
+paid without his yes. No ad spend before real sales; paid AI only from revenue. Genuine goods only, US suppliers only,
+no retail arbitrage, no buying inventory. No stealth scraping. No robocalls. Don't push to main; branch
+claude/audit-chatgpt-prs. Anything added is wired for the whole project.
+
+## Deploy
+Push to claude/audit-chatgpt-prs -> CI (~35-40 min; a push restarts it) -> `gh workflow run deploy-fly.yml -R
+dtmiescke93/MintMogul --ref claude/audit-chatgpt-prs -f allow_fly_billing=true -f app=mintmogul -f
+org=dtmiescke93-gmail-com` (refuses without green CI). If CI is cancelled at the 40-min limit after all tests pass,
+re-run it. The sandbox can't reach fly.dev; check the live server with the audit workflow.
+
+## Open items
+- Owner: LLC + new EIN + S-Corp election; Walmart application; distributor applications; eBay seller activation
+  (and Save on the eBay Marketplace Account Deletion page).
+- Owner: decide on a bigger Fly machine (CPU throttled: shared-cpu-2x $13.39/mo or performance-1x $33/mo);
+  upgrade Oracle to Pay As You Go so the free-server grab can succeed; publish the digital products (Needs you).
+- Claude: verify research output + AI brain on the server (audit); distributor order routing + tracking upload to
+  Walmart; customer-message auto-replies; profit tracker; speed up midas/tests/test_midas.py (CI near its limit).
+
+## Console design (2026-12-09)
+- "Daylight" design: midas/web/midas.css (frosted glass on soft daylight, green money, blue digital, amber needs-you; Dusk is the dark variant).
+- Home (owner: 'flow' meant smooth UI, not a pipeline): hero (kept + revenue chart), KPI tiles with change, store cards with Set up/Listed/Selling ladder, sales, needs, What MIDAS did, Next up (/api/hub/flow feeds activity + schedule).
+- Transparency: (i) on every Home number explains how it's worked out; 'Get MIDAS selling' checklist (stores + what to do next, collapsible); 'See everything' opens the full activity log (/api/hub/activity: job filter, search, problems only, routine on/off); Next up shows when each job last ran; tap the Live dot to refresh.
+- Navigation: cached pages, warm on touch, one crossfade, scroll memory, phone swipe, compact sticky header, sliding nav pill. Live on Fly 2026-12-10 (66d3ddd).
+- Nav trimmed to Run / Know / You; Traffic, Top lists, Programs reachable from search. Hologram removed from Home. hub.css only for classic.html.
+
+## Orders ship themselves (2026-12-12)
+- midas/midas/fulfill.py, every 5 min in every mode: store orders in (Walmart/eBay/Amazon, all pages; Walmart acknowledged)
+  -> cheapest supplier with stock (supplier_stock table, refreshed by restock.sync; next supplier if one fails)
+  -> placed blind: supplier order API (order_url) or PO email from the owner's Gmail (order_email), reference NV-<id>
+  -> tracking: supplier status_url, or their Gmail reply (UPS/USPS/FedEx/DHL patterns), or the owner pastes it
+  -> carrier + tracking sent to the store. Cost of goods booked (ledger cogs). Stock lowered on every store after each order.
+  Guards: retries with back-off; no stock within 12 h of ship-by -> Walmart line cancelled + owner told; a sale below
+  cost pauses that item everywhere (loss_paused) until the owner reprices (Ask MIDAS: owner listing); 6 h before
+  ship-by with no tracking -> Needs you + phone alert. Unique (channel, order, line): never ordered twice.
+- Console: Orders page (stages, ship-by countdown, add tracking, try again, I handled it); Distributors > Your suppliers
+  (add/edit/test feed/pause/remove: feed URL, order email or API, tracking API, shipping). Ask MIDAS tool: orders.
+- Restock: Walmart feed results verified (rejected offers say why); accepted matches cross-listed to eBay (by UPC) and
+  Amazon (ASIN from UPC); price and stock changes pushed to all three; one lock around the target list.
+- Connectors: order intake/ship/cancel for all three; sales sync pages through every order (was 100 max);
+  HTTP 429 retried (any method) and 5xx/timeouts retried for reads, honouring Retry-After.
+- Owner items for this to run: a distributor account added under Your suppliers (feed + order email);
+  WALMART_CLIENT_ID/SECRET; eBay keys working (its app token returns 401: finish the deletion-notification page);
+  Amazon SP keys later. Social posting stays off per platform until the owner says to turn it on.
+- Owner rule 2026-12-12: product names and descriptions are never made up for goods made by someone else. Walmart's
+  catalog name first, then the distributor's own (restock.source_text). Description: the distributor's text, else
+  Walmart's (HTML tags removed, words unchanged). Cut to a store's length only at a word break (fit_title). Walmart
+  and Amazon offers sit on the existing catalog page (their own text). creative.listing_copy returns the source text
+  for resale avenues with no LLM. Dropship *ideas* with no real UPC are skipped (no manual "link in CJ" step any more):
+  physical goods come only from distributor feeds via restock, fully automatic. eBay/Amazon cross-list failures retry
+  every 6 h (5 tries).
+
+## Stock: never oversell (2026-12-12)
+- midas/midas/stock.py, engine job "stock" every 15 min + after every order pass (fulfill.sync_after_orders):
+  refresh (each distributor feed on its own; a failing feed keeps its numbers 3 h, then counts as 0 + Needs-you alert;
+  items dropped from a feed -> 0; paused/removed distributors -> 0) -> detail (best distributor stock minus orders placed
+  after that feed was read, minus orders taken but not placed) -> allocate (under MIN_STOCK -> 0; else
+  sellable - BUFFER split across the stores the item is on, each capped at MAX_OFFER_QTY: stores together can't
+  oversell) -> push (only changes, lowering first, 1000 per run, failures retried) -> check (hourly read-back of
+  each store's real count via get_inventory/get_quantity; higher than set -> fixed + logged in stock_events).
+- Tables: store_qty (upc, channel, qty set, seen, err), stock_events (30 days); orders.placed_ts (auto-added).
+- fulfill.sources routes with the same numbers; a distributor refusing an order (out of stock, etc.) -> its count 0
+  and every store lowered at once (stock.out_of_stock). place() no longer decrements supplier_stock itself.
+- restock.sync now = stock.refresh + stock.push (+ market/autotune); cross_list lists a new store with its share only.
+- Console: Stock page (distributor -> sold-not-shipped -> can sell -> each store, feed health, recent changes,
+  Update now / Check stores). Ask MIDAS: orders tool actions stock, stock_sync. API: GET /api/hub/stock,
+  POST /api/hub/stock/action {sync|check}.
+- Refills (2026-12-12): stock job runs every 5 min; feeds are read every 15 min, every 5 min for a distributor holding
+  any of our items sold out or low (stock.watched). A refill (ours under MIN_STOCK -> at/above it) is pushed to every
+  store immediately, cross_list re-runs (room for eBay/Amazon again), event "refill" logged, low-priority phone note
+  for items that sold in the last 14 days. Fast sellers: per-store cap = max(10, 2 x last-24h units), max 50
+  (stock.cap_for); the stores together still never exceed distributor stock - reserved - buffer.

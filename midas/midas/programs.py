@@ -29,6 +29,26 @@ def _real(n):
     return lambda m: m["real_revenue"] >= n
 
 
+# These programs require the seller to buy, own, import or warehouse inventory. The owner chose to USE
+# warehousing (Walmart WFS with a capped stock budget; see walmart_gaps), so they are allowed by default.
+# Setting "inventory_free_only" = true switches to supplier-direct-only and hides them.
+def _excluded(db, name):
+    return name in INVENTORY_PROGRAMS and str(db.get_setting("inventory_free_only") or "").lower() in ("1", "true", "yes", "on")
+
+
+INVENTORY_PROGRAMS = {
+    "Fulfillment by Amazon (FBA)",
+    "Multi-Channel Fulfillment (MCF)",
+    "Walmart Fulfillment Services (WFS)",
+    "Multichannel Solutions",
+    "Cross Border: Imports",
+    "Amazon Warehousing & Distribution (AWD)",
+    "Global Logistics",
+    "WFS Multichannel Solutions",
+    "Fulfilled by TikTok",
+}
+
+
 P = [
     # ------------------------------------------------------------------ Amazon
     ("Amazon", "Individual selling plan", "sell with no monthly fee ($0.99/item)", "per sale", _on("Amazon"), "setup", "syndicate"),
@@ -38,14 +58,11 @@ P = [
     ("Amazon", "Multi-Channel Fulfillment (MCF)", "FBA stock ships orders from Shopify/eBay/Walmart too", "fees per order", _sales("Amazon", 5), "setup", "syndicate"),
     ("Amazon", "Seller Fulfilled Prime", "Prime badge while the supplier ships", "free", _sales("Amazon", 100), "auto", "syndicate"),
     ("Amazon", "Buy with Prime", "Prime checkout on our own Shopify store", "fees per order", _sales("Amazon", 5), "setup", "site"),
-    ("Amazon", "Brand Registry", "A+ Content, Brand Store, protection for our own brand", "free", _brand("Amazon"), "setup", "white_label"),
-    ("Amazon", "IP Accelerator", "vetted lawyers file our trademark faster (unlocks Brand Registry)", "lawyer fee", _real(500), "wallet", "white_label"),
     ("Amazon", "A+ Content", "rich images and comparison charts on listings", "free", _brand("Amazon"), "setup", "creative"),
     ("Amazon", "Brand Store", "free branded storefront page on Amazon", "free", _brand("Amazon"), "setup", "creative"),
     ("Amazon", "Brand Analytics", "search terms and what shoppers buy together", "free", _brand("Amazon"), "api", "scanner"),
     ("Amazon", "Amazon Vine", "trusted reviewers get free units and post reviews", "free units", _brand("Amazon"), "wallet", "board"),
     ("Amazon", "Subscribe & Save", "repeat deliveries for consumables", "discount you fund", _sales("Amazon", 20), "setup", "pricing"),
-    ("Amazon", "Transparency", "codes that stop counterfeits of our brand", "per code", _brand("Amazon"), "wallet", "white_label"),
     ("Amazon", "Amazon Handmade", "handmade goods storefront", "15% referral, no monthly", _on("Amazon"), "setup", "print_on_demand"),
     ("Amazon", "Amazon Business", "sell to businesses (bulk/quantity pricing)", "free", _sales("Amazon", 10), "setup", "b2b_brokerage"),
     ("Amazon", "Global Selling / FBA Export", "list in other Amazon countries", "free to list", _sales("Amazon", 50), "setup", "syndicate"),
@@ -65,7 +82,6 @@ P = [
     ("Walmart", "Backorder program", "list items that return to stock within 30 days", "free", _sales("Walmart", 1), "setup", "walmart_gaps"),
     ("Walmart", "Repricer", "automatic prices to win the Buy Box", "free", _on("Walmart"), "setup", "pricing"),
     ("Walmart", "Pro Seller badge", "badge + $50/mo search-ad credit from good metrics", "free", _sales("Walmart", 1), "auto", "risk_guard metrics"),
-    ("Walmart", "Brand Portal", "control our brand's listings, brand shop, authorized sellers", "free", _brand("Walmart"), "setup", "white_label"),
     ("Walmart", "Review Syndication", "bring our reviews from other sites", "free", _sales("Walmart", 1), "setup", "syndicate"),
     ("Walmart", "Post-Purchase Reviews", "reward buyers for reviews", "reward cost", _sales("Walmart", 10), "wallet", "board"),
     ("Walmart", "Deals, strikethrough promos, promo codes", "deal placements and discounts", "discount you fund", _sales("Walmart", 5), "wallet", "pricing"),
@@ -109,6 +125,28 @@ P = [
     ("Shopify", "Marketplace Connect", "one listing to Amazon, Walmart, eBay, Target Plus, Etsy", "free first 50 orders/mo", ALWAYS, "setup", "syndicate"),
     ("Shopify", "Shopify Collective", "sell other Shopify brands' goods, they ship", "free", ALWAYS, "setup", "dropshipping"),
     ("Shopify", "Free sales channels (TikTok, Meta, Google, Pinterest)", "every product shows everywhere", "free", ALWAYS, "setup", "syndicate"),
+    # Additional high-value programs and integrations discovered in the ecosystem audit.
+    ("Amazon", "Selling Partner API (SP-API)", "seller-authorized catalog, inventory, orders, fees and reports", "free API access; seller fees may apply", _on("Amazon"), "api", "scanner / syndicate"),
+    ("Amazon", "Product Opportunity Explorer", "first-party demand, unmet needs, search and purchase trends in Seller Central", "Professional seller account required", _on("Amazon"), "setup", "scanner"),
+    ("Amazon", "Amazon Warehousing & Distribution (AWD)", "bulk storage and replenishment for Amazon and other channels", "storage and fulfillment fees", _sales("Amazon", 5), "setup", "walmart_gaps-style stock planning"),
+    ("Amazon", "Global Logistics", "move supplier inventory into Amazon fulfillment networks", "freight and service fees", _sales("Amazon", 20), "setup", "supplier sourcing"),
+    ("Walmart", "Walmart 1P Supplier APIs", "supplier item setup, cost feeds, purchase orders and DSV operations", "supplier approval required", ALWAYS, "setup", "b2b_brokerage"),
+    ("Walmart", "Walmart Approved Solution Provider", "build seller software using authorized Marketplace APIs", "application and approval", ALWAYS, "setup", "software revenue"),
+    ("Walmart", "Walmart Open Call", "pitch eligible U.S.-made products to Walmart and Sam's Club buyers", "free application; eligibility applies", ALWAYS, "setup", "b2b_brokerage"),
+    ("Walmart", "Supplier Academy / Grow with US", "prepare emerging brands and manufacturers for retail supply", "program eligibility applies", ALWAYS, "setup", "supplier discovery"),
+    ("Walmart", "WFS Multichannel Solutions", "fulfill orders from eligible non-Walmart sales channels", "fulfillment fees", _sales("Walmart", 5), "setup", "syndicate"),
+    ("eBay", "Buy / Browse APIs", "search fixed-price listings and compare catalog offers", "developer terms and usage limits apply", _on("eBay"), "api", "scanner"),
+    ("eBay", "Sell APIs", "seller-authorized inventory, listing, order and fulfillment workflows", "seller account and OAuth authorization", _on("eBay"), "api", "syndicate"),
+    ("Impact.com affiliate network", "Merchant partner programs", "discover direct retailer, DTC and SaaS affiliate partnerships", "free application; commission varies", ALWAYS, "setup", "affiliate"),
+    ("CJ Affiliate network", "Advertiser programs and product feeds", "access approved merchant offers and catalog feeds", "free publisher application; approval varies", ALWAYS, "setup", "affiliate / scanner"),
+    ("Awin affiliate network", "Retail and DTC advertiser programs", "discover and monetize approved merchant relationships", "publisher terms and approval apply", ALWAYS, "setup", "affiliate"),
+    ("Rakuten Advertising", "Retail affiliate programs", "earn referral commissions from approved advertisers", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("FlexOffers", "Retail and specialist affiliate programs", "access merchant campaigns across many product categories", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("AvantLink", "Outdoor and specialist retail affiliate programs", "discover niche outdoor, sporting and equipment merchants", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("Partnerize", "Retail and brand partnership programs", "manage affiliate and partner relationships", "publisher approval applies", ALWAYS, "setup", "affiliate"),
+    ("PartnerStack", "B2B SaaS partner programs", "recurring software referral and reseller opportunities", "publisher approval applies", ALWAYS, "setup", "affiliate / b2b_brokerage"),
+    ("Skimlinks", "Commerce content monetization", "convert eligible merchant links into affiliate links", "publisher approval and terms apply", ALWAYS, "setup", "affiliate"),
+    ("Sovrn Commerce", "Commerce affiliate monetization", "monetize eligible product links across publisher content", "publisher approval and terms apply", ALWAYS, "setup", "affiliate"),
 ]
 
 
@@ -137,7 +175,7 @@ def daily(db, board=None):
     new = []
     for site, name, what, cost, unlock, how, used_by in P:
         key = f"{site}: {name}"
-        if key in asked or how in ("auto", "api") or not unlock(m):
+        if key in asked or _excluded(db, name) or how in ("auto", "api") or not unlock(m):
             continue
         if how == "wallet" and wallet <= 0:
             continue                                          # paid programs only from real profit
@@ -152,5 +190,13 @@ def status(db):
     """Every program, whether MIDAS qualifies yet, and what it's waiting for."""
     m = metrics(db)
     asked = set(db.get_setting("_programs_asked") or [])
-    return [{"site": s, "program": n, "what": w, "cost": c, "how": h, "used_by": u,
-             "qualifies": bool(f(m)), "asked": f"{s}: {n}" in asked} for s, n, w, c, f, h, u in P]
+    return [{
+        "site": s, "program": n, "what": w, "cost": c, "how": h, "used_by": u,
+        "qualifies": bool(f(m)) and not _excluded(db, n),
+        "uses_owned_inventory": n in INVENTORY_PROGRAMS,
+        "ineligibility_reason": (
+            "Requires seller-owned inventory; hidden because inventory_free_only is on"
+            if _excluded(db, n) else ""
+        ),
+        "asked": f"{s}: {n}" in asked,
+    } for s, n, w, c, f, h, u in P]

@@ -17,10 +17,12 @@ from . import config
 TIME_TO_CASH = {"dropshipping": 10, "lead_gen": 14, "freelance_gigs": 3, "ai_services": 5, "saas_micro_tools": 21,
                 "b2b_brokerage": 30, "printables_3d_audio": 2, "memberships_newsletters": 30, "service_arbitrage": 7,
                 "social_commerce_affiliate": 14, "digital_products": 1, "print_on_demand": 2, "stock_assets": 3, "prompts_and_ai_tools": 1,
-                "kdp_books": 5, "content_monetization": 30, "online_courses": 7, "affiliate": 21, "white_label": 14}
+                "content_monetization": 30, "online_courses": 7, "affiliate": 21}
 # Marketplace publishing quotas. KDP: 2 new titles per format per week, reset Sunday 00:00 UTC (KDP help,
 # reported Sep 2026). Others: self-imposed pacing so new shops don't look like spam.
-QUOTAS = {"kdp_paperback": ("week", 2), "etsy": ("day", 8), "printify": ("day", 10), "pinterest": ("day", 15),
+# Printify's shop is connected to Etsy, where every listing costs $0.20: the owner put Etsy on hold (0 a day)
+# (owner setting printify_daily_listings changes it).
+QUOTAS = {"kdp_paperback": ("week", 2), "etsy": ("day", 8), "printify": ("day", 3), "pinterest": ("day", 15),
           "gumroad": ("day", 5), "tpt": ("day", 5)}
 # Minutes of the owner's time each manual step costs (for revenue per human minute).
 HUMAN_MINUTES = {"kdp_paperback": 12, "ads": 10, "gumroad": 5, "payhip": 5, "tpt": 8, "redbubble": 5, "etsy_activate": 1, "supplier_link": 6, "marketplace_setup": 15, "marketplace_batch": 5, "walmart_offer": 4, "wfs_inbound": 15, "compliance": 15, "program": 10, "re_offer": 10, "re_dispo": 5, "re_post": 3, "reg_contact": 3, "reg_agreement": 15, "re_mail": 5}
@@ -54,25 +56,34 @@ def _period_start(kind, now=None):
 
 def price_floor(avenue, unit_cost=0.0, pages=0):
     """Lowest acceptable price: costs + fees + a real margin. Never sell below this."""
-    if avenue == "kdp_books":
-        print_cost = 1.0 + 0.012 * max(pages, 24)       # US paperback B&W estimate: fixed + per page
-        return round((print_cost + 1.0) / 0.6, 2)        # 60% royalty must leave >= $1 profit
     if avenue == "digital_products":
         return 2.99                                     # Etsy fees + payment fees still leave profit
     fee = 0.065 + 0.03                                  # marketplace + payment fees
     return round(max(unit_cost * 1.25 + 0.5, (unit_cost + 1.0) / (1 - fee)), 2)
 
 
+def _owner_limits():
+    """The owner's own dials (Settings, or Ask MIDAS): biggest automatic cut, and whether the floor applies."""
+    try:
+        from . import config
+        from .db import get_db
+        db = get_db()
+        return float(config.get(db, "max_discount")), bool(config.get(db, "price_floor_on"))
+    except Exception:  # noqa: BLE001
+        return MAX_DISCOUNT, True
+
+
 def check_price(product, new_price, reason="change"):
-    """Clamp any price change: never below the floor, never a cut bigger than MAX_DISCOUNT at once."""
+    """Clamp an automatic price change: never below the floor, never a cut bigger than the owner's max discount."""
     old = float(product.get("price") or new_price)
     floor = price_floor(product.get("avenue"), float(product.get("unit_cost") or 0))
     p = float(new_price)
     notes = []
-    if p < old * (1 - MAX_DISCOUNT):
-        p = round(old * (1 - MAX_DISCOUNT), 2)
-        notes.append(f"cut limited to {int(MAX_DISCOUNT * 100)}%")
-    if p < floor:
+    cap, floor_on = _owner_limits()
+    if p < old * (1 - cap):
+        p = round(old * (1 - cap), 2)
+        notes.append(f"cut limited to {int(cap * 100)}%")
+    if floor_on and p < floor:
         p = floor
         notes.append(f"raised to floor ${floor}")
     return p, notes
@@ -106,22 +117,18 @@ class Board:
             if (same + 1) / (len(live) + 1) > cap:
                 return False, [f"theme '{th}' would exceed {int(cap * 100)}% of the catalog (fad risk)"], adj
         # 3. price floor
-        floor = price_floor(opp["avenue"], float(opp.get("est_cost") or 0), 68 if opp["avenue"] == "kdp_books" else 0)
+        floor = price_floor(opp["avenue"], float(opp.get("est_cost") or 0))
         if (opp.get("est_price") or 0) and opp["est_price"] < floor and opp["avenue"] != "affiliate":
             adj["est_price"] = floor
             reasons.append(f"price raised to floor ${floor}")
         # 4. publishing quota (where the product would be listed)
         market = self.market_for(opp)
         if market and not self.quota_ok(market):
-            if opp["avenue"] == "kdp_books":
-                reasons.append("KDP weekly quota full: book is built now, upload date scheduled")
-                adj["kdp_slot"] = self.next_kdp_slot()
-            else:
-                return False, [f"{market} daily publishing limit reached (spam protection) - retry tomorrow"], adj
+            return False, [f"{market} daily publishing limit reached (spam protection) - retry tomorrow"], adj
         return True, reasons, adj
 
     def market_for(self, opp):
-        return {"kdp_books": "kdp_paperback", "digital_products": "etsy", "print_on_demand": "printify"}.get(opp["avenue"])
+        return {"digital_products": "etsy", "print_on_demand": "printify"}.get(opp["avenue"])
 
     def used(self, market):
         kind, _ = QUOTAS[market]
@@ -130,8 +137,18 @@ class Board:
         return self.db.one("SELECT COUNT(*) c FROM events WHERE module='board' AND message LIKE ? AND ts >= ?",
                            (f"PUBLISH {market}%", start))["c"]
 
+    def limit(self, market):
+        if market == "printify":
+            try:
+                v = self.db.get_setting("printify_daily_listings")
+                if v not in (None, ""):
+                    return max(0, int(v))
+            except (TypeError, ValueError):
+                pass
+        return QUOTAS[market][1]
+
     def quota_ok(self, market):
-        return market not in QUOTAS or self.used(market) < QUOTAS[market][1]
+        return market not in QUOTAS or self.used(market) < self.limit(market)
 
     def record_publish(self, market, title):
         self.log(f"PUBLISH {market}: {title[:80]}")

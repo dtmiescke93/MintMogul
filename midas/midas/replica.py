@@ -23,14 +23,11 @@ import re
 import time
 
 LINES = {
-    "kdp_books": ["coloring book for adults", "kids coloring book", "activity book for kids", "journal notebook",
-                  "children's bible story book", "puzzle book seniors"],
-    "digital_products": ["digital planner", "printable budget planner", "meal planner printable", "habit tracker printable",
-                         "wedding planner printable", "homeschool printables"],
+    "digital_products": ["notion template", "budget spreadsheet", "canva template", "resume template",
+                         "lightroom presets", "invoice template"],
     "print_on_demand": ["graphic t-shirt", "custom mug", "tote bag", "sticker pack", "greeting card", "wall art poster"],
     "dropshipping": ["pet water fountain", "posture corrector", "led strip lights", "car phone mount", "portable blender",
                      "massage gun"],
-    "white_label": ["coffee subscription", "scented candles", "skincare gift set"],
     "online_courses": ["online course", "excel course", "photoshop course"],
     "prompts_and_ai_tools": ["chatgpt prompt pack", "notion template", "canva template"],
     "ai_services": ["logo design service", "resume writing service", "video editing service"],
@@ -39,7 +36,7 @@ LINES = {
                          "Calendly", "Linktree", "Jotform"],
 }
 SITES = ("reddit.com", "trustpilot.com", "amazon.com", "etsy.com", "g2.com", "capterra.com", "apps.apple.com")
-PRICE = {"kdp_books": 9.99, "digital_products": 7, "print_on_demand": 24, "dropshipping": 34, "white_label": 29,
+PRICE = {"digital_products": 7, "print_on_demand": 24, "dropshipping": 34,
          "online_courses": 49, "prompts_and_ai_tools": 15, "ai_services": 79, "saas_micro_tools": 29}
 
 EXTRA_THEMES = [

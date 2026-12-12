@@ -11,6 +11,10 @@ name: deploy-fly
 on:
   workflow_dispatch:
     inputs:
+      skip_test_gate:
+        description: "Emergency only: deploy even if CI tests have not passed"
+        type: boolean
+        default: false
       app:
         description: "Fly app name (becomes https://<name>.fly.dev; must be unique on Fly)"
         required: true
@@ -30,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: deploy-fly
@@ -45,6 +50,17 @@ jobs:
       ORG: ${{ inputs.org }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Only deploy code whose tests passed
+        if: ${{ inputs.skip_test_gate != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          c=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=5" --jq '[.workflow_runs[] | select(.conclusion=="success")] | length' 2>/dev/null || echo 0)
+          if [ "$c" -gt 0 ]; then echo "Tests passed for $GITHUB_SHA"; exit 0; fi
+          echo "::error::The CI tests have not passed for this exact code ($GITHUB_SHA). Wait for CI to go green, or run again with skip_test_gate (emergencies only)."
+          exit 1
       - name: Require explicit Fly billing approval
         if: ${{ inputs.allow_fly_billing != true }}
         run: |
@@ -61,12 +77,12 @@ jobs:
           [ -n "$OWNER" ] || missing="$missing MINTMOGUL_OWNER_TOKEN"
           if [ -n "$missing" ]; then echo "::error::Add these repository secrets first:$missing"; exit 1; fi
           echo "$APP" | grep -Eq '^[a-z0-9][a-z0-9-]{1,40}$' || { echo "::error::app name: lowercase letters, digits, dashes"; exit 1; }
-      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1   # v1.6, pinned
       - name: Create app and volume if they don't exist
         run: |
           flyctl apps list --json | grep -qi "\"name\": *\"$APP\"" || flyctl apps create "$APP" --org "$ORG"
           flyctl volumes list -a "$APP" --json | grep -qi '"name": *"mintmogul_data"' || \
-            flyctl volumes create mintmogul_data --size 1 --region iad -a "$APP" --yes
+            flyctl volumes create mintmogul_data --size 3 --region iad -a "$APP" --yes
       - name: Set settings (stored as Fly secrets, never in the repo)
         env:
           PAY_TO: ${{ secrets.MINTMOGUL_PAY_TO_EVM }}
@@ -83,6 +99,9 @@ jobs:
           TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
@@ -150,6 +169,8 @@ jobs:
           ETSY_TOKEN: ${{ secrets.ETSY_TOKEN }}
           ETSY_SHOP_ID: ${{ secrets.ETSY_SHOP_ID }}
           GUMROAD_TOKEN: ${{ secrets.GUMROAD_TOKEN }}
+          POLAR_ACCESS_TOKEN: ${{ secrets.POLAR_ACCESS_TOKEN }}
+          POLAR_SANDBOX: ${{ secrets.POLAR_SANDBOX }}
           AMAZON_ASSOC_TAG: ${{ secrets.AMAZON_ASSOC_TAG }}
           CJ_DROPSHIP_KEY: ${{ secrets.CJ_DROPSHIP_KEY }}
           PINTEREST_TOKEN: ${{ secrets.PINTEREST_TOKEN }}
@@ -169,6 +190,47 @@ jobs:
           BUSINESS_ADDRESS: ${{ secrets.BUSINESS_ADDRESS }}
           SITE_URL: ${{ secrets.SITE_URL }}
           MUAPI_API_KEY: ${{ secrets.MUAPI_API_KEY }}
+          EBAY_VERIFICATION_TOKEN: ${{ secrets.EBAY_VERIFICATION_TOKEN }}
+          EBAY_DELETION_ENDPOINT: ${{ secrets.EBAY_DELETION_ENDPOINT }}
+          KEEPA_KEY: ${{ secrets.KEEPA_KEY }}
+          BESTBUY_API_KEY: ${{ secrets.BESTBUY_API_KEY }}
+          MERCHANT_ID: ${{ secrets.MERCHANT_ID }}
+          ALIEXPRESS_APP_KEY: ${{ secrets.ALIEXPRESS_APP_KEY }}
+          ALIEXPRESS_APP_SECRET: ${{ secrets.ALIEXPRESS_APP_SECRET }}
+          BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          SEODATA_LOGIN: ${{ secrets.SEODATA_LOGIN }}
+          SEODATA_PASSWORD: ${{ secrets.SEODATA_PASSWORD }}
+          OPENPAGERANK_API_KEY: ${{ secrets.OPENPAGERANK_API_KEY }}
+          GSC_CLIENT_ID: ${{ secrets.GSC_CLIENT_ID }}
+          GSC_CLIENT_SECRET: ${{ secrets.GSC_CLIENT_SECRET }}
+          GSC_REFRESH_TOKEN: ${{ secrets.GSC_REFRESH_TOKEN }}
+          GSC_SITES: ${{ secrets.GSC_SITES }}
+          GOOGLE_ADS_CLIENT_ID: ${{ secrets.GOOGLE_ADS_CLIENT_ID }}
+          GOOGLE_ADS_CLIENT_SECRET: ${{ secrets.GOOGLE_ADS_CLIENT_SECRET }}
+          GOOGLE_ADS_REFRESH_TOKEN: ${{ secrets.GOOGLE_ADS_REFRESH_TOKEN }}
+          GOOGLE_ADS_DEVELOPER_TOKEN: ${{ secrets.GOOGLE_ADS_DEVELOPER_TOKEN }}
+          GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
+          GOOGLE_ADS_LOGIN_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_LOGIN_CUSTOMER_ID }}
+          OPENAI_COMPAT_KEY: ${{ secrets.OPENAI_COMPAT_KEY }}
+          OPENAI_COMPAT_URL: ${{ secrets.OPENAI_COMPAT_URL }}
+          OPENAI_COMPAT_MODEL: ${{ secrets.OPENAI_COMPAT_MODEL }}
+          COMPOSIO_GMAIL_ACCOUNT_ID: ${{ secrets.COMPOSIO_GMAIL_ACCOUNT_ID }}
+          EBAY_CAMPAIGN_ID: ${{ secrets.EBAY_CAMPAIGN_ID }}
+          EBAY_RUNAME: ${{ secrets.EBAY_RUNAME }}
+          CLICKBANK_KEY: ${{ secrets.CLICKBANK_KEY }}
+          IMPACT_ACCOUNT_SID: ${{ secrets.IMPACT_ACCOUNT_SID }}
+          IMPACT_AUTH_TOKEN: ${{ secrets.IMPACT_AUTH_TOKEN }}
+          CJ_TOKEN: ${{ secrets.CJ_TOKEN }}
+          CJ_PUBLISHER_ID: ${{ secrets.CJ_PUBLISHER_ID }}
+          AWIN_TOKEN: ${{ secrets.AWIN_TOKEN }}
+          AWIN_PUBLISHER_ID: ${{ secrets.AWIN_PUBLISHER_ID }}
+          RAKUTEN_TOKEN: ${{ secrets.RAKUTEN_TOKEN }}
+          DIGISTORE24_API_KEY: ${{ secrets.DIGISTORE24_API_KEY }}
         run: |
           args=("MINTMOGUL_PAY_TO_EVM=$PAY_TO" "MINTMOGUL_OWNER_TOKEN=$OWNER" "MINTMOGUL_PUBLIC_URL=https://$APP.fly.dev")
           [ -n "$CDP_ID" ] && args+=("CDP_API_KEY_ID=$CDP_ID")
@@ -178,7 +240,8 @@ jobs:
           for k in AI_GATEWAY_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TOGETHER_API_KEY HF_TOKEN POLLINATIONS_TOKEN \
                    GEMINI_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY REPLICATE_API_TOKEN \
                    N8N_WEBHOOK_URL N8N_SHARED_SECRET NTFY_TOPIC PUBLIC_URL \
-                   GROQ_API_KEY CEREBRAS_API_KEY SAMBANOVA_API_KEY NVIDIA_API_KEY MISTRAL_API_KEY OPENROUTER_API_KEY ZAI_API_KEY COHERE_API_KEY OLLAMA_API_KEY LONGCAT_API_KEY GOOGLE_SEARCH_API_KEY YOUTUBE_API_KEY FREELANCER_OAUTH_TOKEN FREELANCE_AUTOBID GOLDLOOP_GITHUB_TOKEN LULU_CLIENT_KEY LULU_CLIENT_SECRET PRINTIFY_TOKEN PRINTIFY_SHOP_ID SHOPIFY_STORE SHOPIFY_TOKEN SHOPIFY_BLOG_ID ETSY_API_KEY ETSY_TOKEN ETSY_SHOP_ID GUMROAD_TOKEN AMAZON_ASSOC_TAG CJ_DROPSHIP_KEY PINTEREST_TOKEN PINTEREST_BOARD_ID WORDPRESS_URL WORDPRESS_USER WORDPRESS_APP_PASSWORD META_ACCESS_TOKEN META_AD_ACCOUNT META_PAGE_ID META_PIXEL_ID RAPIDAPI_PROXY_SECRET SMTP_HOST SMTP_USER SMTP_PASS FROM_EMAIL BUSINESS_ADDRESS SITE_URL MUAPI_API_KEY PEXELS_API_KEY PIXABAY_API_KEY FREESOUND_API_KEY TAVILY_API_KEY OMNIROUTE_URL OMNIROUTE_API_KEY OPENROUTER_DAILY ZAPIER_MCP_TOKEN COMPOSIO_API_KEY COMPOSIO_USER_ID COMPOSIO_CONNECT_KEY N8N_URL N8N_API_KEY WALMART_CLIENT_ID WALMART_CLIENT_SECRET PRINTIFY_EXTRA_SHOPS EBAY_CLIENT_ID EBAY_CLIENT_SECRET EBAY_REFRESH_TOKEN EBAY_FULFILLMENT_POLICY EBAY_PAYMENT_POLICY EBAY_RETURN_POLICY EBAY_LOCATION_KEY AMAZON_SP_CLIENT_ID AMAZON_SP_CLIENT_SECRET AMAZON_SP_REFRESH_TOKEN AMAZON_SELLER_ID META_CATALOG_ID BRAND_NAME RE_PHONE RE_COMPANY RE_SIGNER; do
+                   GROQ_API_KEY CEREBRAS_API_KEY SAMBANOVA_API_KEY NVIDIA_API_KEY MISTRAL_API_KEY OPENROUTER_API_KEY ZAI_API_KEY COHERE_API_KEY OLLAMA_API_KEY LONGCAT_API_KEY GOOGLE_SEARCH_API_KEY YOUTUBE_API_KEY FREELANCER_OAUTH_TOKEN FREELANCE_AUTOBID GOLDLOOP_GITHUB_TOKEN LULU_CLIENT_KEY LULU_CLIENT_SECRET PRINTIFY_TOKEN PRINTIFY_SHOP_ID SHOPIFY_STORE SHOPIFY_TOKEN SHOPIFY_BLOG_ID ETSY_API_KEY ETSY_TOKEN ETSY_SHOP_ID GUMROAD_TOKEN POLAR_ACCESS_TOKEN POLAR_SANDBOX AMAZON_ASSOC_TAG CJ_DROPSHIP_KEY PINTEREST_TOKEN PINTEREST_BOARD_ID WORDPRESS_URL WORDPRESS_USER WORDPRESS_APP_PASSWORD META_ACCESS_TOKEN META_AD_ACCOUNT META_PAGE_ID META_PIXEL_ID RAPIDAPI_PROXY_SECRET SMTP_HOST SMTP_USER SMTP_PASS FROM_EMAIL BUSINESS_ADDRESS SITE_URL MUAPI_API_KEY BRAIN_SKIP KAGGLE_USERNAME KAGGLE_KEY KAGGLE_API_TOKEN PEXELS_API_KEY PIXABAY_API_KEY FREESOUND_API_KEY TAVILY_API_KEY OMNIROUTE_URL OMNIROUTE_API_KEY OPENROUTER_DAILY ZAPIER_MCP_TOKEN COMPOSIO_API_KEY COMPOSIO_USER_ID COMPOSIO_CONNECT_KEY N8N_URL N8N_API_KEY WALMART_CLIENT_ID WALMART_CLIENT_SECRET PRINTIFY_EXTRA_SHOPS EBAY_CLIENT_ID EBAY_CLIENT_SECRET EBAY_REFRESH_TOKEN EBAY_FULFILLMENT_POLICY EBAY_PAYMENT_POLICY EBAY_RETURN_POLICY EBAY_LOCATION_KEY AMAZON_SP_CLIENT_ID AMAZON_SP_CLIENT_SECRET AMAZON_SP_REFRESH_TOKEN AMAZON_SELLER_ID META_CATALOG_ID BRAND_NAME RE_PHONE RE_COMPANY RE_SIGNER \
+                   EBAY_VERIFICATION_TOKEN EBAY_DELETION_ENDPOINT KEEPA_KEY BESTBUY_API_KEY MERCHANT_ID ALIEXPRESS_APP_KEY ALIEXPRESS_APP_SECRET BRAVE_API_KEY EXA_API_KEY JINA_API_KEY SERPER_API_KEY XAI_API_KEY NTFY_TOKEN SEODATA_LOGIN SEODATA_PASSWORD OPENPAGERANK_API_KEY GSC_CLIENT_ID GSC_CLIENT_SECRET GSC_REFRESH_TOKEN GSC_SITES GOOGLE_ADS_CLIENT_ID GOOGLE_ADS_CLIENT_SECRET GOOGLE_ADS_REFRESH_TOKEN GOOGLE_ADS_DEVELOPER_TOKEN GOOGLE_ADS_CUSTOMER_ID GOOGLE_ADS_LOGIN_CUSTOMER_ID OPENAI_COMPAT_KEY OPENAI_COMPAT_URL OPENAI_COMPAT_MODEL COMPOSIO_GMAIL_ACCOUNT_ID EBAY_CAMPAIGN_ID EBAY_RUNAME CLICKBANK_KEY IMPACT_ACCOUNT_SID IMPACT_AUTH_TOKEN CJ_TOKEN CJ_PUBLISHER_ID AWIN_TOKEN AWIN_PUBLISHER_ID RAKUTEN_TOKEN DIGISTORE24_API_KEY; do
             [ -n "${!k}" ] && args+=("$k=${!k}")
           done
           if [ "$MAINNET" = "true" ]; then
@@ -196,6 +259,10 @@ jobs:
         env:
           KOKORO_BUILD: ${{ vars.KOKORO }}     # repo variable KOKORO=1 adds the Kokoro voice (bigger image)
         run: flyctl deploy -a "$APP" --remote-only --ha=false --yes --build-arg KOKORO=${KOKORO_BUILD:-0}
+      - name: Free internet addresses (shared IPv4 + IPv6, no charge; never a paid dedicated IPv4)
+        run: |
+          flyctl ips list -a "$APP" --json | grep -q '"Type": *"v6"' || flyctl ips allocate-v6 -a "$APP"
+          flyctl ips list -a "$APP" --json | grep -q 'shared_v4\|"Type": *"v4"' || flyctl ips allocate-v4 --shared -a "$APP"
       - name: Health check
         run: |
           for i in $(seq 1 20); do

@@ -5,18 +5,27 @@ simulation baseline, the supply source (no inventory ever), and the
 zero-cost organic channels it can push before any ad money exists.
 """
 
-AVENUES = {
+class _Avenues(dict):
+    """Avenue profiles. Products from avenues that were removed (books, printables, white label...) still sit in the
+    database: they get the plain digital-products profile instead of crashing the step that touches them
+    (KeyError 'kdp_books' made the market + organic steps fail and retry all day, 2026-12-10)."""
+
+    def __missing__(self, key):
+        return dict.__getitem__(self, "digital_products")
+
+
+AVENUES = _Avenues({
     "digital_products": {
         "label": "Digital Products",
-        "desc": "Templates, planners, prompt packs, ebooks, printables, Notion/Canva kits. AI creates the file; 95%+ margin.",
+        "desc": "Templates, prompt packs, ebooks, Notion/Canva kits, spreadsheets. AI creates the file; 95%+ margin (no printables).",
         "price": (7, 49), "unit_cost": 0.0, "fee_pct": 0.10, "base_cvr": 0.025, "base_cpc": 0.55,
         "speed": 1.0, "upfront": 0, "supply": "AI-generated (in-house)",
         "stores": ["Gumroad", "Etsy (digital)", "Shopify digital", "Lemon Squeezy", "Payhip"],
         "organic": ["Pinterest pins", "TikTok/Reels faceless videos", "SEO blog posts", "Reddit value posts"],
-        "types": ["Notion template", "Canva template pack", "printable planner", "budget spreadsheet",
+        "types": ["Notion template", "Canva template pack", "budget spreadsheet",
                   "ChatGPT prompt pack", "mini ebook guide", "SOP template bundle", "resume template kit",
-                  "social media content calendar", "wedding planner printable", "meal planner printable",
-                  "Lightroom preset pack", "study guide bundle", "business plan template", "invoice template kit"],
+                  "social media content calendar", "Lightroom preset pack", "study guide bundle",
+                  "business plan template", "invoice template kit"],
     },
     "print_on_demand": {
         "label": "Print on Demand",
@@ -35,8 +44,8 @@ AVENUES = {
         "price": (30, 200), "unit_cost": 0.0, "fee_pct": 0.0, "commission": (0.08, 0.5),
         "base_cvr": 0.02, "base_cpc": 0.35, "speed": 0.9, "upfront": 0,
         "supply": "Amazon Associates, ClickBank, Impact, CJ, ShareASale, PartnerStack",
-        "stores": ["Landing page", "Review blog", "YouTube", "Comparison site"],
-        "organic": ["SEO comparison articles", "YouTube reviews", "Pinterest", "Reddit answers"],
+        "stores": ["Landing page", "Review blog", "Comparison site"],
+        "organic": ["SEO comparison articles", "Pinterest", "Reddit answers"],
         "types": ["SaaS tool comparison", "best-of buying guide", "software review", "online course review",
                   "AI tool roundup", "home gadget review", "web hosting comparison", "VPN comparison",
                   "budget app review", "productivity app review"],
@@ -47,21 +56,20 @@ AVENUES = {
         "price": (19, 69), "unit_cost": 8.0, "fee_pct": 0.05, "base_cvr": 0.015, "base_cpc": 0.6,
         "speed": 0.7, "upfront": 0, "supply": "CJ Dropshipping, AliExpress via DSers, Spocket, Zendrop",
         "stores": ["Shopify", "TikTok Shop", "eBay"],
-        "organic": ["TikTok viral demo videos", "Instagram Reels", "YouTube Shorts"],
+        "organic": ["TikTok viral demo videos", "Instagram Reels"],
         "types": ["viral kitchen gadget", "pet grooming tool", "car organizer", "LED desk lamp",
                   "posture corrector", "portable blender", "phone mount", "cable organizer kit",
                   "smart plant pot", "travel organizer set", "massage gun mini"],
     },
     "content_monetization": {
         "label": "Content Monetization",
-        "desc": "Faceless YouTube/TikTok channels and SEO sites monetized by ads, sponsors and affiliate links.",
+        "desc": "SEO sites and newsletters monetized by ads, sponsors and affiliate links.",
         "price": (0, 0), "unit_cost": 0.0, "fee_pct": 0.45, "rpm": (2, 12),
         "base_cvr": 0.0, "base_cpc": 0.15, "speed": 0.4, "upfront": 0,
-        "supply": "AI scripts + free TTS + stock/AI visuals",
-        "stores": ["YouTube", "TikTok Creator Rewards", "Blog + AdSense/Ezoic", "Newsletter (beehiiv)"],
+        "supply": "AI-written articles and issues",
+        "stores": ["Blog + AdSense/Ezoic", "Newsletter (beehiiv)"],
         "organic": ["the content IS the marketing"],
-        "types": ["faceless explainer channel", "finance tips shorts", "history facts channel",
-                  "niche SEO blog", "AI news newsletter", "reddit story narration channel"],
+        "types": ["niche SEO blog", "AI news newsletter", "deals newsletter", "how-to guide site"],
     },
     "ai_services": {
         "label": "AI-Delivered Services",
@@ -84,6 +92,18 @@ AVENUES = {
         "types": ["AI caption generator", "invoice generator", "YouTube title tool", "PDF summarizer",
                   "resume scorer", "keyword clustering tool", "QR menu builder"],
     },
+    "software_tools": {
+        "label": "Software & Code Tools",
+        "desc": "Downloadable, tested Python libraries and CLI tools (source + tests + licence). Built and tested in-house.",
+        "price": (12, 29), "unit_cost": 0.0, "fee_pct": 0.10, "base_cvr": 0.015, "base_cpc": 0.9,
+        "speed": 0.8, "upfront": 0, "supply": "In-house code (midas/catalog), each tool's own tests must pass",
+        "stores": ["Gumroad", "Payhip", "Lemon Squeezy"],
+        "organic": ["GitHub README demos", "Reddit r/Python", "dev.to posts", "Hacker News Show HN"],
+        "types": ["JSON repair library", "HTML to Markdown converter", "text chunker for RAG", "PII redactor",
+                  "prompt-injection shield", "cron and time utilities", "exact decimal math", "JSON diff and schema",
+                  "text similarity and dedupe", "EVM toolkit", "on-chain data lens", "token risk scanner",
+                  "payment receipt verifier", "API manifest linter"],
+    },
     "lead_gen": {
         "label": "Lead Gen & Brokerage",
         "desc": "Generate qualified leads for local businesses / B2B and sell them per lead or per closed deal.",
@@ -94,7 +114,7 @@ AVENUES = {
         "types": ["roof repair leads", "solar quote leads", "home cleaning leads", "B2B SaaS demo leads",
                   "moving company leads", "dentist patient leads", "HVAC service leads"],
     },
-}
+})
 
 NICHES = [
     "pet owners", "new moms", "nurses", "teachers", "gym beginners", "small business owners", "realtors",
@@ -110,16 +130,6 @@ NICHES = [
 # v3: universal reach. More business models so the system can sell essentially
 # anything that is legal and needs no money up front.
 AVENUES.update({
-    "kdp_books": {
-        "label": "Print-on-Demand Books",
-        "desc": "Journals, logbooks, puzzle, activity and coloring books, short guides on Amazon KDP / Lulu. Printed per order.",
-        "price": (7, 19), "unit_cost": 3.2, "fee_pct": 0.40, "base_cvr": 0.03, "base_cpc": 0.35,
-        "speed": 0.7, "upfront": 0, "supply": "Amazon KDP / Lulu / IngramSpark (printed on demand)",
-        "stores": ["Amazon KDP", "Lulu", "IngramSpark"], "organic": ["Amazon search", "Pinterest", "BookTok"],
-        "types": ["gratitude journal", "fishing logbook", "large print word search", "adult coloring book",
-                  "habit tracker journal", "recipe keeper book", "password logbook", "sudoku puzzle book",
-                  "workout log book", "travel journal", "gardening planner book", "budget planner book"],
-    },
     "stock_assets": {
         "label": "Stock & Design Assets",
         "desc": "AI images, vectors, icon sets, mockups, textures, website and slide templates licensed on stock marketplaces.",
@@ -137,7 +147,7 @@ AVENUES.update({
         "price": (4, 39), "unit_cost": 0.0, "fee_pct": 0.2, "base_cvr": 0.025, "base_cpc": 0.5,
         "speed": 0.9, "upfront": 0, "supply": "AI-generated (in-house)",
         "stores": ["PromptBase", "Gumroad", "Etsy digital", "n8n/Make template galleries"],
-        "organic": ["marketplace search", "X/Twitter threads", "YouTube tutorials"],
+        "organic": ["marketplace search", "X/Twitter threads"],
         "types": ["Midjourney prompt pack", "ChatGPT business prompt bundle", "n8n automation template",
                   "Make.com scenario pack", "custom GPT setup guide", "AI headshot prompt pack",
                   "AI video prompt pack", "Zapier workflow bundle"],
@@ -148,7 +158,7 @@ AVENUES.update({
         "price": (19, 149), "unit_cost": 0.0, "fee_pct": 0.3, "base_cvr": 0.012, "base_cpc": 0.9,
         "speed": 0.5, "upfront": 0, "supply": "AI-scripted, owner-reviewed",
         "stores": ["Udemy", "Gumroad", "Teachable", "Payhip", "Skillshare"],
-        "organic": ["marketplace search", "YouTube", "SEO"],
+        "organic": ["marketplace search", "SEO"],
         "types": ["Excel for beginners course", "Etsy shop startup course", "Canva design course",
                   "Notion productivity course", "freelance writing course", "AI tools for small business course",
                   "bookkeeping basics course", "Shopify setup course", "resume and interview course"],
@@ -194,7 +204,7 @@ AVENUES.update({
         "stores": ["Own landing page", "Alibaba/Thomasnet sourcing", "LinkedIn", "procurement portals"],
         "organic": ["LinkedIn", "industry forums", "SEO", "public procurement listings"],
         "types": ["custom packaging sourcing", "promotional products sourcing", "restaurant supply sourcing",
-                  "janitorial supply contracts", "private label manufacturing broker", "office furniture sourcing",
+                  "janitorial supply contracts", "manufacturing broker", "office furniture sourcing",
                   "industrial parts sourcing", "uniform and workwear sourcing"],
     },
     "social_commerce_affiliate": {
@@ -257,27 +267,6 @@ AVENUES["affiliate"]["types"] += [
 AVENUES["social_commerce_affiliate"]["types"] = AVENUES.get("social_commerce_affiliate", {}).get("types", []) + [
     "Best Buy TikTok Shop tech pick", "high-ticket official-shop item (low creator count)", "winter jacket from an official shop",
     "wireless earbuds from an official shop", "family game console from an official shop", "skincare set with few creators"]
-AVENUES["kdp_books"]["types"] = AVENUES["kdp_books"].get("types", []) + [
-    "30-day kids prayer book", "short how-to guide under 50 pages", "seasonal coloring book"]
-AVENUES["content_monetization"]["types"] = AVENUES["content_monetization"].get("types", []) + [
-    "long-form faceless documentary channel", "sleep sounds on Spotify and Apple Music"]
-
-# White label / private label: someone else makes it, it ships under OUR brand (coffee, tea, candles, skincare,
-# NFC review cards...). Suppliers charge a monthly app fee, so this line opens only after real sales (money rules).
-AVENUES["white_label"] = {
-    "label": "White Label / Private Label",
-    "desc": "Sell products made by a supplier under our own brand; the supplier prints our label and ships to the buyer.",
-    "price": (18, 60), "unit_cost": 9.0, "cost_pct": 0.45, "fee_pct": 0.06, "base_cvr": 0.018, "base_cpc": 0.9,
-    "speed": 0.5, "upfront": 30, "supply": ("Dripshipper (coffee & tea, from $30/mo), Supliful (coffee, wellness, skincare, from "
-                                            "$29/mo), Printify + Roastify coffee, NFC card makers"),
-    "stores": ["Shopify", "Etsy (handmade rules apply)", "TikTok Shop", "Amazon"],
-    "organic": ["TikTok", "Pinterest", "Instagram", "local businesses (NFC cards)"],
-    "types": ["private label coffee blend", "flavored coffee sampler", "loose leaf tea gift set", "mushroom coffee",
-              "soy candle collection", "body scrub set", "lip balm set", "NFC Google review stand for local businesses",
-              "NFC smart business card", "pet treats private label", "hot cocoa gift tin"],
-    "rules": ("No health claims on food, tea, coffee or skincare. Supplements/ingestibles need supplier compliance docs. "
-              "Open only after real sales (monthly supplier fee)."),
-}
 
 NICHES += ["new homeowners", "pickleball players", "runners", "vegans", "bird watchers", "knitters", "teachers aides",
            "small landlords", "food truck owners", "wedding photographers", "dentists", "personal trainers",
@@ -294,9 +283,9 @@ ORGANIC_FIT = {
     "dropshipping":            {"marketplace": .6, "seo": .3, "pinterest": .5, "short_video": .9, "community": .3, "email": .5, "partners": .7, "free_listings": .9},
     "content_monetization":    {"marketplace": .1, "seo": .9, "pinterest": .5, "short_video": 1., "community": .5, "email": .8, "partners": .2, "free_listings": .0},
     "ai_services":             {"marketplace": .6, "seo": .5, "pinterest": .1, "short_video": .3, "community": .6, "email": .6, "partners": .5, "free_listings": .2},
+    "software_tools":          {"marketplace": .7, "seo": .7, "pinterest": .1, "short_video": .3, "community": .9, "email": .5, "partners": .4, "free_listings": .2},
     "saas_micro_tools":        {"marketplace": .6, "seo": .8, "pinterest": .2, "short_video": .5, "community": .8, "email": .6, "partners": .6, "free_listings": .3},
     "lead_gen":                {"marketplace": .2, "seo": .9, "pinterest": .1, "short_video": .3, "community": .4, "email": .3, "partners": .5, "free_listings": .7},
-    "kdp_books":               {"marketplace": 1., "seo": .2, "pinterest": .6, "short_video": .5, "community": .3, "email": .3, "partners": .2, "free_listings": .2},
     "stock_assets":            {"marketplace": 1., "seo": .3, "pinterest": .6, "short_video": .2, "community": .4, "email": .3, "partners": .2, "free_listings": .0},
     "prompts_and_ai_tools":    {"marketplace": .8, "seo": .5, "pinterest": .3, "short_video": .6, "community": .7, "email": .5, "partners": .3, "free_listings": .0},
     "online_courses":          {"marketplace": .8, "seo": .6, "pinterest": .4, "short_video": .7, "community": .5, "email": .8, "partners": .6, "free_listings": .1},
@@ -312,13 +301,13 @@ ORGANIC_FIT = {
 MARKETPLACES = {
     "digital_products": ["Etsy", "Gumroad Discover", "Payhip", "Creative Market", "Shopify"],
     "print_on_demand": ["Etsy", "Amazon", "Walmart", "eBay", "TikTok Shop", "Redbubble", "TeePublic", "Amazon Merch", "Zazzle"],
-    "affiliate": ["Review site", "Pinterest", "YouTube"],
+    "affiliate": ["Review site", "Pinterest"],
     "dropshipping": ["Shopify", "Amazon", "Walmart", "eBay", "Target Plus", "TikTok Shop", "Facebook Shops", "Google Shopping (free)"],
-    "content_monetization": ["YouTube", "TikTok", "Blog", "beehiiv"],
+    "content_monetization": ["Blog", "beehiiv"],
     "ai_services": ["Fiverr", "Upwork", "Contra", "Own site"],
     "saas_micro_tools": ["Chrome Web Store", "Product Hunt", "AppSumo", "Own site"],
+    "software_tools": ["Gumroad", "Payhip"],
     "lead_gen": ["Local landing pages", "Google Business guides", "Lead marketplaces"],
-    "kdp_books": ["Amazon KDP", "IngramSpark", "Barnes & Noble Press", "Draft2Digital", "Lulu", "TikTok Shop"],
     "stock_assets": ["Adobe Stock", "Creative Market", "Envato", "Freepik", "Etsy"],
     "prompts_and_ai_tools": ["PromptBase", "Gumroad", "Etsy", "n8n templates"],
     "online_courses": ["Udemy", "Gumroad", "Payhip", "Skillshare"],
@@ -329,28 +318,10 @@ MARKETPLACES = {
     "social_commerce_affiliate": ["TikTok Shop", "Amazon storefront", "LTK"],
     "printables_3d_audio": ["Etsy", "Cults3D", "Printables", "Gumroad", "Pond5"],
 }
-ORGANIC_FIT["white_label"] = {"marketplace": .6, "seo": .5, "pinterest": .7, "short_video": .9, "community": .4, "email": .7, "partners": .4, "free_listings": .5}
-MARKETPLACES["white_label"] = ["Shopify", "Amazon", "Walmart", "eBay", "Target Plus", "TikTok Shop", "Etsy"]
 for _k, _v in AVENUES.items():
     _v.setdefault("fit", ORGANIC_FIT.get(_k, {}))
     _v.setdefault("marketplaces", MARKETPLACES.get(_k, []))
 
 
-# v4: children's coloring & activity books on every platform (built by the studio factory)
-AVENUES["kdp_books"]["types"] += [
-    "toddler first coloring book", "kids coloring book", "things that go coloring book for toddlers", "nature coloring book for kids",
-    "bedtime coloring book for toddlers", "kids mazes activity book", "ABC letter tracing workbook", "dot to dot activity book for kids",
-    "big activity book for kids", "easy mandala coloring book for kids", "dinosaur coloring book for kids",
-    "unicorn coloring book for kids", "farm animals coloring book for toddlers", "ocean animals coloring book for kids",
-    "construction vehicles coloring book", "habit tracker journal", "lined journal"]
-AVENUES["kdp_books"]["stores"] = ["Amazon KDP", "Lulu Bookstore", "Barnes & Noble Press", "IngramSpark", "Your Shopify (printed by Lulu)"]
-MARKETPLACES["kdp_books"] = ["Amazon KDP", "Lulu Bookstore", "Barnes & Noble Press", "IngramSpark", "Shopify (Lulu print)",
-                             "Etsy (printable PDF)", "Teachers Pay Teachers"]
-AVENUES["kdp_books"]["marketplaces"] = MARKETPLACES["kdp_books"]
-AVENUES["kdp_books"]["supply"] = "Amazon KDP prints Amazon orders; Lulu Print API prints every other order after payment"
-AVENUES["digital_products"]["types"] += [
-    "printable kids coloring pages", "preschool tracing worksheets", "kids activity printables", "printable mazes for kids",
-    "printable dot to dot pages"]
-MARKETPLACES["digital_products"] = MARKETPLACES["digital_products"] + ["Teachers Pay Teachers"]
 AVENUES["digital_products"]["marketplaces"] = MARKETPLACES["digital_products"]
 NICHES += ["parents of toddlers", "preschool teachers", "grandparents", "daycare providers", "kindergarten teachers"]

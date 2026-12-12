@@ -3,8 +3,8 @@
 One listing is made once (Shopify / Printify / Gumroad) and then pushed out:
   * marketplace_connect: Shopify Marketplace Connect (free app; first 50 synced orders a month free, then 1%, capped
     at $99/mo) lists Shopify products on Amazon, Walmart, eBay, Target Plus and Etsy. Their orders come back into
-    Shopify, so sales_sync books them (credited to the right site) and Shopify's fulfillment apps (Printify, CJ,
-    Supliful) ship them. No new code path for money or shipping.
+    Shopify, so sales_sync books them (credited to the right site) and Shopify's fulfillment apps (Printify, CJ) ship
+    them. No new code path for money or shipping.
   * printify: Printify publishes a design straight to extra connected shops (eBay, Amazon, Etsy, TikTok Shop,
     Walmart). Set PRINTIFY_EXTRA_SHOPS="ebay:123,tiktok:456" (shop ids from the Printify dashboard).
   * shopify_channel: free Shopify sales channels (TikTok Shop, Facebook & Instagram, Google free listings, Pinterest)
@@ -18,8 +18,7 @@ Nothing public happens without the owner's yes; every site is opt-in once (setup
 import json
 import time
 
-PHYSICAL = {"print_on_demand", "dropshipping", "white_label", "b2b_brokerage", "kdp_books"}   # anything legal that ships
-BOOKS = {"kdp_books"}
+PHYSICAL = {"print_on_demand", "dropshipping", "b2b_brokerage"}   # anything legal that ships
 DIGITAL = {"digital_products", "prompts_and_ai_tools", "online_courses", "stock_assets", "printables_3d_audio",
            "saas_micro_tools"}
 
@@ -33,26 +32,24 @@ SITES = {
              "Free listings each month, final value fee when sold"),
     "Target Plus": ("marketplace_connect", PHYSICAL, "Invite-only: apply, connect in Marketplace Connect once accepted.",
                     "Referral fee"),
-    "TikTok Shop": ("shopify_channel", PHYSICAL | {"kdp_books"}, "Add the TikTok sales channel in Shopify.",
+    "TikTok Shop": ("shopify_channel", PHYSICAL, "Add the TikTok sales channel in Shopify.",
                     "Referral fee"),
-    "Facebook & Instagram Shops": ("meta_catalog", PHYSICAL | {"kdp_books"},
+    "Facebook & Instagram Shops": ("meta_catalog", PHYSICAL,
                                    "Commerce Manager: create a shop + catalog, set META_CATALOG_ID; then connect "
                                    "Marketplace under Settings > Sales channels.", "No Facebook fee (checkout on our link)"),
-    "Facebook Marketplace (personal, with shipping)": ("assist", PHYSICAL | {"kdp_books"},
+    "Facebook Marketplace (personal, with shipping)": ("assist", PHYSICAL,
                                                        "Post the prepared photos + text from the Facebook app; tell "
                                                        "the assistant when it sells.", "10% or $0.80 min per shipped sale"),
-    "Google free listings": ("shopify_channel", PHYSICAL | DIGITAL | BOOKS,
+    "Google free listings": ("shopify_channel", PHYSICAL | DIGITAL,
                              "Add the Google & YouTube channel in Shopify.", "Free"),
-    "Pinterest catalog": ("shopify_channel", PHYSICAL | DIGITAL | BOOKS, "Add the Pinterest app in Shopify.", "Free"),
+    "Pinterest catalog": ("shopify_channel", PHYSICAL | DIGITAL, "Add the Pinterest app in Shopify.", "Free"),
     "Etsy": ("api", PHYSICAL | DIGITAL, "ETSY_* keys (already wired).", "$0.20 listing + fees on sale"),
-    "Printify to eBay/Amazon/TikTok/Walmart": ("printify", {"print_on_demand", "white_label"},
+    "Printify to eBay/Amazon/TikTok/Walmart": ("printify", {"print_on_demand"},
                                               "Connect the shops in Printify, set PRINTIFY_EXTRA_SHOPS.",
                                               "Printify bills only when an order comes"),
     "Amazon Merch on Demand": ("assist", {"print_on_demand"}, "Apply at merch.amazon.com (invite).", "Royalty per sale"),
     "Redbubble / TeePublic / Zazzle": ("assist", {"print_on_demand"}, "Free accounts; upload the prepared designs.",
                                        "Free, they pay a margin"),
-    "Barnes & Noble Press": ("assist", BOOKS, "Free account; upload the same interior + cover.", "Free"),
-    "Draft2Digital (Apple, Kobo, libraries)": ("assist", BOOKS, "Free account for the ebook edition.", "Free"),
     "Teachers Pay Teachers": ("assist", {"digital_products", "online_courses"}, "Free seller account.",
                               "Free plan, fee per sale"),
     "Creative Fabrica / Creative Market": ("assist", {"digital_products", "stock_assets"}, "Apply as a designer.",
@@ -60,19 +57,14 @@ SITES = {
     "Gumroad / Payhip": ("api", DIGITAL, "Already wired.", "Fee per sale"),
     # ---- the home stores and automatic routes that already exist
     "Shopify": ("home", PHYSICAL | DIGITAL, "Home store (SHOPIFY_* keys).", "Shopify plan"),
-    "Amazon KDP": ("home", BOOKS, "Upload task with files (12 min).", "Royalty per sale"),
-    "IngramSpark": ("assist", BOOKS, "Own ISBN; KDP Expanded Distribution off.", "Free upload"),
-    "Lulu": ("api", BOOKS, "LULU_* keys print our own shop's book orders.", "Print cost per order"),
     "Walmart gaps (Assortment Growth)": ("api", {"dropshipping", "b2b_brokerage"},
                                         "WALMART_CLIENT_ID / SECRET; gaps sourced from wholesale, your yes per item.",
                                         "Referral fee only"),
-    "YouTube": ("n8n", {"content_monetization", "affiliate"}, "n8n workflow 4 posts approved videos.", "Free"),
     "TikTok / Reels / Facebook posts": ("n8n", {"content_monetization", "affiliate", "social_commerce_affiliate"},
                                         "n8n workflow 2.", "Free"),
     "Blog / review site (WordPress)": ("api", {"affiliate", "content_monetization", "lead_gen"},
                                        "WORDPRESS_* keys: SEO + review posts.", "Free"),
-    "Own site pages": ("site", {"ai_services", "b2b_brokerage", "service_arbitrage", "saas_micro_tools", "lead_gen",
-                                "kdp_books"}, "MIDAS_PUBLIC_URL pages + sitemap + IndexNow.", "Free"),
+    "Own site pages": ("site", {"ai_services", "b2b_brokerage", "service_arbitrage", "saas_micro_tools", "lead_gen"}, "MIDAS_PUBLIC_URL pages + sitemap + IndexNow.", "Free"),
     "Gumroad Discover": ("api", DIGITAL, "Gumroad products appear in Discover once they sell.", "Fee per sale"),
     "beehiiv / Substack / Whop": ("assist", {"memberships_newsletters", "content_monetization"},
                                   "Issues drafted; you publish (Brevo welcome series runs via n8n).", "Free tiers"),

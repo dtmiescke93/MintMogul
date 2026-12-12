@@ -38,11 +38,9 @@ if str(ROOT) not in sys.path:
 from hq import freebrain, learn  # noqa: E402
 
 UA = {"User-Agent": "Goldloop-scout/1.0 (read-only research; contact: owner)"}
-# every MIDAS product line gets scanned (books are one line of 18): what people type when they want to buy
+# every MIDAS product line gets scanned: what people type when they want to buy
 AVENUE_SEEDS = {
-    "kdp_books": ["coloring book for", "activity book for kids", "journal for", "bible stories for", "islamic books for kids",
-                  "jewish books for kids"],
-    "digital_products": ["printable", "template for", "planner for"],
+    "digital_products": ["template for", "notion template", "spreadsheet template"],
     "printables_3d_audio": ["3d print files", "sound effects for", "stl for"],
     "stock_assets": ["clipart", "svg bundle", "canva templates for"],
     "prompts_and_ai_tools": ["ai prompts for", "chatgpt prompts for", "ai workflow for"],
@@ -58,21 +56,17 @@ AVENUE_SEEDS = {
     "service_arbitrage": ["outsource", "done for you"],
     "lead_gen": ["near me", "quotes for"],
     "b2b_brokerage": ["wholesale supplier for", "bulk"],
-    "content_monetization": ["faceless youtube channel ideas", "niche blog ideas", "faceless documentary channel niche",
-                             "sleep sounds spotify playlist"],
-    "white_label": ["private label coffee", "white label products", "private label candles", "nfc review card"],
+    "content_monetization": ["niche blog ideas", "newsletter niche ideas"],
 }
 AVENUE_SEEDS["print_on_demand"] += ["two word sweatshirt", "personalized blanket", "new mom mug", "sticker pack",
                                      "funny sticker", "greeting card", "birthday card", "thank you card", "postcard set",
                                      "stationery set", "notebook"]
 AVENUE_SEEDS["social_commerce_affiliate"] += ["best buy tiktok shop", "tiktok shop high ticket", "tiktok shop official shop deals"]
 AVENUE_SEEDS["dropshipping"] += ["boring products that sell", "problem solving products"]
-AVENUE_SEEDS["kdp_books"] += ["prayer book for kids", "30 day devotional for kids"]
-AMAZON = {"kdp_books": "stripbooks", "print_on_demand": "aps", "affiliate": "aps", "dropshipping": "aps", "white_label": "aps",
+AMAZON = {"print_on_demand": "aps", "affiliate": "aps", "dropshipping": "aps",
           "social_commerce_affiliate": "aps", "digital_products": "aps"}
 # one scout per product line: its own communities and video topic (seeds above, Amazon alias where it fits)
 LINE_SCOUTS = {
-    "kdp_books": ("Books Scout", ["selfpublish", "KDP", "Parenting", "Teachers"], "kdp coloring and activity books that sell"),
     "digital_products": ("Digital Products Scout", ["Etsy", "EtsySellers", "productivity"], "etsy digital products that sell"),
     "printables_3d_audio": ("3D & Audio Files Scout", ["3Dprinting", "gamedev", "audioengineering"], "selling 3d print files and sound packs"),
     "stock_assets": ("Stock Assets Scout", ["stockphotography", "graphic_design", "canva"], "selling stock assets and canva templates"),
@@ -90,10 +84,9 @@ LINE_SCOUTS = {
     "service_arbitrage": ("Service Arbitrage Scout", ["agency", "smallbusiness"], "service arbitrage with AI"),
     "lead_gen": ("Lead Gen Scout", ["LeadGeneration", "smallbusiness"], "local lead generation business"),
     "b2b_brokerage": ("B2B Brokerage Scout", ["sourcing", "supplychain", "ecommerce"], "b2b sourcing broker"),
-    "content_monetization": ("Content & Channels Scout", ["NewTubers", "PartneredYoutube", "youtubers"], "faceless youtube channel niches"),
-    "white_label": ("White Label Scout", ["privatelabel", "ecommerce", "smallbusiness", "Coffee"], "white label private label products that sell"),
+    "content_monetization": ("Content Sites Scout", ["Blogging", "Newsletters", "juststart"], "niche blog and newsletter ideas"),
 }
-SEEDS = AVENUE_SEEDS["kdp_books"]
+SEEDS = AVENUE_SEEDS["digital_products"]
 SUBS = ["Entrepreneur", "sidehustle", "smallbusiness", "passive_income", "juststart", "Etsy", "SaaS", "freelance",
         "dropship", "selfpublish", "KDP", "printondemand", "Parenting", "Teachers"]
 HN = ["AI agents", "MCP server", "open source LLM", "automation agent", "Show HN tool"]
@@ -130,7 +123,7 @@ def _focus():
 
 
 # ------------------------------------------------------------------------------------------------- scan
-def demand(seeds, avenue="kdp_books"):
+def demand(seeds, avenue="digital_products"):
     """Search suggestions (what people actually type) for one product line: {suggestion: hits}."""
     out = {}
     for sd in seeds:
@@ -286,8 +279,8 @@ def scout_line(av, focus, season, day=None):
             "season": [f"{e['event']} in {e['days_left']} days" for e in season[:3] if av in e["lines"]],
             "selling_now": [t["theme"] for t in focus.get("themes", []) if t.get("avenue") == av]}
     ideas = ideas_from(data, line=av)
-    if not ideas and av == "kdp_books":                          # brain busy: the book line still gets ideas
-        ideas = [dict(t, avenue="kdp_books") for t in _terms(dict(sugg))[:8]]
+    if not ideas and av == "digital_products":                   # brain busy: the digital line still gets ideas
+        ideas = [dict(t, avenue="digital_products") for t in _terms(dict(sugg))[:8]]
     sent = send_demand(ideas, f"scout:{av}")
     day = day or time.strftime("%Y-%m-%d")
     d = learn.KB / "scans" / av

@@ -4,8 +4,10 @@
                          project with billing on, GOOGLE_SEARCH_API_KEY, 5,000 free searches/month, capped at 4,500),
                          then DuckDuckGo and Mojeek (free, no key). google.com itself is never scraped (Google's terms
                          forbid it and it gets blocked).
-    read(url)            any page as clean text: real headless GOOGLE CHROME renders it when Chrome is installed (GitHub's
-                         runners have it), else the r.jina.ai reader (also renders JavaScript), else a plain fetch
+    read(url)            any page as clean text: OBSCURA first (hq/obscura.py: a light headless browser that runs the
+                         page's JavaScript and obeys robots.txt), then headless Google Chrome when installed, then the
+                         r.jina.ai reader, then a plain fetch
+    scan(urls)           many pages at once through Obscura -> {url: text}
     github(q)            GitHub repositories (stars, license, last push) via the public search API
     browse(goal)         research loop: the free brain decides what to search and which pages to read, step by step,
                          and returns findings with sources
@@ -27,20 +29,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from hq import freebrain  # noqa: E402
+from hq import freebrain, obscura, robots  # noqa: E402
 
-UA = {"User-Agent": "Mozilla/5.0 (compatible; Goldloop-research/1.0; read-only)"}
+UA = robots.UA                                               # honest name; robots.txt respected for every page
 _last = [0.0]
 
 
-def _fetch(url, timeout=25, headers=None):
+def _fetch(url, timeout=25, headers=None, api=False):
+    """api=True only for keyed/official JSON APIs (GitHub, HN Algolia). Every page read checks robots.txt first;
+    owner rule: never scan sites that block bots."""
+    if not api and not robots.allowed(url):
+        raise PermissionError(f"{robots.host(url)} blocks bots")
     wait = 1.0 - (time.time() - _last[0])                    # polite: at most one request a second
     if wait > 0:
         time.sleep(wait)
     _last[0] = time.time()
     req = urllib.request.Request(url, headers={**UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:   # noqa: S310 https public pages only (checked by callers)
-        return r.read(3_000_000).decode("utf-8", "replace")
+        page = r.read(3_000_000).decode("utf-8", "replace")
+    if not api and robots.is_block_page(page):
+        robots.block(url)
+        raise PermissionError(f"{robots.host(url)} blocks bots")
+    return page
 
 
 def _strip(h):
@@ -131,42 +141,94 @@ def tavily(q, n=8):
         return []
 
 
-def search(q, n=8):
-    out = google(q, n) or tavily(q, n)
-    if out:
-        return out
+def duckduckgo(q, n=8):
+    out = []
     try:
         page = _fetch("https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": q}))
         for m in re.finditer(r'(?s)class="result__a" href="([^"]+)"[^>]*>(.*?)</a>.*?class="result__snippet"[^>]*>(.*?)</a>', page):
             url = m.group(1)
             if "uddg=" in url:
                 url = urllib.parse.unquote(re.search(r"uddg=([^&]+)", url).group(1))
-            out.append({"title": _strip(m.group(2)), "url": url, "snippet": _strip(m.group(3))})
+            out.append({"title": _strip(m.group(2)), "url": url, "snippet": _strip(m.group(3)), "engine": "duckduckgo"})
     except Exception:
         pass
-    if not out:
-        try:
-            page = _fetch("https://www.mojeek.com/search?" + urllib.parse.urlencode({"q": q}))
-            for m in re.finditer(r'(?s)<a class="title" href="([^"]+)"[^>]*>(.*?)</a>.*?<p class="s">(.*?)</p>', page):
-                out.append({"title": _strip(m.group(2)), "url": m.group(1), "snippet": _strip(m.group(3))})
-        except Exception:
-            pass
+    return out[:n]
+
+
+def mojeek(q, n=8):
+    out = []
+    try:
+        page = _fetch("https://www.mojeek.com/search?" + urllib.parse.urlencode({"q": q}))
+        for m in re.finditer(r'(?s)<a class="title" href="([^"]+)"[^>]*>(.*?)</a>.*?<p class="s">(.*?)</p>', page):
+            out.append({"title": _strip(m.group(2)), "url": m.group(1), "snippet": _strip(m.group(3)), "engine": "mojeek"})
+    except Exception:
+        pass
+    return out[:n]
+
+
+def _keyed(q, n):
+    """Every keyed search API we have (Google, Tavily, Brave, Serper, Exa, Jina) via hq.searchpool, each within its
+    free monthly allowance."""
+    from hq import searchpool
+    return searchpool.search_every(q, n)
+
+
+ENGINES = {"duckduckgo": duckduckgo, "mojeek": mojeek}
+
+
+def _merge(lists, n):
     seen, res = set(), []
-    for r in out:
-        if r["url"].startswith("http") and r["url"] not in seen:
-            seen.add(r["url"])
-            res.append(r)
+    for i in range(max((len(x) for x in lists), default=0)):     # interleave: #1 of each, then #2 of each, ...
+        for lst in lists:
+            if i < len(lst) and str(lst[i].get("url", "")).startswith("http") and lst[i]["url"] not in seen:
+                seen.add(lst[i]["url"])
+                res.append(lst[i])
     return res[:n]
 
 
+def search_all(q, n=20):
+    """Owner: use every search option, skip none. Every engine is asked (keyed APIs within their free caps; page
+    engines only where robots.txt lets bots in) and the results are merged in rank order. -> (results, per-engine counts)"""
+    lists, counts = [], {}
+    try:
+        per = _keyed(q, n)
+    except Exception:
+        per = {}
+    for name, r in per.items():
+        counts[name] = len(r)
+        lists.append(r)
+    for name, fn in ENGINES.items():
+        try:
+            r = fn(q, n) or []
+        except Exception:
+            r = []
+        counts[name] = len(r)
+        lists.append(r)
+    return _merge(lists, n), counts
+
+
+def search(q, n=8):
+    return search_all(q, n)[0]
+
+
 def read(url, chars=12000):
-    if not str(url).startswith(("https://", "http://")):
+    if not robots.allowed(url):                                # never scan a site that blocks bots
         return ""
+    page = obscura.fetch(url, dump="markdown", chars=chars) if obscura.available() else ""
+    if len(page) > 200:                                        # Obscura first: renders JS, obeys robots.txt
+        return page[:chars]
     dom = chrome_dom(url)
+    if robots.is_block_page(dom):
+        robots.block(url)
+        return ""
     if "<body" in dom.lower() and _strip(dom):
         return _strip(dom)[:chars]
     try:
-        return _fetch("https://r.jina.ai/" + url, timeout=45)[:chars]
+        text = _fetch("https://r.jina.ai/" + url, timeout=45, api=True)   # robots.txt of the page was checked above
+        if robots.is_block_page(text):
+            robots.block(url)
+            return ""
+        return text[:chars]
     except Exception:
         try:
             return _strip(_fetch(url))[:chars]
@@ -174,12 +236,25 @@ def read(url, chars=12000):
             return ""
 
 
+def scan(urls, chars=12000):
+    """Read many pages at once (Obscura in parallel; the rest one by one with read())."""
+    urls = [u for u in dict.fromkeys(urls) if str(u).startswith(("https://", "http://"))]
+    urls = [u for u in urls if robots.allowed(u)]               # never scan a site that blocks bots
+    got = obscura.scan(urls, chars=chars) if obscura.available() else {}
+    for u in urls:
+        if u not in got:
+            text = read(u, chars)
+            if text:
+                got[u] = text
+    return got
+
+
 def github(q, n=10, min_stars=20):
     """Public GitHub repo search: name, stars, license, description, last push."""
     try:
         d = json.loads(_fetch("https://api.github.com/search/repositories?" + urllib.parse.urlencode(
             {"q": f"{q} stars:>={min_stars}", "sort": "stars", "order": "desc", "per_page": n}),
-            headers={"Accept": "application/vnd.github+json"}))
+            headers={"Accept": "application/vnd.github+json"}, api=True))
     except Exception:
         return []
     return [{"repo": r["full_name"], "url": r["html_url"], "stars": r["stargazers_count"],
@@ -203,7 +278,7 @@ def recent(topic, days=30):
     try:
         since = int(time.time() - days * 86400)
         d = _j.loads(_fetch("https://hn.algolia.com/api/v1/search?" + urllib.parse.urlencode(
-            {"query": topic, "tags": "story", "numericFilters": f"created_at_i>{since}"})))
+            {"query": topic, "tags": "story", "numericFilters": f"created_at_i>{since}"}), api=True))
         out["hn"] = [{"title": h["title"], "points": h.get("points", 0),
                       "url": h.get("url") or f"https://news.ycombinator.com/item?id={h['objectID']}"} for h in d.get("hits", [])[:8]]
     except Exception:

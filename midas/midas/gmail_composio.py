@@ -109,6 +109,12 @@ def send(to, subject, body, opener=None):
     """Returns (ok, detail). opener is for tests."""
     if not ready():
         return False, "Gmail via Composio not set up (COMPOSIO_CONNECT_KEY)"
+    if opener is None:                     # humanizer gate on every email we send (tests pass an opener and skip it)
+        try:
+            from . import voice
+            body = voice.public(body, "email", keep="Keep the address, STOP and unsubscribe lines exactly.")
+        except Exception:
+            pass
     if config.secret("COMPOSIO_CONNECT_KEY"):
         try:
             return _send_connect(config.secret("COMPOSIO_CONNECT_KEY"), to, subject, body, opener)
@@ -132,3 +138,25 @@ def send(to, subject, body, opener=None):
         return False, f"Composio Gmail error: {str(e)[:200]}"
     ok = bool(d.get("successful", d.get("success", False)))
     return ok, "sent via Gmail (Composio)" if ok else str(d.get("error") or d)[:200]
+
+
+def find_tools(use_case, opener=None):
+    """Which Composio actions can do this (e.g. "reply to a Facebook comment"). Returns (ok, list of slugs + what they need)."""
+    key = config.secret("COMPOSIO_CONNECT_KEY")
+    if not key:
+        return False, "COMPOSIO_CONNECT_KEY not set"
+    try:
+        post, rpc = _mcp(key, opener)
+        rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "midas", "version": "1"}})
+        try:
+            post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except Exception:  # noqa: BLE001
+            pass
+        res = rpc("tools/call", {"name": "COMPOSIO_SEARCH_TOOLS", "arguments": {"queries": [{"use_case": use_case[:300]}]}})
+        text = " ".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
+        try:
+            return True, json.loads(text)
+        except ValueError:
+            return True, text[:6000]
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)[:300]

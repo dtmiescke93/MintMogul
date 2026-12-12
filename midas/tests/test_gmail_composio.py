@@ -82,3 +82,22 @@ def test_execute_generic_tool(monkeypatch):
 
     ok, data = gmail_composio.execute("PINTEREST_LIST_BOARDS", {"page_size": 5}, opener=opener)
     assert ok and data["items"][0]["id"] == "123"
+
+
+def test_dashboard_password_alias_and_minimum_length(monkeypatch):
+    from midas import server
+    monkeypatch.setattr(server.config, "load_secrets", lambda: {})
+    monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.setenv("MIDAS_DASHBOARD_PASSWORD", "short")
+    assert server._dashboard_password() == ""                 # too short -> stays private, never opens weakly
+    monkeypatch.setenv("MIDAS_DASHBOARD_PASSWORD", "a-long-enough-pass")
+    assert server._dashboard_password() == "a-long-enough-pass"
+
+
+def test_rate_table_is_pruned():
+    from midas import server
+    server._HITS.clear()
+    for i in range(5100):
+        server._HITS[f"10.0.{i}"] = [0.0]
+    server._rate_ok("1.2.3.4")
+    assert len(server._HITS) < 100

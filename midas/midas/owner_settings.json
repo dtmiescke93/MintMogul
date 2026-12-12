@@ -1,10 +1,10 @@
 {
-  "_note": "Owner's non-secret business settings. GitHub secrets / server env with the same name override these.",
+  "_note": "Owner's non-secret business settings. GitHub secrets / server env with the same name override these. Phone and street address live only in GitHub secrets (RE_PHONE, BUSINESS_ADDRESS). STORE_BRAND is the public shop brand (products, catalog, posts); kids' books keep Wigglebee Books.",
   "BRAND_NAME": "MintMogul",
   "RE_COMPANY": "Northgate Property Group",
   "RE_SIGNER": "Dylan Miescke",
-  "RE_PHONE": "(920) 517-6059",
-  "BUSINESS_ADDRESS": "13 N Henninger St, Mayville, WI 53050",
   "FROM_EMAIL": "midas.rep2026@gmail.com",
-  "PRINTIFY_SHOP_ID": "29953818"
+  "PRINTIFY_SHOP_ID": "29953818",
+  "STORE_BRAND": "Northvale Supply Co",
+  "AMAZON_ASSOC_TAG": "northvalesupp-20"
 }

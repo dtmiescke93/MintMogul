@@ -1,0 +1,57 @@
+name: backup-offsite
+# Nightly: copy MIDAS's latest database snapshot OFF the Oracle server, encrypted, into this private repo's
+# Actions storage (kept 30 days). If the server dies, nothing is lost. Skips quietly until the server exists.
+# Encryption key: BACKUP_PASSPHRASE secret (falls back to MINTMOGUL_OWNER_TOKEN). Restore: download the
+# artifact, then: openssl enc -d -aes-256-cbc -pbkdf2 -in backup.tar.gz.enc -out backup.tar.gz
+on:
+  schedule:
+    - cron: "17 9 * * *"        # ~3:17am Wisconsin time
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HOST: ${{ secrets.ORACLE_HOST }}
+      USER_NAME: ${{ secrets.ORACLE_USER || 'ubuntu' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the server
+        if: env.HOST == ''
+        env:
+          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+          OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+        run: |
+          [ -n "$OCI_CONFIG" ] || exit 0
+          .github/scripts/oci_login.sh
+          T=$(grep -m1 '^ *tenancy' ~/.oci/config | cut -d= -f2 | tr -d ' ')
+          export OCI_CLI_REGION=$(grep -m1 '^ *region' ~/.oci/config | cut -d= -f2 | tr -d ' ')
+          id=$(oci compute instance list -c "$T" --display-name midas --lifecycle-state RUNNING --query 'data[0].id' --raw-output 2>/dev/null || true)
+          [[ "$id" == ocid1.* ]] || { echo "No server yet; nothing to back up."; exit 0; }
+          ip=$(oci compute instance list-vnics --instance-id "$id" --query 'data[0]."public-ip"' --raw-output)
+          echo "HOST=$ip" >> "$GITHUB_ENV"
+      - name: Copy + encrypt the latest snapshot
+        id: copy
+        env:
+          KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE || secrets.MINTMOGUL_OWNER_TOKEN }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then echo "No server yet; nothing to back up."; exit 0; fi
+          [ -n "$PASS" ] || { echo "::error::Add BACKUP_PASSPHRASE (or MINTMOGUL_OWNER_TOKEN) so backups are encrypted"; exit 1; }
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          ssh -i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 "$USER_NAME@$HOST" \
+            'sudo docker exec mintmogul sh -c "cat /data/backups/latest.tar.gz"' > backup.tar.gz
+          rm -f ~/.ssh/k
+          [ -s backup.tar.gz ] || { echo "::error::Server reachable but no snapshot yet (MIDAS makes one nightly)"; exit 1; }
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -in backup.tar.gz -out backup.tar.gz.enc
+          rm -f backup.tar.gz
+          echo "made=yes" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.copy.outputs.made == 'yes'
+        with:
+          name: midas-backup-${{ github.run_id }}
+          path: backup.tar.gz.enc
+          retention-days: 30
