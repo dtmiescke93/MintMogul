@@ -377,6 +377,15 @@ class Engine:
                 db.update("opportunities", opp["id"], data=d0)
             for note in board_notes:
                 db.log("info", "board", f"'{opp['title'][:60]}': {note}")
+        od0 = jd(opp)
+        if opp["avenue"] in ("dropshipping", "b2b_brokerage", "social_commerce_affiliate") and not (
+                od0.get("upc") or od0.get("gtin") or (od0.get("walmart_gap") or {}).get("gtin")):
+            # Owner 2026-12-12: physical goods are listed only from a real catalog item (distributor feed + Walmart
+            # match, by UPC), with that item's own name and description, and fully automatic (restock.py).
+            # An idea without a real product behind it is not listed under a made-up name.
+            db.update("opportunities", opp["id"], status="skipped",
+                      reason="physical goods list only from your distributors' catalogs (real UPC, real name)")
+            return None
         price = opp["est_price"] or 19
         if opp["avenue"] == "affiliate" and opp["est_margin"]:
             price = round(opp["est_price"] / max(0.05, opp["est_margin"]), 2)

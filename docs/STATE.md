@@ -121,3 +121,10 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 - Owner items for this to run: a distributor account added under Your suppliers (feed + order email);
   WALMART_CLIENT_ID/SECRET; eBay keys working (its app token returns 401: finish the deletion-notification page);
   Amazon SP keys later. Social posting stays off per platform until the owner says to turn it on.
+- Owner rule 2026-12-12: product names and descriptions are never made up for goods made by someone else. Walmart's
+  catalog name first, then the distributor's own (restock.source_text). Description: the distributor's text, else
+  Walmart's (HTML tags removed, words unchanged). Cut to a store's length only at a word break (fit_title). Walmart
+  and Amazon offers sit on the existing catalog page (their own text). creative.listing_copy returns the source text
+  for resale avenues with no LLM. Dropship *ideas* with no real UPC are skipped (no manual "link in CJ" step any more):
+  physical goods come only from distributor feeds via restock, fully automatic. eBay/Amazon cross-list failures retry
+  every 6 h (5 tries).

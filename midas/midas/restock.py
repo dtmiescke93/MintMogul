@@ -37,6 +37,7 @@ import functools
 import io
 import json
 import threading
+import re
 import time
 
 # One lock for the target list (kept in one setting): the engine, the console and the assistant can all touch it, so
@@ -81,13 +82,39 @@ GATED = {"apple", "nike", "adidas", "pantene", "samsung", "sony", "lego", "disne
          "garmin", "ray-ban", "oakley", "hydro flask", "owala", "lululemon", "the ordinary", "mattel", "hasbro"}
 FIELD_ALIASES = {
     "upc": ("upc", "upc_code", "gtin", "barcode", "ean", "UPC", "GTIN"),
-    "title": ("title", "name", "product_name", "item_name", "description", "Title", "Name"),
+    "title": ("title", "name", "product_name", "item_name", "Title", "Name", "description"),
+    "description": ("long_description", "product_description", "description", "short_description", "features",
+                    "Description", "Long Description"),
+    "image": ("image", "image_url", "main_image", "image1", "picture", "Image", "Image URL"),
     "brand": ("brand", "manufacturer", "brand_name", "Brand", "Manufacturer"),
     "cost": ("cost", "wholesale", "wholesale_price", "price", "dropship_price", "your_price", "Cost", "Price"),
     "stock": ("stock", "qty", "quantity", "inventory", "available", "qty_available", "Stock", "Quantity"),
     "ship": ("ship", "shipping", "shipping_cost", "dropship_fee", "Shipping"),
     "msrp": ("msrp", "map", "retail", "retail_price", "MSRP", "MAP"),
 }
+
+
+def _plain(html):
+    """Walmart's own description text with its HTML tags and entities removed (words unchanged)."""
+    import html as _h
+    return " ".join(_h.unescape(re.sub(r"<[^>]+>", " ", str(html or ""))).split())[:4000]
+
+
+def source_text(t):
+    """The exact product name and description to list with: Walmart's catalog text when Walmart has the item,
+    else the distributor's own. Never written or reworded by MIDAS (owner rule 2026-12-12)."""
+    title = t.get("walmart_title") or t.get("title") or ""
+    desc = t.get("description") or t.get("walmart_description") or title
+    return title, desc
+
+
+def fit_title(title, n=80):
+    """Shorten a real title to a store's length limit at a word break; never adds or changes words."""
+    title = " ".join(str(title).split())
+    if len(title) <= n:
+        return title
+    cut = title[:n + 1].rsplit(" ", 1)[0].rstrip(" ,-/|(")
+    return cut or title[:n]
 
 
 def _f(v, d=0.0):
@@ -151,7 +178,10 @@ def load_feed(sup, get=None):
         upc = upc_norm(_pick(r, "upc"))
         if not upc:
             continue
-        out.append({"upc": upc, "title": str(_pick(r, "title") or "")[:160], "brand": str(_pick(r, "brand") or ""),
+        title = " ".join(str(_pick(r, "title") or "").split())
+        desc = " ".join(str(_pick(r, "description") or "").split())
+        out.append({"upc": upc, "title": title[:200], "brand": str(_pick(r, "brand") or ""),
+                    "description": "" if desc == title else desc[:4000], "image": str(_pick(r, "image") or ""),
                     "cost": _f(_pick(r, "cost")), "stock": int(_f(_pick(r, "stock"))),
                     "ship": _f(_pick(r, "ship"), sup.get("ship", 6.0)), "msrp": _f(_pick(r, "msrp")),
                     "supplier": sup["name"]})
@@ -198,7 +228,9 @@ class WalmartIO:
                 "low_stock": st in ("limited supply", "last few items", "low stock", "limited"),
                 "price": _f(it.get("salePrice")), "msrp": _f(it.get("msrp")), "item_id": it.get("itemId"),
                 "title": it.get("name") or "", "reviews": int(_f(it.get("numReviews"))),
-                "rating": _f(it.get("customerRating"))}
+                "rating": _f(it.get("customerRating")),
+                "description": _plain(it.get("longDescription") or it.get("shortDescription") or ""),
+                "image": it.get("largeImage") or it.get("mediumImage") or ""}
 
 
     def search(self, query, n=25, get=None):
@@ -367,7 +399,9 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
             ok, why, plan = evaluate(it, wal, db, sups.get(name, {}), hot)
             seen.add(it["upc"])
             if ok:
-                q.append({**it, "walmart_item_id": wal.get("item_id"), **plan, "status": "queued", "ts": time.time()})
+                q.append({**it, "walmart_item_id": wal.get("item_id"), "walmart_title": wal.get("title") or "",
+                          "walmart_description": wal.get("description") or "",
+                          "image": it.get("image") or wal.get("image") or "", **plan, "status": "queued", "ts": time.time()})
                 added += 1
     q.sort(key=rank)
     db.set_setting("restock_targets", q[:QUEUE_MAX])
@@ -549,25 +583,37 @@ def cross_list(db, limit=50, eb=None, am=None):
     am = am or connectors.get("amazon_sp")
     q = db.get_setting("restock_targets") or []
     done = {"ebay": 0, "amazon": 0}
+    now = time.time()
+
+    def _due(t, ch):          # a failed try is retried every 6 hours, 5 tries at most, then it waits for the owner
+        return not t.get(f"{ch}_error") or (t.get(f"{ch}_tries", 0) < 5 and now - t.get(f"{ch}_err_ts", 0) > 6 * 3600)
+
+    def _fail(t, ch, msg):
+        t.update({f"{ch}_error": str(msg)[:160], f"{ch}_err_ts": now, f"{ch}_tries": t.get(f"{ch}_tries", 0) + 1})
+
     for t in [t for t in q if t.get("status") == "listed" and t.get("feed_ok") and t.get("qty", 0) > 0][:limit]:
-        if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and not t.get("ebay_error"):
-            try:
-                r = eb.list_by_upc(t["sku"], t["upc"], t.get("title") or t["upc"], t["price"], t["qty"], t.get("image"))
-                t.update(ebay_offer=r["offer_id"], ebay_listing=r.get("listing_id"))
-                done["ebay"] += 1
-            except Exception as e:  # noqa: BLE001
-                t["ebay_error"] = str(e)[:160]
-        if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and not t.get("amazon_error"):
-            try:
+        if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and _due(t, "ebay"):
+            ti, de = source_text(t)
+            if not ti:
+                _fail(t, "ebay", "no product name from Walmart or the distributor; not listed")
+            else:
+                try:
+                    r = eb.list_by_upc(t["sku"], t["upc"], fit_title(ti), t["price"], t["qty"], t.get("image"), de)
+                    t.update(ebay_offer=r["offer_id"], ebay_listing=r.get("listing_id"), ebay_error=None)
+                    done["ebay"] += 1
+                except Exception as e:  # noqa: BLE001
+                    _fail(t, "ebay", e)
+        if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and _due(t, "amazon"):
+            try:          # offer on Amazon's existing page: Amazon's own title and description, nothing written by us
                 asin = am.asin_for_upc(t["upc"])
                 if not asin:
-                    t["amazon_error"] = "no Amazon page for this UPC"
+                    _fail(t, "amazon", "no Amazon page for this UPC")
                 else:
                     am.create_offer(t["sku"], asin, t["price"], t["qty"])
-                    t.update(amazon_sku=t["sku"], asin=asin)
+                    t.update(amazon_sku=t["sku"], asin=asin, amazon_error=None)
                     done["amazon"] += 1
             except Exception as e:  # noqa: BLE001
-                t["amazon_error"] = str(e)[:160]
+                _fail(t, "amazon", e)
     db.set_setting("restock_targets", q)
     if done["ebay"] or done["amazon"]:
         db.log("info", "restock", f"cross-listed: {done['ebay']} on eBay, {done['amazon']} on Amazon")

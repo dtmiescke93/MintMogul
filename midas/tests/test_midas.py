@@ -576,7 +576,10 @@ def test_physical_supplier_lines_never_sell_before_a_supplier_is_linked(tmp_path
     real = config.all_settings
     monkeypatch.setattr(config, "all_settings", lambda d: {**real(d), "mode": "live", "board_enabled": False})
     eng.offline = True
-    oid = db.insert("opportunities", title="Test dropshipping", avenue="dropshipping", niche="", score=.7, est_price=25, status="queued")
+    idea = db.insert("opportunities", title="Made-up gadget", avenue="dropshipping", niche="", score=.7, est_price=25, status="queued")
+    assert eng.launch(db.one("SELECT * FROM opportunities WHERE id=?", (idea,))) is None   # no real UPC: never listed
+    oid = db.insert("opportunities", title="Test dropshipping", avenue="dropshipping", niche="", score=.7, est_price=25,
+                    status="queued", data={"upc": "012345678905"})
     pid = eng.launch(db.one("SELECT * FROM opportunities WHERE id=?", (oid,)))
     assert db.one("SELECT channel FROM products WHERE id=?", (pid,))["channel"] == "awaiting-supplier"
     pid = db.one("SELECT id FROM products WHERE avenue='dropshipping'")["id"]

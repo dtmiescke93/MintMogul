@@ -118,7 +118,9 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
     db = dbm.DB(str(tmp_path / "x.db"))
     monkeypatch.setattr(sellsites, "on", lambda name, db=None: True)
     db.set_setting("restock_targets", [
-        {"upc": "1", "sku": "rs-1", "status": "listed", "feed_id": "F1", "title": "Lamp", "price": 20, "qty": 5},
+        {"upc": "1", "sku": "rs-1", "status": "listed", "feed_id": "F1", "title": "LAMP-DESK BLK",
+         "walmart_title": "Mainstays 18 inch Black Metal Desk Lamp with Flexible Neck", "description": "Distributor text.",
+         "price": 20, "qty": 5},
         {"upc": "2", "sku": "rs-2", "status": "listed", "feed_id": "F2", "title": "Bad", "price": 20, "qty": 5}])
 
     class WM:
@@ -129,7 +131,11 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
 
     class EB:
         def configured(self): return True
-        def list_by_upc(self, sku, upc, title, price, qty, image=None): return {"offer_id": "O1", "listing_id": "L1"}
+        sent = {}
+
+        def list_by_upc(self, sku, upc, title, price, qty, image=None, description=""):
+            self.sent.update(title=title, description=description)
+            return {"offer_id": "O1", "listing_id": "L1"}
 
     class AM:
         def configured(self): return True
@@ -138,7 +144,10 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
     assert restock.verify(db, WM()) == {"accepted": 1, "rejected": 1}
     t = {x["upc"]: x for x in db.get_setting("restock_targets")}
     assert t["2"]["status"] == "error" and "brand not approved" in t["2"]["error"]
-    assert restock.cross_list(db, eb=EB(), am=AM()) == {"ebay": 1, "amazon": 1}
+    eb = EB()
+    assert restock.cross_list(db, eb=eb, am=AM()) == {"ebay": 1, "amazon": 1}
+    # Walmart's exact name (cut at a word to eBay's 80), the distributor's own description: nothing made up
+    assert eb.sent == {"title": "Mainstays 18 inch Black Metal Desk Lamp with Flexible Neck", "description": "Distributor text."}
     t = {x["upc"]: x for x in db.get_setting("restock_targets")}
     assert t["1"]["ebay_offer"] == "O1" and t["1"]["asin"] == "B00X" and "ebay_offer" not in t["2"]
 
@@ -158,3 +167,30 @@ def test_owner_adds_edits_tests_pauses_and_removes_a_supplier(tmp_path, monkeypa
     assert hub.supplier_action(db, "pause", {"name": "Kole"})["supplier"]["paused"] is True
     assert fulfill.sources(db, "1") == []                                          # paused suppliers get no orders
     assert hub.supplier_action(db, "delete", {"name": "Kole"})["ok"] and hub.suppliers_view(db)["suppliers"] == []
+
+
+def test_listing_text_is_the_real_products_never_invented(tmp_path):
+    from midas import creative, restock
+    long = "Brand X Stainless Steel Insulated Water Bottle with Straw Lid and Carry Handle, 40 oz, Midnight Blue Color"
+    cut = restock.fit_title(long)
+    assert len(cut) <= 80 and long.startswith(cut) and long[len(cut)] in " ,"
+    assert restock.source_text({"title": "DIST NAME", "walmart_title": "Walmart Name"})[0] == "Walmart Name"
+    assert restock.source_text({"title": "DIST NAME", "walmart_title": ""}) == ("DIST NAME", "DIST NAME")
+    assert restock._plain("<p>Keeps drinks cold&nbsp;24 hours.</p><ul><li>BPA free</li></ul>") == \
+        "Keeps drinks cold 24 hours. BPA free"
+    p = {"name": "Mainstays Desk Lamp", "avenue": "dropshipping", "niche": "walmart_gap",
+         "data": {"walmart_gap": {"title": "Mainstays Desk Lamp", "description": "Walmart's description."}}}
+    out = creative.listing_copy(p, offline=False)          # no LLM call for goods made by someone else
+    assert out["title"] == "Mainstays Desk Lamp" and out["description"] == "Walmart's description."
+
+
+def test_ideas_without_a_real_product_are_not_listed(tmp_path):
+    from midas.engine import Engine
+    db = dbm.DB(str(tmp_path / "x.db"))
+    e = Engine(db, lab=True)
+    oid = db.insert("opportunities", title="Ergonomic Posture Corrector Pro", avenue="dropshipping", niche="health",
+                    status="queued", est_price=30, est_cost=8, score=0.9)
+    assert e.launch(dict(db.one("SELECT * FROM opportunities WHERE id=?", (oid,)))) is None
+    o = db.one("SELECT status, reason FROM opportunities WHERE id=?", (oid,))
+    assert o["status"] == "skipped" and "real UPC" in o["reason"]
+    assert db.one("SELECT COUNT(*) n FROM products")["n"] == 0

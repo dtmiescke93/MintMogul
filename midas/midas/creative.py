@@ -83,8 +83,31 @@ def _template_creatives(product, n, rng=None, platform=None, angle=None):
     return res
 
 
+RESALE = {"dropshipping", "b2b_brokerage", "affiliate", "social_commerce_affiliate", "walmart_gap"}
+
+
+def source_listing(product):
+    """Goods made by someone else keep their real name and description: Walmart's catalog text or the
+    distributor's own, word for word (owner rule 2026-12-12). Nothing is written or reworded."""
+    d = product.get("data") or {}
+    if isinstance(d, str):
+        import json as _j
+        try:
+            d = _j.loads(d or "{}")
+        except ValueError:
+            d = {}
+    src = d.get("walmart_gap") or d.get("source") or {}
+    title = src.get("walmart_title") or src.get("title") or product["name"]
+    desc = src.get("description") or src.get("walmart_description") or d.get("source_description") or title
+    return {"title": title, "description": desc, "source_text": True,
+            "tags": [w for w in title.lower().split() if len(w) > 3][:13]}
+
+
 def listing_copy(product, offline=False):
-    """Store listing: title, description, tags. LLM with template fallback."""
+    """Store listing: title, description, tags. Own products: LLM with template fallback. Resold goods: the
+    source's exact text (source_listing)."""
+    if product.get("avenue") in RESALE or product.get("niche") == "walmart_gap":
+        return source_listing(product)
     d = None
     prompt = f"""Write a store listing for "{product['name']}" for {product.get('niche')}. Avenue: {product['avenue']}.
 Return JSON {{"title":"<=80 chars, SEO","description":"benefit-led, 120-200 words, honest","tags":["13 tags"]}}"""
