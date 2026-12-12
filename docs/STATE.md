@@ -128,3 +128,19 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
   for resale avenues with no LLM. Dropship *ideas* with no real UPC are skipped (no manual "link in CJ" step any more):
   physical goods come only from distributor feeds via restock, fully automatic. eBay/Amazon cross-list failures retry
   every 6 h (5 tries).
+
+## Stock: never oversell (2026-12-12)
+- midas/midas/stock.py, engine job "stock" every 15 min + after every order pass (fulfill.sync_after_orders):
+  refresh (each distributor feed on its own; a failing feed keeps its numbers 3 h, then counts as 0 + Needs-you alert;
+  items dropped from a feed -> 0; paused/removed distributors -> 0) -> detail (best distributor stock minus orders placed
+  after that feed was read, minus orders taken but not placed) -> allocate (under MIN_STOCK -> 0; else
+  sellable - BUFFER split across the stores the item is on, each capped at MAX_OFFER_QTY: stores together can't
+  oversell) -> push (only changes, lowering first, 1000 per run, failures retried) -> check (hourly read-back of
+  each store's real count via get_inventory/get_quantity; higher than set -> fixed + logged in stock_events).
+- Tables: store_qty (upc, channel, qty set, seen, err), stock_events (30 days); orders.placed_ts (auto-added).
+- fulfill.sources routes with the same numbers; a distributor refusing an order (out of stock, etc.) -> its count 0
+  and every store lowered at once (stock.out_of_stock). place() no longer decrements supplier_stock itself.
+- restock.sync now = stock.refresh + stock.push (+ market/autotune); cross_list lists a new store with its share only.
+- Console: Stock page (distributor -> sold-not-shipped -> can sell -> each store, feed health, recent changes,
+  Update now / Check stores). Ask MIDAS: orders tool actions stock, stock_sync. API: GET /api/hub/stock,
+  POST /api/hub/stock/action {sync|check}.

@@ -117,6 +117,8 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
     from midas import restock, sellsites
     db = dbm.DB(str(tmp_path / "x.db"))
     monkeypatch.setattr(sellsites, "on", lambda name, db=None: True)
+    db.set_setting("suppliers", [{"name": "S"}])
+    fulfill.remember_stock(db, {"S": [{"upc": "1", "stock": 60}, {"upc": "2", "stock": 60}]})
     db.set_setting("restock_targets", [
         {"upc": "1", "sku": "rs-1", "status": "listed", "feed_id": "F1", "title": "LAMP-DESK BLK",
          "walmart_title": "Mainstays 18 inch Black Metal Desk Lamp with Flexible Neck", "description": "Distributor text.",

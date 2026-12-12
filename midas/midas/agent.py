@@ -167,6 +167,14 @@ def t_orders(action="list", id=0, tracking="", carrier="", **_):
     db = get_db()
     if action == "run":
         return fulfill.tick(db)
+    if action == "stock":                    # every item: distributor stock, sold-not-shipped, what each store shows
+        from . import stock
+        v = stock.view(db, 60)
+        return {"counts": v["counts"], "feeds": v["feeds"], "items": [{k: i[k] for k in ("title", "upc", "state", "why",
+                "sellable", "reserved", "total")} | {"stores": {c: x["set"] for c, x in i["stores"].items()}} for i in v["items"]]}
+    if action == "stock_sync":
+        from . import stock
+        return {"feeds": stock.refresh(db), "push": stock.push(db), "check": stock.check(db)}
     if action == "tracking":
         return fulfill.add_tracking(db, int(id), carrier or fulfill.find_tracking(tracking)[0] or "Other", tracking)
     if action == "retry":
@@ -1155,7 +1163,8 @@ TOOLS = {
     "act": (t_act, "do it now in the owner's connected apps when he asks: post (facebook/instagram/x/pinterest) | email | find (what can do X) | run (any app action: reply, comment, DM, like, follow...)",
             {"action": "post|email|find|run", "platform": "str", "text": "str", "image_url": "str", "link": "str", "to": "str",
              "subject": "str", "use_case": "str", "slug": "str", "args": "object"}),
-    "orders": (t_orders, "marketplace orders: list | tracking (id, tracking) | retry (id) | run (a full pass now)",
+    "orders": (t_orders, "marketplace orders: list | tracking (id, tracking) | retry (id) | run (a full pass now) | stock (every item's "
+               "distributor stock and what each store shows) | stock_sync (re-read feeds, update and check every store now)",
                {"action": "list|tracking|retry|run", "id": "order row id", "tracking": "str", "carrier": "str"}),
     "owner": (t_owner, "the owner's controls (only when he asks): settings | set any setting | price (set a product's price exactly, no clamp) | pause | resume",
               {"action": "settings|set|price|listing|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),

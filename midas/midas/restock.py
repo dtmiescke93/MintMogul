@@ -453,34 +453,12 @@ def sync(db, wm=None, feeds=None):
     live = [t for t in q if t["status"] == "listed"]
     if not live or not (wm and wm.configured() and hasattr(wm, "set_inventory")):
         return {"synced": 0}
-    sups = {s["name"]: s for s in suppliers(db)}
-    feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
-    try:
-        from . import fulfill
-        fulfill.remember_stock(db, feeds)            # orders route to whichever supplier has it right now
-    except Exception as e:  # noqa: BLE001
-        db.log("warn", "restock", f"supplier stock snapshot failed: {str(e)[:120]}")
-    # the best stock across every supplier that carries the item (not just the one it was matched with)
-    stock = {}
-    for items in feeds.values():
-        for i in items:
-            if i["upc"] not in stock or i["stock"] > stock[i["upc"]]["stock"]:
-                stock[i["upc"]] = i
-    n = 0
-    others = []
-    for t in live:
-        it = stock.get(t["upc"])
-        qty = 0 if not it or it["stock"] < MIN_STOCK or t.get("loss_paused") else max(0, min(MAX_OFFER_QTY, it["stock"] - BUFFER))
-        if qty != t.get("qty"):
-            try:
-                wm.set_inventory(t["sku"], qty)
-                t["qty"] = qty
-                n += 1
-                others.append(t)
-            except Exception as e:  # noqa: BLE001
-                db.log("warn", "restock", f"stock update failed for {t['sku']}: {str(e)[:120]}")
-    _push_others(db, others)
-    db.set_setting("restock_targets", q)
+    from . import stock
+    stock.refresh(db, feeds)                 # every distributor's feed (a failing one can't break the others)
+    st = stock._stores()
+    st["walmart"] = wm
+    r = stock.push(db, stores=st)            # every store: distributor stock - reserved, split, lowering first
+    n = r["lowered"] + r["raised"]
     m = market(db, wm)
     tuned = autotune(db, wm)
     return {"synced": n, "repriced": m.get("repriced", 0) + tuned.get("repriced", 0)}
@@ -575,6 +553,13 @@ def verify(db, wm=None):
     return {"accepted": ok, "rejected": bad}
 
 
+def _share(db, t, new):
+    """What a store that's about to list this item may show: its part of the split, never the whole stock."""
+    from . import stock
+    chans = list(dict.fromkeys(stock._channels(t) + [new]))
+    return stock.allocate(stock.detail(db, t["upc"])["sellable"], chans).get(new, 0)
+
+
 @_locked
 def cross_list(db, limit=50, eb=None, am=None):
     """Accepted Walmart matches also go on eBay and Amazon (same SKU rs-<UPC>, same price, same stock)."""
@@ -592,13 +577,15 @@ def cross_list(db, limit=50, eb=None, am=None):
         t.update({f"{ch}_error": str(msg)[:160], f"{ch}_err_ts": now, f"{ch}_tries": t.get(f"{ch}_tries", 0) + 1})
 
     for t in [t for t in q if t.get("status") == "listed" and t.get("feed_ok") and t.get("qty", 0) > 0][:limit]:
+        if not t.get("ebay_offer") and _share(db, t, "ebay") <= 0 and not t.get("amazon_sku") and _share(db, t, "amazon") <= 0:
+            continue                         # too little stock to split onto another store
         if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and _due(t, "ebay"):
             ti, de = source_text(t)
             if not ti:
                 _fail(t, "ebay", "no product name from Walmart or the distributor; not listed")
             else:
                 try:
-                    r = eb.list_by_upc(t["sku"], t["upc"], fit_title(ti), t["price"], t["qty"], t.get("image"), de)
+                    r = eb.list_by_upc(t["sku"], t["upc"], fit_title(ti), t["price"], _share(db, t, "ebay"), t.get("image"), de)
                     t.update(ebay_offer=r["offer_id"], ebay_listing=r.get("listing_id"), ebay_error=None)
                     done["ebay"] += 1
                 except Exception as e:  # noqa: BLE001
@@ -609,13 +596,15 @@ def cross_list(db, limit=50, eb=None, am=None):
                 if not asin:
                     _fail(t, "amazon", "no Amazon page for this UPC")
                 else:
-                    am.create_offer(t["sku"], asin, t["price"], t["qty"])
+                    am.create_offer(t["sku"], asin, t["price"], _share(db, t, "amazon"))
                     t.update(amazon_sku=t["sku"], asin=asin, amazon_error=None)
                     done["amazon"] += 1
             except Exception as e:  # noqa: BLE001
                 _fail(t, "amazon", e)
     db.set_setting("restock_targets", q)
     if done["ebay"] or done["amazon"]:
+        from . import stock
+        stock.push(db, upcs=[t["upc"] for t in q if t.get("ebay_offer") or t.get("amazon_sku")])   # re-split
         db.log("info", "restock", f"cross-listed: {done['ebay']} on eBay, {done['amazon']} on Amazon")
     return done
 

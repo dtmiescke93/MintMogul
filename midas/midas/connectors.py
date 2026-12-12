@@ -475,6 +475,12 @@ class Walmart(Connector):
         return _req("PUT", self.API + f"/inventory?sku={urllib.parse.quote(str(sku))}", self._h(),
                     {"sku": str(sku), "quantity": {"unit": "EACH", "amount": int(quantity)}})
 
+    def get_inventory(self, sku):
+        """How many Walmart is showing buyers right now for this SKU (None if Walmart doesn't know it)."""
+        r = _req("GET", self.API + f"/inventory?sku={urllib.parse.quote(str(sku))}", self._h()) or {}
+        q = (r.get("quantity") or {}).get("amount")
+        return None if q is None else int(q)
+
     def set_price(self, sku, price):
         """Change one offer's price (PUT /price)."""
         return _req("PUT", self.API + "/price", self._h(),
@@ -709,6 +715,12 @@ class EBay(Connector):
             "shippedDate": _t.strftime("%Y-%m-%dT%H:%M:%S.000Z", _t.gmtime()),
             "shippingCarrierCode": carrier.upper().replace(" ", "_"), "trackingNumber": tracking})
 
+    def get_quantity(self, sku):
+        """The quantity eBay has for this SKU (inventory item), None if unknown."""
+        r = _req("GET", self.API + f"/sell/inventory/v1/inventory_item/{urllib.parse.quote(str(sku))}", self._h()) or {}
+        q = ((r.get("availability") or {}).get("shipToLocationAvailability") or {}).get("quantity")
+        return None if q is None else int(q)
+
     def set_quantities(self, items):
         """[{sku, offer_id?, quantity, price?}] in batches of 25 (bulk_update_price_quantity)."""
         done = 0
@@ -797,6 +809,13 @@ class AmazonSP(Connector):
         r = _req("GET", self.API + f"/catalog/2022-04-01/items?identifiers={urllib.parse.quote(str(upc))}&identifiersType=UPC"
                  f"&marketplaceIds={self.MKT}", self._h())
         return ((r.get("items") or [{}])[0]).get("asin")
+
+    def get_quantity(self, sku):
+        """The quantity Amazon shows for this SKU (merchant-fulfilled), None if unknown."""
+        r = _req("GET", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
+                 f"?marketplaceIds={self.MKT}&includedData=fulfillmentAvailability", self._h()) or {}
+        fa = r.get("fulfillmentAvailability") or []
+        return int(fa[0].get("quantity") or 0) if fa else None
 
     def set_quantity(self, sku, quantity, price=None):
         patches = [{"op": "replace", "path": "/attributes/fulfillment_availability",

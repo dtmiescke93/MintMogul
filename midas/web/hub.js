@@ -39,6 +39,7 @@ const PAGES = {
   stores: ["Stores", "Each store's listings, clicks and money, side by side"], traffic: ["Traffic", "Where visitors come from, and where they go to buy"],
   sales: ["Sales", "Every order and which store it came from"],
   orders: ["Orders", "From the buyer's click to the tracking number, by itself"],
+  stock: ["Stock", "What your distributors have, and what each store is allowed to sell"],
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
   programs: ["Programs", "Every seller, affiliate and fulfillment program you can join, and which are worth it now"],
   research: ["Research", "What sells on Walmart, Amazon, eBay and Etsy, who the top sellers are, and our edge"],
@@ -661,6 +662,40 @@ function wireOrders() {
     if (r.error) return toast(r.error); toast(b.dataset.oa === "retry" ? "Trying again now" : "Marked handled"); CACHE.clear(); render({ quiet: true }); });
 }
 
+/* ---------- stock: distributor -> MIDAS -> every store, nothing oversold */
+async function stockPage() {
+  const d = await api("api/hub/stock"), c = d.counts, f = S.sfilter || "all", r = d.rules;
+  const sc = $("#scount"); if (sc) { sc.hidden = !c.problem; sc.textContent = c.problem; }
+  const chip = (k, l, n) => `<button data-sf="${k}" class="${f === k ? "on" : ""}">${l} <span>${num(n)}</span></button>`;
+  const rows = d.items.filter(i => f === "all" || i.state === f);
+  const SN = { walmart: "Walmart", ebay: "eBay", amazon: "Amazon" };
+  const stateL = { selling: "Selling", low: "Low", out: "Off", problem: "Check" };
+  const cell = (ch, x) => `<span class="sq ${x.err ? "bad" : x.set == null || x.set !== x.want ? "wait" : ""}" title="${esc(x.err || (x.seen != null ? `Store showed ${x.seen} at the last check` : "Not checked yet"))}"><small>${SN[ch]}</small><b>${x.set == null ? "…" : num(x.set)}</b></span>`;
+  const item = i => `<div class="card scard2 ${i.state}">
+      <div class="sk-h"><span class="sk-t"><b>${esc(i.title || i.sku)}</b><span class="muted">UPC ${esc(i.upc)}</span></span><span class="st ${i.state === "selling" ? "good" : i.state === "problem" ? "bad" : i.state === "low" ? "warn" : "off"}">${stateL[i.state]}</span></div>
+      <div class="sk-flow">
+        <span class="sk-n"><small>Distributor</small><b>${num(i.suppliers.length ? i.suppliers[0].usable : 0)}</b><em>${esc(i.suppliers[0] ? i.suppliers[0].name + (i.suppliers[0].fresh ? ", " + ago(i.suppliers[0].ts) : ", not updating") : "none")}</em></span>
+        <span class="sk-op">−</span><span class="sk-n"><small>Sold, not shipped</small><b>${num(i.reserved)}</b></span>
+        <span class="sk-op">=</span><span class="sk-n"><small>Can sell</small><b>${num(i.sellable)}</b></span>
+        <span class="sk-op">→</span><span class="sk-stores">${Object.entries(i.stores).map(([ch, x]) => cell(ch, x)).join("")}</span></div>
+      ${i.why ? `<div class="o-note ${i.state === "problem" ? "" : "soft"}">${esc(i.why)}</div>` : ""}
+      ${i.suppliers.length > 1 ? `<div class="muted" style="font-size:12.5px">Also: ${i.suppliers.slice(1).map(x => `${esc(x.name)} ${num(x.usable)}${x.fresh ? "" : " (" + esc(x.why) + ")"}`).join(" · ")}</div>` : ""}
+    </div>`;
+  const feeds = d.feeds.length ? `<div class="feeds">${d.feeds.map(x => `<span class="chip ${x.stale ? "draft" : "live"}" title="${esc(x.err)}">${esc(x.name)}: ${x.stale ? "not updating" : num(x.items) + " items, " + ago(x.ok_ts)}</span>`).join(" ")}</div>` : `<div class="sub">No distributor feed yet. Add one under Distributors &gt; Your suppliers.</div>`;
+  const ev = d.events.length ? `<section class="card panel"><h2>Recent stock changes</h2><div class="list">${d.events.slice(0, 12).map(e => `<div class="li"><span>${esc(e.detail)} <span class="muted">UPC ${esc(e.upc)}</span></span><span class="muted">${ago(e.ts)}</span></div>`).join("")}</div></section>` : "";
+  return `<section class="card panel"><div class="panel-h"><div><h2>Never sells what can't ship</h2><div class="sub">Feeds re-read every ${r.refresh_min} min and after every order. An item needs ${r.min_stock}+ units at the distributor; ${r.buffer} are kept back, and the rest is split so all your stores together can't sell more than that (each store shows at most ${r.max_per_store}). Every hour each store's real count is read back and fixed if it's higher.</div></div>
+    <div style="display:flex;gap:6px"><button class="btn sm" id="stsync">Update now</button><button class="btn sm ghost" id="stcheck">Check stores</button></div></div>${feeds}</section>
+  <div class="chips" role="group" aria-label="Which items">${chip("all", "All", c.items)}${chip("problem", "Check", c.problem)}${chip("selling", "Selling", c.selling)}${chip("low", "Low", c.low)}${chip("out", "Off", c.out)}</div>
+  ${rows.length ? `<div class="orders">${rows.map(item).join("")}</div>` : `<section class="card panel"><div class="empty">${c.items ? "Nothing in this view." : "No items listed yet. Once a distributor's items are listed on a store, each one shows here with its stock on every store."}</div></section>`}${ev}`;
+}
+function wireStock() {
+  $$("[data-sf]").forEach(b => b.onclick = () => { S.sfilter = b.dataset.sf; render({ quiet: true }); });
+  const a = $("#stsync"); if (a) a.onclick = async () => { a.disabled = true; a.textContent = "Updating…"; const r = await api("api/hub/stock/action", { action: "sync" }).catch(e => ({ error: e.message }));
+    if (r.error) toast(r.error); else toast(`Stores updated: ${r.push.lowered} lowered, ${r.push.raised} raised${r.push.failed ? ", " + r.push.failed + " will retry" : ""}`); CACHE.clear(); render({ quiet: true }); };
+  const k = $("#stcheck"); if (k) k.onclick = async () => { k.disabled = true; const r = await api("api/hub/stock/action", { action: "check" }).catch(e => ({ error: e.message }));
+    toast(r.error || `Checked ${r.checked} store counts${r.fixed ? ", fixed " + r.fixed : ", all match"}`); CACHE.clear(); render({ quiet: true }); };
+}
+
 async function distributorsPage() {
   const [d, sp] = await Promise.all([api("api/hub/distributors"), api("api/hub/suppliers")]);
   const head = `<section class="card panel"><div class="panel-h"><div><h2>Dropship rules every supplier must meet</h2><div class="sub">US warehouse · ships blind (your name on the slip, never theirs) · written reseller agreement · product feed for live stock and prices · genuine products only</div></div><button class="btn sm" id="scoutnow">Run scouts now</button></div>
@@ -767,7 +802,7 @@ function wireBrain() {
   bs.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); S._bapi && S._bapi.find(bs.value); } };
   $("#breset").onclick = () => { bs.value = ""; S._bapi && S._bapi.reset(); };
 }
-const RENDER = { orders: ordersPage, brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
+const RENDER = { orders: ordersPage, stock: stockPage, brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render(opts) {
   opts = opts || {};
   const el = $("#page");
@@ -807,7 +842,7 @@ async function render(opts) {
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
   S._loadedAt = Date.now();
   const su = $("#setup"); if (su) su.ontoggle = () => { try { localStorage.setItem("hub_setup_closed", su.open ? "0" : "1"); } catch (e) {} };
-  wireOrders(); wireSuppliers();
+  wireOrders(); wireSuppliers(); wireStock();
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";

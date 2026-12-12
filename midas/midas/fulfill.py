@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS orders (
     ship_to TEXT, ship_by REAL, method TEXT,
     status TEXT DEFAULT 'new', supplier TEXT, supplier_order TEXT, cost REAL DEFAULT 0,
     carrier TEXT, tracking TEXT, note TEXT, attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0,
-    created REAL, updated REAL, simulated INTEGER DEFAULT 0,
+    created REAL, updated REAL, simulated INTEGER DEFAULT 0, placed_ts REAL DEFAULT 0,
     UNIQUE(channel, order_id, line_id)
 );
 CREATE INDEX IF NOT EXISTS orders_status ON orders(status, next_try);
@@ -54,6 +54,9 @@ def ensure(db):
         for stmt in SCHEMA.strip().split(";"):
             if stmt.strip():
                 db.x(stmt)
+        cols = {dict(r)["name"] for r in db.q("PRAGMA table_info(orders)")}
+        if "placed_ts" not in cols:                 # older databases
+            db.x("ALTER TABLE orders ADD COLUMN placed_ts REAL DEFAULT 0")
         db._orders_ready = True
 
 
@@ -99,11 +102,15 @@ def remember_stock(db, feeds):
 
 
 def sources(db, upc, qty=1):
-    """Suppliers that can ship this item now, cheapest landed cost first."""
+    """Distributors that can ship this item now, cheapest landed cost first. Uses the same numbers the stores are
+    shown (stock.detail): feed fresh, not paused, minus units already ordered since their feed was read."""
+    from . import stock
     ensure(db)
     sups = {s["name"]: s for s in (db.get_setting("suppliers") or [])}
-    rows = db.q("SELECT * FROM supplier_stock WHERE upc=? AND stock>=? ORDER BY cost+ship", (str(upc), int(qty)))
-    return [dict(dict(r), conf=sups.get(r["supplier"], {})) for r in rows if r["supplier"] in sups and not sups[r["supplier"]].get("paused")]
+    usable = {x["name"]: x["usable"] for x in stock.detail(db, upc)["suppliers"]}
+    rows = db.q("SELECT * FROM supplier_stock WHERE upc=? ORDER BY cost+ship", (str(upc),))
+    return [dict(dict(r), stock=usable.get(r["supplier"], 0), conf=sups[r["supplier"]]) for r in rows
+            if usable.get(r["supplier"], 0) >= int(qty)]
 
 
 # ------------------------------------------------------------------ 1. intake
@@ -198,14 +205,16 @@ def place(db, http=None, mail=None, stores=None):
                 ok, res = False, f"{type(e).__name__}: {str(e)[:120]}"
             if ok:
                 cost = round((src["cost"] + src["ship"]) * o["qty"], 2)
-                db.x("UPDATE orders SET status='ordered', supplier=?, supplier_order=?, cost=?, upc=?, note='', updated=? WHERE id=?",
-                     (src["supplier"], res, cost, o["upc"], now, o["id"]))
-                db.x("UPDATE supplier_stock SET stock=MAX(0, stock-?) WHERE upc=? AND supplier=?", (o["qty"], o["upc"], src["supplier"]))
+                db.x("UPDATE orders SET status='ordered', supplier=?, supplier_order=?, cost=?, upc=?, note='', updated=?, "
+                     "placed_ts=? WHERE id=?", (src["supplier"], res, cost, o["upc"], now, now, o["id"]))
                 _book_cost(db, o, cost, src["supplier"])
                 _guard_profit(db, o, cost, stores)
                 placed += 1
                 break
             err = f"{src['supplier']}: {res}"
+            if any(w in str(res).lower() for w in ("stock", "unavailable", "discontinued", "backorder", "not available")):
+                from . import stock
+                stock.out_of_stock(db, o["upc"], src["supplier"], str(res)[:120])   # every store follows now
         else:
             problems += 1
             _problem(db, o, err, stores)
@@ -393,19 +402,13 @@ def set_everywhere(db, upc, qty, stores=None, tmap=None):
 
 
 def sync_after_orders(db, stores=None):
-    """Items ordered since the last run: their remaining supplier stock goes to every store right away."""
-    from . import restock
+    """Items sold or ordered since the last run: every store's count follows right away (stock.push)."""
+    from . import stock
     last = float(db.get_setting("_orders_stock_ts") or 0)
     now = time.time()
-    tm = None
-    for r in db.q("SELECT DISTINCT upc FROM orders WHERE updated>? AND status='ordered' AND upc!=''", (last,)):
-        tm = tm if tm is not None else _tmap(db)
-        if (tm.get(str(r["upc"])) or {}).get("loss_paused"):
-            continue
-        best = db.one("SELECT MAX(stock) s FROM supplier_stock WHERE upc=?", (r["upc"],))
-        s = int(dict(best)["s"] or 0) if best else 0
-        qty = 0 if s < restock.MIN_STOCK else max(0, min(restock.MAX_OFFER_QTY, s - restock.BUFFER))
-        set_everywhere(db, r["upc"], qty, stores, tm)
+    upcs = [r["upc"] for r in db.q("SELECT DISTINCT upc FROM orders WHERE updated>? AND upc!=''", (last,))]
+    if upcs:
+        stock.push(db, upcs=upcs, stores=stores)
     db.set_setting("_orders_stock_ts", now)
 
 
