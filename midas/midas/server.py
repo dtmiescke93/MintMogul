@@ -500,6 +500,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/hub/orders": lambda: __import__("midas.fulfill", fromlist=["x"]).board(get_db()),
                 "/api/hub/suppliers": lambda: __import__("midas.hub", fromlist=["x"]).suppliers_view(get_db()),
                 "/api/hub/stock": lambda: __import__("midas.stock", fromlist=["x"]).view(get_db()),
+                "/api/hub/rules": lambda: __import__("midas.params", fromlist=["x"]).view(get_db()),
                 "/api/hub/activity": lambda: __import__("midas.hub", fromlist=["x"]).activity(
                     get_db(), q.get("n", 300), q.get("who", ""), q.get("q", ""), q.get("all") == "1", q.get("problems") == "1"),
                 "/api/hub/flow": lambda: __import__("midas.hub", fromlist=["x"]).flow(
@@ -933,6 +934,11 @@ class Handler(BaseHTTPRequestHandler):
                 db.x("UPDATE orders SET status='confirmed', note='handled by the owner', updated=? WHERE id=?", (time.time(), oid))
                 return {"ok": True}
             return {"error": "action: tracking | retry | handled"}
+        if path == "/api/hub/rules":                # owner: change rule numbers {changes: {key: value | "default"}}
+            from . import params
+            r = params.set_values(db, b.get("changes") or {})
+            _HUB_CACHE.clear()
+            return r
         if path == "/api/hub/stock/action":         # owner: re-read the feeds and update every store now / check stores
             from . import stock
             act = str(b.get("action", ""))

@@ -31,7 +31,7 @@ class Store:
 
 def setup(tmp_path, stores=("walmart", "ebay", "amazon"), stock_n=40):
     db = dbm.DB(str(tmp_path / "s.db"))
-    db.set_setting("suppliers", [{"name": "A"}, {"name": "B"}])
+    db.set_setting("suppliers", [{"name": "A", "marketplaces": ["walmart", "ebay", "amazon"]}, {"name": "B", "marketplaces": ["walmart", "ebay", "amazon"]}])
     t = {"upc": UPC, "sku": f"rs-{UPC}", "status": "listed" if "walmart" in stores else "queued", "title": "Mug",
          "price": 30, "qty": 5}
     if "ebay" in stores:
@@ -111,10 +111,10 @@ def test_dropped_paused_or_refusing_distributors_take_the_item_off(tmp_path):
     stock.refresh(db, {"A": [{"upc": UPC, "stock": 40}]})
     stock.push(db, stores=st)
     assert shown(st)["walmart"] == 10
-    db.set_setting("suppliers", [{"name": "A", "paused": True}])
+    db.set_setting("suppliers", [{"name": "A", "paused": True, "marketplaces": ["walmart", "ebay", "amazon"]}])
     stock.push(db, stores=st)
     assert shown(st)["walmart"] == 0
-    db.set_setting("suppliers", [{"name": "A"}])
+    db.set_setting("suppliers", [{"name": "A", "marketplaces": ["walmart", "ebay", "amazon"]}])
     stock.push(db, stores=st)
     assert shown(st)["walmart"] == 10
     stock.out_of_stock(db, UPC, "A", "out of stock")                    # A refused an order
@@ -144,7 +144,7 @@ def test_routing_uses_the_same_numbers_the_stores_see(tmp_path):
     db, st = setup(tmp_path, stores=("walmart",), stock_n=5)
     fulfill.remember_stock(db, {"B": [{"upc": UPC, "stock": 3, "cost": 1, "ship": 1}]})
     assert [s["supplier"] for s in fulfill.sources(db, UPC, 1)] == ["B", "A"]
-    db.set_setting("suppliers", [{"name": "A"}, {"name": "B", "paused": True}])
+    db.set_setting("suppliers", [{"name": "A", "marketplaces": ["walmart", "ebay", "amazon"]}, {"name": "B", "paused": True, "marketplaces": ["walmart", "ebay", "amazon"]}])
     assert [s["supplier"] for s in fulfill.sources(db, UPC, 1)] == ["A"]
     order(db, 1, status="ordered", supplier="A", placed=time.time() + 1, qty=5)
     assert fulfill.sources(db, UPC, 1) == []                             # A's 5 already promised
@@ -152,7 +152,7 @@ def test_routing_uses_the_same_numbers_the_stores_see(tmp_path):
 
 def test_stock_scales(tmp_path):
     db = dbm.DB(str(tmp_path / "x.db"))
-    db.set_setting("suppliers", [{"name": "A"}])
+    db.set_setting("suppliers", [{"name": "A", "marketplaces": ["walmart", "ebay", "amazon"]}])
     upcs = [str(100000000000 + i) for i in range(1500)]
     db.set_setting("restock_targets", [{"upc": u, "sku": f"rs-{u}", "status": "listed", "title": "x", "price": 20, "qty": 0}
                                        for u in upcs])

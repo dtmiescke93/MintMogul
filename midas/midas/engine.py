@@ -218,6 +218,11 @@ class Engine:
         if not db.get_setting("_undercut_2"):                               # owner 2026-12-10: $2 under, one-time
             db.set_setting("undercut", 2.0)
             db.set_setting("_undercut_2", True)
+        try:                                   # owner's rule numbers (Settings > Rules) take effect everywhere
+            from . import params
+            params.apply(db)
+        except Exception as e:  # noqa: BLE001
+            db.log("warn", "params", f"couldn't apply rule numbers: {str(e)[:120]}")
         s = config.all_settings(db)
         queued = db.one("SELECT COUNT(*) c FROM opportunities WHERE status IN ('queued','validating')")["c"]
         if self.cycle == 1 or self.cycle % max(1, s["scan_every_cycles"]) == 0 or queued < 8:

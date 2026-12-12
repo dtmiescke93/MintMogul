@@ -149,3 +149,17 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
   store immediately, cross_list re-runs (room for eBay/Amazon again), event "refill" logged, low-priority phone note
   for items that sold in the last 14 days. Fast sellers: per-store cap = max(10, 2 x last-24h units), max 50
   (stock.cap_for); the stores together still never exceed distributor stock - reserved - buffer.
+
+## Rules registry (2026-12-12)
+- midas/midas/params.py: every rule number (stock, pricing, product choice, orders) with meaning, unit, limits;
+  owner overrides in setting `params`, validated per limit and against each other (relations), applied to the
+  modules at every engine heartbeat (params.apply) and on save. `undercut` kept in step with the older setting.
+  setup_checks(): suppliers (feed, returns, allowed stores, order route, shipping, min stock, feed health), Gmail
+  for email orders, store keys, phone alerts, mode, contradicting numbers. brief() goes into Ask MIDAS's prompt;
+  orders tool actions rules / set_rule. Console: Settings > Setup check + Rules MIDAS runs on (editable).
+  API: GET/POST /api/hub/rules.
+- Fixed: the supplier form had no "takes returns" / allowed stores / minimum stock, so every supplier added from the
+  console would have been rejected by the restock scan. Now in the form, saved and validated.
+- Fixed: a supplier's own min_stock and allowed stores (marketplaces, default Walmart only) are now followed by
+  stock (shares/detail per store), order routing (sources by channel) and cross-listing; effective min = max(ours, theirs).
+- fulfill: CANCEL_WINDOW, LATE_ALERT, TRACK_LOOKBACK_DAYS, DEFAULT_SHIP_BY are named constants (were inline).

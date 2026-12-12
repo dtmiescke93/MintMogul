@@ -294,7 +294,8 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         kind, reason = "topseller", f"in stock but high demand: {d_why}"
     elif ok_d:
         reason = f"Walmart page out of stock, high demand ({d_why}); supplier has it"
-    if item["stock"] < int(sup.get("min_stock", MIN_STOCK)):
+    from . import stock as _stock
+    if item["stock"] < _stock.min_for(sup):
         why.append(f"supplier has only {item['stock']} units")
     if "walmart" not in [m.lower() for m in sup.get("marketplaces", ["walmart"])]:
         why.append("supplier doesn't allow Walmart")
@@ -557,7 +558,7 @@ def _share(db, t, new):
     """What a store that's about to list this item may show: its part of the split, never the whole stock."""
     from . import stock
     chans = list(dict.fromkeys(stock._channels(t) + [new]))
-    return stock.allocate(stock.detail(db, t["upc"])["sellable"], chans).get(new, 0)
+    return stock.shares(db, t["upc"], chans)[0].get(new, 0)     # 0 where no distributor allows that store
 
 
 @_locked

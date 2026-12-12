@@ -547,15 +547,40 @@ async function needs() {
   return `<section class="card panel">${needsList(d.needs, 50, true)}</section>`;
 }
 
+const EDIT = { seconds: [60, "min"], share: [0.01, "%"] };
 async function settings() {
-  const o = await api("api/overview");
-  return `<div class="two"><section class="card panel"><h2>Engine</h2><div class="sub" style="margin-bottom:12px">MIDAS runs on its own. You can pause it any time.</div>
+  const [o, r] = await Promise.all([api("api/overview"), api("api/hub/rules").catch(() => null)]);
+  return (r ? rulesPanel(r) : "") + `<div class="two"><section class="card panel"><h2>Engine</h2><div class="sub" style="margin-bottom:12px">MIDAS runs on its own. You can pause it any time.</div>
       <div class="list"><div class="li"><span>Status</span><span></span><b>${o.paused ? "Paused" : "Running"}</b></div><div class="li"><span>Mode</span><span></span><b>${o.mode === "live" ? "Live" : "Practice (simulation)"}</b></div><div class="li"><span>Cycles run</span><span></span><b>${num(o.cycle)}</b></div></div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn ${o.paused ? "primary" : ""}" id="pause">${o.paused ? "Resume" : "Pause"}</button><button class="btn" id="tick">Run a cycle now</button></div></section>
     <section class="card panel"><h2>More</h2><div class="sub" style="margin-bottom:12px">Detailed engine screens (research, ads, agent, lab) and your account</div>
       <div style="display:grid;gap:10px"><a class="btn" href="classic.html">Open advanced engine screens</a><a class="btn" href="logout">Sign out</a></div></section></div>`;
 }
 
+function rulesPanel(r) {
+  const stops = r.checks.filter(c => c.level === "stop"), warns = r.checks.filter(c => c.level !== "stop");
+  const chk = c => `<div class="li rule-chk ${c.level}"><span><b>${esc(c.problem)}</b><br><span class="muted" style="font-size:13px">${esc(c.area)}: ${esc(c.fix)}</span></span><span class="st ${c.level === "stop" ? "bad" : "warn"}">${c.level === "stop" ? "Blocks selling" : "Check"}</span></div>`;
+  const row = x => { const e = EDIT[x.unit], ev = e ? +(x.value / e[0]).toFixed(4) : x.value;
+    return `<div class="li rule"><span><b>${esc(x.meaning)}</b>${x.changed ? ` <span class="chip draft">changed, default ${esc(x.default)}</span>` : ""}</span>
+      <span class="rule-v">${x.editable ? `<input class="in sm" inputmode="decimal" data-rule="${x.key}" data-unit="${x.unit}" value="${ev}" aria-label="${esc(x.meaning)}"><small>${esc(e ? e[1] : x.unit)}</small>` : `<b>${esc(x.shown)}</b>`}</span></div>`; };
+  return `<section class="card panel"><div class="panel-h"><div><h2>Setup check</h2><div class="sub">Everything that would stop listing, stock or orders from working. MIDAS's assistant sees this same list.</div></div></div>
+      ${r.checks.length ? `<div class="list">${stops.concat(warns).map(chk).join("")}</div>` : `<div class="empty">Nothing missing. Listing, stock and orders are fully set up.</div>`}</section>
+    <section class="card panel"><div class="panel-h"><div><h2>Rules MIDAS runs on</h2><div class="sub">Every number the stock, pricing and order agents use. Change one and it applies everywhere within a few minutes; numbers that contradict each other are refused.</div></div>
+      <button class="btn sm primary" id="rsave" hidden>Save changes</button></div>
+      ${Object.entries(r.groups).map(([g, rows]) => `<h3 class="rule-g">${esc(g)}</h3><div class="list">${rows.map(row).join("")}</div>`).join("")}
+      <h3 class="rule-g">Schedule (Central time)</h3><div class="list">${r.schedule.map(([a, b]) => `<div class="li rule"><span>${esc(a)}</span><span class="rule-v"><b>${esc(b)}</b></span></div>`).join("")}</div>
+      <h3 class="rule-g">Store fees used for profit</h3><div class="list">${Object.entries(r.fees).map(([a, b]) => `<div class="li rule"><span>${esc(a)}</span><span class="rule-v"><b>${esc(b)}</b></span></div>`).join("")}</div>
+      <div id="rout" class="sub" role="status" aria-live="polite"></div></section>`;
+}
+function wireRules() {
+  const b = $("#rsave"); if (!b) return;
+  const inputs = $$("[data-rule]"); inputs.forEach(i => { i.dataset.was = i.value; i.oninput = () => { b.hidden = !inputs.some(x => x.value !== x.dataset.was); }; });
+  b.onclick = async () => { const ch = {};
+    inputs.filter(x => x.value !== x.dataset.was).forEach(x => { const e = EDIT[x.dataset.unit]; ch[x.dataset.rule] = x.value.trim() === "" ? "default" : e ? +x.value * e[0] : +x.value; });
+    b.disabled = true; const r = await api("api/hub/rules", { changes: ch }).catch(e => ({ error: e.message })); b.disabled = false;
+    const o = $("#rout"); if (r.error) { o.textContent = r.error; o.className = "sub down"; return; }
+    toast("Rules saved. They apply everywhere within a few minutes."); CACHE.clear(); render({ quiet: true }); };
+}
 async function toplistsPage() {
   const d = await api("api/hub/toplists");
   const src = Object.entries(d.sources).map(([k, v]) => `<span class="chip ${v ? "live" : "none"}">${esc(k)} ${v ? "connected" : "not yet"}</span>`).join(" ");
@@ -587,11 +612,12 @@ async function programsPage() {
 const SUP_FIELDS = [["name", "Name", "Their company name", "text"], ["feed_url", "Product feed address", "https://... (CSV or JSON: UPC, title, cost, stock)", "url"],
   ["format", "Feed format", "csv or json", "text"], ["auth_secret", "Feed key name", "the GitHub secret holding their API key (optional)", "text"],
   ["order_email", "Order email", "orders@supplier.com: MIDAS emails each order here", "email"], ["order_url", "Order API (optional)", "https://... MIDAS posts each order here", "url"],
-  ["status_url", "Tracking API (optional)", "https://.../orders/{order_id}", "url"], ["ship", "Shipping per item ($)", "e.g. 5.99", "number"]];
+  ["status_url", "Tracking API (optional)", "https://.../orders/{order_id}", "url"], ["ship", "Shipping per item ($)", "e.g. 5.99", "number"],
+  ["min_stock", "Minimum stock (optional)", "only if they require more than MIDAS's minimum", "number"]];
 function suppliersPanel(list) {
   const row = x => `<div class="sup ${x.paused ? "paused" : ""}"><div class="sup-h"><b>${esc(x.name)}</b>
       <span class="st ${x.paused ? "off" : x.problem ? "warn" : "good"}">${x.paused ? "Paused" : x.problem ? "Can't take orders yet" : "Taking orders by " + esc(x.ordering)}</span></div>
-      <div class="sub">${num(x.items)} items in its feed, ${num(x.in_stock)} in stock${x.synced ? `, stock read ${ago(x.synced)}` : ", stock not read yet"}${x.problem ? `. ${esc(x.problem)}.` : ""}</div>
+      <div class="sub">Sells on ${(x.stores || ["walmart"]).map(m => ({ walmart: "Walmart", ebay: "eBay", amazon: "Amazon" })[m] || m).join(", ")}${x.returns ? ", takes returns" : ""}. ${num(x.items)} items in its feed, ${num(x.in_stock)} in stock${x.synced ? `, stock read ${ago(x.synced)}` : ", stock not read yet"}${x.problem ? `. ${esc(x.problem)}.` : ""}</div>
       <div class="task-acts"><button class="btn sm" data-sup="test" data-n="${esc(x.name)}">Test feed</button><button class="btn sm" data-sup="edit" data-n="${esc(x.name)}">Edit</button>
       <button class="btn sm ghost" data-sup="pause" data-n="${esc(x.name)}">${x.paused ? "Resume" : "Pause"}</button><button class="btn sm ghost" data-sup="delete" data-n="${esc(x.name)}">Remove</button></div></div>`;
   S._sups = list;
@@ -603,11 +629,15 @@ function suppliersPanel(list) {
 function wireSuppliers() {
   const form = $("#sup-form"); if (!form) return;
   const open = x => { x = x || {}; form.hidden = false;
+    const mk = (x.marketplaces && x.marketplaces.length ? x.marketplaces : ["walmart"]).map(m => m.toLowerCase());
     form.innerHTML = SUP_FIELDS.map(([k, l, ph, t]) => `<label><span>${l}</span><input class="in" name="${k}" type="${t === "number" ? "text" : t}" ${t === "number" ? 'inputmode="decimal"' : ""} placeholder="${esc(ph)}" value="${esc(x[k] == null ? "" : x[k])}" ${k === "name" && x.name ? "readonly" : ""}></label>`).join("")
+      + `<fieldset class="sup-checks"><legend>Stores their agreement allows</legend>${["walmart", "ebay", "amazon"].map(m => `<label class="ck"><input type="checkbox" name="mk" value="${m}" ${mk.includes(m) ? "checked" : ""}> ${{ walmart: "Walmart", ebay: "eBay", amazon: "Amazon" }[m]}</label>`).join("")}</fieldset>
+      <label class="ck"><input type="checkbox" name="returns" ${x.returns ? "checked" : ""}> Takes returns (Walmart requires a returns path)</label>`
       + `<div class="task-acts"><button class="btn primary" type="submit">Save supplier</button><button class="btn" type="button" id="sup-test">Save and test feed</button><button class="btn ghost" type="button" id="sup-x">Cancel</button></div>`;
     form.querySelector("input").focus(); $("#sup-x").onclick = () => { form.hidden = true; };
     $("#sup-test").onclick = () => send(true); };
-  const data = () => Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== ""));
+  const data = () => { const fd = new FormData(form), o = Object.fromEntries([...fd].filter(([k, v]) => v !== "" && k !== "mk" && k !== "returns"));
+    o.marketplaces = fd.getAll("mk"); o.returns = fd.has("returns"); return o; };
   const say = (t, bad) => { const o = $("#sup-out"); o.textContent = t; o.className = "sub " + (bad ? "down" : ""); };
   const call = (body) => api("api/hub/suppliers", body).catch(e => ({ error: "That didn't save (" + e.message + "). Try again." }));
   const send = async test => { const sup = data(); let r = await call({ action: "save", supplier: sup });
@@ -842,7 +872,7 @@ async function render(opts) {
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
   S._loadedAt = Date.now();
   const su = $("#setup"); if (su) su.ontoggle = () => { try { localStorage.setItem("hub_setup_closed", su.open ? "0" : "1"); } catch (e) {} };
-  wireOrders(); wireSuppliers(); wireStock();
+  wireOrders(); wireSuppliers(); wireStock(); wireRules();
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";

@@ -23,6 +23,10 @@ import time
 STATES = ("new", "ordered", "shipped", "confirmed", "cancelled", "problem")
 RETRY = (300, 900, 1800, 3600, 7200, 14400)       # seconds between attempts
 MAX_PER_RUN = 300
+CANCEL_WINDOW = 12 * 3600      # no distributor can ship and the ship-by is this close: cancel the line (Walmart) / ask
+LATE_ALERT = 6 * 3600          # ship-by this close with no tracking: Needs you + phone alert
+TRACK_LOOKBACK_DAYS = 21       # how far back the distributor's tracking emails are searched
+DEFAULT_SHIP_BY = 2 * 86400    # when a store gives no ship-by date
 CARRIERS = [("UPS", re.compile(r"\b1Z[0-9A-Z]{16}\b")),
             ("USPS", re.compile(r"\b(9[2-5]\d{20,24}|E[A-Z]\d{9}US)\b")),
             ("FedEx", re.compile(r"\b(\d{12}|\d{15}|\d{20}|\d{22})\b")),
@@ -101,13 +105,13 @@ def remember_stock(db, feeds):
     return len(rows)
 
 
-def sources(db, upc, qty=1):
+def sources(db, upc, qty=1, channel=None):
     """Distributors that can ship this item now, cheapest landed cost first. Uses the same numbers the stores are
     shown (stock.detail): feed fresh, not paused, minus units already ordered since their feed was read."""
     from . import stock
     ensure(db)
     sups = {s["name"]: s for s in (db.get_setting("suppliers") or [])}
-    usable = {x["name"]: x["usable"] for x in stock.detail(db, upc)["suppliers"]}
+    usable = {x["name"]: x["usable"] for x in stock.detail(db, upc, channel=channel)["suppliers"]}   # allowed there
     rows = db.q("SELECT * FROM supplier_stock WHERE upc=? ORDER BY cost+ship", (str(upc),))
     return [dict(dict(r), stock=usable.get(r["supplier"], 0), conf=sups[r["supplier"]]) for r in rows
             if usable.get(r["supplier"], 0) >= int(qty)]
@@ -140,7 +144,7 @@ def intake(db, stores=None, since_days=14):
                     status, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'new', ?, ?)""",
                  (ch, str(ln["order_id"]), str(ln["line_id"]), ln.get("sku"), upc_of(db, ln.get("sku")), (ln.get("title") or "")[:200],
                   int(ln.get("qty") or 1), float(ln.get("price") or 0), json.dumps(ln.get("ship_to") or {}),
-                  _ts(ln.get("ship_by")) or now + 2 * 86400, ln.get("method") or "Standard", now, now))
+                  _ts(ln.get("ship_by")) or now + DEFAULT_SHIP_BY, ln.get("method") or "Standard", now, now))
             added += 1
             if ch == "walmart" and ln.get("status_at_store") == "Created" and ln["order_id"] not in acked and hasattr(c, "acknowledge"):
                 try:
@@ -196,7 +200,7 @@ def place(db, http=None, mail=None, stores=None):
         o = dict(o)
         if not o["upc"]:
             o["upc"] = upc_of(db, o["sku"])
-        srcs = sources(db, o["upc"], o["qty"]) if o["upc"] else []
+        srcs = sources(db, o["upc"], o["qty"], o["channel"]) if o["upc"] else []
         err = "no supplier has it in stock" if o["upc"] else f"unknown item (sku {o['sku']})"
         for src in srcs:
             try:
@@ -228,7 +232,7 @@ def _problem(db, o, err, stores=None):
     """Retry with back-off; close to the ship-by time with nobody able to ship -> cancel (Walmart) or ask the owner."""
     now, att = time.time(), int(o["attempts"] or 0) + 1
     left = (o["ship_by"] or now) - now
-    if left < 12 * 3600 and "stock" in err:
+    if left < CANCEL_WINDOW and "stock" in err:
         if o["channel"] == "walmart" and _cancel(db, o, stores):
             return
         _ask(db, o, f"Can't fill {o['channel']} order {o['order_id']} ({o['title'][:40]}): {err}. Cancel it in Seller Hub or find stock.")
@@ -325,7 +329,7 @@ def track(db, http=None, search=None):
                     carrier, num = find_tracking(json.dumps(r))
             elif conf.get("order_email"):
                 from . import gmail_composio
-                ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {"query": f'"NV-{o["id"]}" newer_than:21d', "max_results": 5})
+                ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {"query": f'"NV-{o["id"]}" newer_than:{TRACK_LOOKBACK_DAYS}d', "max_results": 5})
                 if ok:
                     carrier, num = find_tracking(json.dumps(res))
         except Exception as e:  # noqa: BLE001
@@ -421,9 +425,9 @@ def tick(db, stores=None, http=None, mail=None, search=None):
     out["track"] = track(db, http, search)
     out["confirm"] = confirm(db, stores)
     late = db.q("SELECT id, channel, order_id, title, ship_by FROM orders WHERE status IN ('new','ordered') AND ship_by<?",
-                (time.time() + 6 * 3600,))
+                (time.time() + LATE_ALERT,))
     for o in late:
-        _ask(db, dict(o, attempts=0), f"{o['channel']} order {o['order_id']} ({o['title'][:40]}) must ship within 6 hours and has no tracking yet")
+        _ask(db, dict(o, attempts=0), f"{o['channel']} order {o['order_id']} ({o['title'][:40]}) must ship within {LATE_ALERT // 3600} hours and has no tracking yet")
     return out
 
 

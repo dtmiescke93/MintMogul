@@ -160,7 +160,7 @@ def t_act(action="find", platform="", text="", image_url="", link="", to="", sub
     return {"error": "action: post | email | find | run"}
 
 
-def t_orders(action="list", id=0, tracking="", carrier="", **_):
+def t_orders(action="list", id=0, tracking="", carrier="", key="", value=None, **_):
     """Orders on Walmart/eBay/Amazon and where each one is: list (counts + latest) | tracking (id, tracking[, carrier])
     | retry (id) | run (do a full pass now: new orders in, place with suppliers, tracking, confirm to stores)."""
     from . import fulfill
@@ -172,6 +172,15 @@ def t_orders(action="list", id=0, tracking="", carrier="", **_):
         v = stock.view(db, 60)
         return {"counts": v["counts"], "feeds": v["feeds"], "items": [{k: i[k] for k in ("title", "upc", "state", "why",
                 "sellable", "reserved", "total")} | {"stores": {c: x["set"] for c, x in i["stores"].items()}} for i in v["items"]]}
+    if action in ("rules", "params"):        # every number MIDAS runs on + what's set up wrong
+        from . import params
+        v = params.view(db)
+        return {"rules": {g: [{k: r[k] for k in ("key", "shown", "meaning", "editable", "changed")} for r in rows]
+                          for g, rows in v["groups"].items()}, "schedule": v["schedule"], "fees": v["fees"],
+                "problems": v["checks"]}
+    if action == "set_rule":                 # owner: {"key": "min_stock", "value": 12} (checked before applied)
+        from . import params
+        return params.set_values(db, {key: value})
     if action == "stock_sync":
         from . import stock
         return {"feeds": stock.refresh(db), "push": stock.push(db), "check": stock.check(db)}
@@ -1164,7 +1173,8 @@ TOOLS = {
             {"action": "post|email|find|run", "platform": "str", "text": "str", "image_url": "str", "link": "str", "to": "str",
              "subject": "str", "use_case": "str", "slug": "str", "args": "object"}),
     "orders": (t_orders, "marketplace orders: list | tracking (id, tracking) | retry (id) | run (a full pass now) | stock (every item's "
-               "distributor stock and what each store shows) | stock_sync (re-read feeds, update and check every store now)",
+               "distributor stock and what each store shows) | stock_sync (re-read feeds, update and check every store now) | rules (every number MIDAS runs on: stock, "
+               "pricing, orders, schedule, fees, and every setup problem) | set_rule (key, value: owner changes one)",
                {"action": "list|tracking|retry|run", "id": "order row id", "tracking": "str", "carrier": "str"}),
     "owner": (t_owner, "the owner's controls (only when he asks): settings | set any setting | price (set a product's price exactly, no clamp) | pause | resume",
               {"action": "settings|set|price|listing|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),
@@ -1328,6 +1338,11 @@ def chat(message, session="default", max_steps=14):
 
     hist = db.q("SELECT role, content FROM chat WHERE session=? ORDER BY id DESC LIMIT 12", (session,))[::-1]
     sysmsg = SYSTEM.replace("%s", _tool_doc(), 1)
+    try:                                       # the live rule numbers, so answers and actions use the real ones
+        from . import params
+        sysmsg += "\n\nRULES MIDAS RUNS ON (live values): " + params.brief()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from . import toolsense
         tb = toolsense.saved_brief(db)

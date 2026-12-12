@@ -17,11 +17,11 @@ Runs after every order intake (5 min) and after every feed refresh (15 min).
 """
 import time
 
-FEED_STALE = 3 * 3600
-WATCH_REFRESH = 5 * 60         # a distributor with any of our items sold out or low is re-read this often
-HOT_CAP = 50                   # a fast seller may show up to this many per store (2 days of its sales)          # a feed not read successfully for this long -> its items count as 0
-REFRESH = 15 * 60
-CHECK_EVERY = 3600
+FEED_STALE = 3 * 3600          # a feed not read successfully for this long -> its items count as 0
+REFRESH = 15 * 60              # how often each distributor's feed is re-read
+WATCH_REFRESH = 5 * 60         # ...this often when one of our items is sold out or low there
+HOT_CAP = 50                   # a fast seller may show up to this many per store (2 days of its sales)
+CHECK_EVERY = 3600             # each store's real counts are read back this often
 MAX_PUSH = 1000                # store updates per run (lowering always goes first)
 STORE_ORDER = ("walmart", "amazon", "ebay")   # who gets the odd unit when stock is split
 
@@ -190,8 +190,23 @@ def _alert(db, text):
 
 
 # ------------------------------------------------------------------ 2. what we can sell
-def detail(db, upc, now=None):
-    """-> {sellable, reserved, best, suppliers:[{name, stock, usable, fresh, ts}]} for one UPC."""
+def allows(conf, channel):
+    """A distributor's agreement says which stores its items may be sold on (default: Walmart only)."""
+    return channel is None or channel in [m.lower() for m in (conf or {}).get("marketplaces") or ["walmart"]]
+
+
+def min_for(conf):
+    """Units a distributor must have before we offer its item: our minimum, or the supplier's own if higher."""
+    try:
+        own = int(float((conf or {}).get("min_stock") or 0))
+    except (TypeError, ValueError):
+        own = 0
+    return max(_rules()[0], own)
+
+
+def detail(db, upc, now=None, channel=None):
+    """-> {sellable, reserved, best, suppliers:[{name, stock, usable, fresh, ts, min, why}]} for one UPC.
+    channel: count only distributors whose agreement allows that store."""
     ensure(db)
     now = now or time.time()
     sups, health = _suppliers(db), db.get_setting("_feed_health") or {}
@@ -206,13 +221,29 @@ def detail(db, upc, now=None):
         after = db.one("SELECT COALESCE(SUM(qty),0) n FROM orders WHERE upc=? AND supplier=? AND status IN "
                        "('ordered','shipped','confirmed') AND placed_ts>?", (upc, r["supplier"], r["ts"] or 0))
         usable = max(0, int(r["stock"] or 0) - int(dict(after)["n"])) if fresh else 0
+        why = "" if fresh else ("paused" if conf and conf.get("paused") else "removed" if not conf else "feed not updating")
+        if fresh and not allows(conf, channel):
+            usable, why = 0, f"not allowed on {channel}"
         rows.append({"name": r["supplier"], "stock": int(r["stock"] or 0), "usable": usable, "fresh": fresh,
-                     "ts": r["ts"], "why": "" if fresh else ("paused" if conf and conf.get("paused") else
-                                                             "removed" if not conf else "feed not updating")})
+                     "ts": r["ts"], "min": min_for(conf), "why": why})
     pending = int(dict(db.one("SELECT COALESCE(SUM(qty),0) n FROM orders WHERE upc=? AND status='new'", (upc,)))["n"])
-    best = max([x["usable"] for x in rows] or [0])
+    best = max([x["usable"] for x in rows if x["usable"] - pending >= x["min"]] or [0])
     return {"sellable": max(0, best - pending), "reserved": pending, "best": best,
             "suppliers": sorted(rows, key=lambda x: -x["usable"])}
+
+
+def shares(db, upc, chans, cap=None, now=None):
+    """What each store may show: the total split across the stores whose distributor agreement allows them, each
+    store also limited by its own allowed stock. The stores together never exceed sellable - BUFFER."""
+    d = detail(db, upc, now)
+    per = {c: detail(db, upc, now, c)["sellable"] for c in chans}
+    ok = [c for c in chans if per[c] > 0]
+    want = {c: 0 for c in chans}
+    if ok:
+        want.update(allocate(d["sellable"], ok, cap))
+        for c in ok:
+            want[c] = min(want[c], max(0, per[c] - _rules()[1]))
+    return want, d
 
 
 def allocate(sellable, channels, cap=None):
@@ -222,7 +253,7 @@ def allocate(sellable, channels, cap=None):
     chans = [c for c in STORE_ORDER if c in channels]
     if not chans:
         return {}
-    if sellable < min_stock:
+    if sellable < min_stock:          # (each distributor's own higher minimum is applied in detail)
         return {c: 0 for c in chans}
     budget = max(0, sellable - buffer)
     base, extra = divmod(budget, len(chans))
@@ -251,11 +282,10 @@ def plan(db, targets=None, upcs=None, now=None):
         chans = _channels(t)
         if not chans:
             continue
-        d = detail(db, t["upc"], now)
+        want, d = shares(db, t["upc"], chans, cap_for(db, t["upc"]), now)
         if t.get("loss_paused"):
             want, why = {c: 0 for c in chans}, "paused: last sale lost money"
         else:
-            want = allocate(d["sellable"], chans, cap_for(db, t["upc"]))
             why = "" if any(want.values()) else ("no distributor stock" if not d["best"] else
                                                  f"under {_rules()[0]} units at the distributor")
         out.append({"upc": str(t["upc"]), "sku": t.get("sku") or f"rs-{t['upc']}", "title": t.get("title", ""),

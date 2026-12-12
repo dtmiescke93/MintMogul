@@ -736,9 +736,12 @@ def suppliers_view(db):
     for s in db.get_setting("suppliers") or []:
         st = stock.get(s.get("name"), {})
         how = "order API" if s.get("order_url") else "email" if s.get("order_email") else None
+        prob = ("No way to place orders yet: add an order email or an order API" if not how else
+                "Not marked as taking returns, so Walmart won't list its items" if not s.get("returns") else
+                "No product feed address" if not s.get("feed_url") else None)
         out.append(dict({k: s.get(k) for k in SUPPLIER_FIELDS}, items=st.get("items", 0), in_stock=st.get("in_stock", 0),
-                        synced=st.get("ts"), ordering=how,
-                        problem=None if how else "No way to place orders yet: add an order email or an order API"))
+                        synced=st.get("ts"), ordering=how, stores=[m.lower() for m in s.get("marketplaces") or ["walmart"]],
+                        problem=prob))
     return {"suppliers": out}
 
 
@@ -764,6 +767,17 @@ def supplier_action(db, action, sup):
                     sup[k] = float(sup[k])
                 except (TypeError, ValueError):
                     return {"error": f"{k} must be a number"}
+        if "returns" in sup:
+            sup["returns"] = sup["returns"] in (True, "true", "1", "yes", "on", 1)
+        if "marketplaces" in sup:
+            mk = sup["marketplaces"]
+            mk = [m.strip().lower() for m in (mk.split(",") if isinstance(mk, str) else mk or [])]
+            mk = [m for m in mk if m in ("walmart", "ebay", "amazon")]
+            if not mk:
+                return {"error": "pick at least one store their agreement allows (Walmart, eBay, Amazon)"}
+            sup["marketplaces"] = mk
+        if sup.get("min_stock") not in (None, ""):
+            sup["min_stock"] = int(sup["min_stock"])
         if sup.get("order_email") and "@" not in str(sup["order_email"]):
             return {"error": "order email doesn't look like an email address"}
         for k in ("feed_url", "order_url", "status_url"):
