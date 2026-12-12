@@ -518,7 +518,7 @@ def _last_runs(db):
 
 
 def _next_runs(now=None, db=None):
-    from datetime import datetime, timedelta
+    from datetime import timedelta
     from zoneinfo import ZoneInfo
     t = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Chicago"))
     out, last = [], (_last_runs(db) if db is not None else {})

@@ -580,7 +580,8 @@ def cross_list(db, limit=50, eb=None, am=None):
     for t in [t for t in q if t.get("status") == "listed" and t.get("feed_ok") and t.get("qty", 0) > 0][:limit]:
         if not t.get("ebay_offer") and _share(db, t, "ebay") <= 0 and not t.get("amazon_sku") and _share(db, t, "amazon") <= 0:
             continue                         # too little stock to split onto another store
-        if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and _due(t, "ebay"):
+        if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and _due(t, "ebay") \
+                and _share(db, t, "ebay") > 0:          # never list where the distributor doesn't allow it or can't cover
             ti, de = source_text(t)
             if not ti:
                 _fail(t, "ebay", "no product name from Walmart or the distributor; not listed")
@@ -591,7 +592,8 @@ def cross_list(db, limit=50, eb=None, am=None):
                     done["ebay"] += 1
                 except Exception as e:  # noqa: BLE001
                     _fail(t, "ebay", e)
-        if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and _due(t, "amazon"):
+        if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and _due(t, "amazon") \
+                and _share(db, t, "amazon") > 0:
             try:          # offer on Amazon's existing page: Amazon's own title and description, nothing written by us
                 asin = am.asin_for_upc(t["upc"])
                 if not asin:

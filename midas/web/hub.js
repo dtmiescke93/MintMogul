@@ -52,6 +52,7 @@ function go(p) {
   if (changed) { (S.scroll = S.scroll || {})[S.page] = scrollY; S.sel = null; }
   S.page = p;
   $$("#nav button, #tabbar button").forEach(b => b.classList.toggle("on", b.dataset.p === p || (b.dataset.p === "more" && !["overview", "products", "stores"].includes(p))));
+  if (changed) { const sh = $("#sheet.on"); if (sh) { sh.classList.remove("on"); document.body.classList.remove("sheet-on"); } }
   $("#side").classList.remove("open"); movePill(); if (p !== "products" && S.picked) { S.picked.clear(); } if (window.pickBar) pickBar();
   try { history.replaceState(null, "", "#" + p); } catch (e) {}
   render({ nav: changed });

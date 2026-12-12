@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS stock_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, upc TEXT, kind TEXT, detail TEXT
 );
 CREATE INDEX IF NOT EXISTS stock_events_ts ON stock_events(ts);
+CREATE INDEX IF NOT EXISTS orders_upc ON orders(upc, status);
 """
 
 

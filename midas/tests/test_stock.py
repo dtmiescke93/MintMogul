@@ -206,3 +206,17 @@ def test_a_fast_seller_may_show_more_while_stock_lasts(tmp_path):
     assert stock.cap_for(db, UPC) == 24
     stock.push(db, stores=st)
     assert shown(st)["walmart"] == 24
+
+
+def test_a_refused_store_key_pauses_reads_and_asks_once(tmp_path, monkeypatch):
+    from midas import research_teams as rt
+    db = dbm.DB(str(tmp_path / "r.db"))
+    monkeypatch.setattr(rt, "focus", lambda db: ["lamps", "mugs", "fans"])
+    calls = []
+
+    def ebay(topic, limit=50):
+        calls.append(topic)
+        raise RuntimeError("HTTP Error 401: Unauthorized")
+    assert rt.market(db, "ebay", ebay=ebay) == [] and calls == ["lamps"]       # stops at the first refusal
+    assert rt.market(db, "ebay", ebay=ebay) == [] and calls == ["lamps"]       # paused: not called again
+    assert len([t for t in db.get_setting("_human_tasks") if t["kind"] == "keys"]) == 1

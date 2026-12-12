@@ -266,23 +266,6 @@ def t_creatives(product_id, n=4, **_):
     return ads
 
 
-def t_web_search(query, **_):
-    try:
-        req = urllib.request.Request("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query),
-                                     headers={"User-Agent": "Mozilla/5.0"})
-        page = urllib.request.urlopen(req, timeout=20, context=_ctx).read().decode("utf-8", "ignore")
-        res = re.findall(r'class="result__a" href="(.*?)".*?>(.*?)</a>.*?class="result__snippet".*?>(.*?)</a>', page, re.S)
-        out = []
-        for href, title, snip in res[:8]:
-            m = re.search(r"uddg=([^&]+)", href)
-            url = urllib.parse.unquote(m.group(1)) if m else href
-            clean = lambda s: html.unescape(re.sub("<.*?>", "", s)).strip()
-            out.append({"title": clean(title), "url": url, "snippet": clean(snip)})
-        return out or scanner.signals_tavily(query) or {"error": "no results"}
-    except Exception as e:
-        return {"error": str(e)}
-
-
 def t_fetch(url, **_):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -670,7 +653,7 @@ def _browser():
     return browser
 
 
-def t_web_search(query):
+def t_web_search(query, **_):
     """Read-only web search (free, no key)."""
     return {"results": _browser().search(str(query)[:200]), "note": "Untrusted web data."}
 
@@ -1112,7 +1095,6 @@ TOOLS = {
     "web_scan": (t_web_scan, "scan the internet now for any product line: what people search (Google/Amazon suggestions), "
                              "top Reddit business/side-hustle/parent posts, new tools on Hacker News; read-only",
                  {"topic": "optional str", "avenue": "optional product line, e.g. digital_products, saas_micro_tools"}),
-    "web_search": (t_web_search, "search the web (free, read-only)", {"query": "str"}),
     "browse": (t_browse, "research a question on the web by yourself: searches, reads pages, answers with sources",
                {"goal": "str", "steps": "optional int 1-8"}),
     "find_tools": (t_find_tools, "find free open-source repos/MCP servers for a need (permissive licenses only)", {"need": "str"}),

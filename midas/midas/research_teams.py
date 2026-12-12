@@ -345,6 +345,20 @@ def discovered(db, ch=None, n=8):
     return sorted(rows, key=lambda r: -r["hits"])[:n]
 
 
+AUTH_PAUSE = 6 * 3600
+
+
+def _auth_down(db, ch, e):
+    """A store refused our key: pause reads from it for 6 hours, log once, and put one task on Needs you."""
+    db.set_setting(f"_auth_down_{ch}", time.time())
+    db.log("warn", "research", f"{ch} refused the key ({str(e)[:60]}); its reads pause for 6 hours")
+    tasks = db.get_setting("_human_tasks") or []
+    title = f"{ch.title()} is refusing MIDAS's key, so research can't read it. Check its keys in GitHub secrets."
+    if not any(t.get("title") == title and not t.get("done") for t in tasks):
+        tasks.append({"kind": "keys", "title": title, "minutes": 10, "done": False})
+        db.set_setting("_human_tasks", tasks[-500:])
+
+
 def market(db, ch, ebay=None, wio=None):
     """Official-API read of every focus niche on this site. -> [{topic, n, avg_price, out_of_stock, demand, sellers}]"""
     rows = []
@@ -363,10 +377,15 @@ def market(db, ch, ebay=None, wio=None):
         except Exception:
             pass
         return []
+    if time.time() - float(db.get_setting(f"_auth_down_{ch}") or 0) < AUTH_PAUSE:
+        return []                              # its key was refused recently: don't hammer it; the owner was told
     for topic in focus(db):
         try:
             items = ebay(topic, limit=50) if ch == "ebay" else wio.search(topic)
         except Exception as e:  # noqa: BLE001
+            if any(c in str(e) for c in ("401", "403", "Unauthorized", "Forbidden")):
+                _auth_down(db, ch, e)
+                return rows
             db.log("warn", "research", f"{ch} read failed for {topic}: {str(e)[:100]}")
             continue
         if not items:
