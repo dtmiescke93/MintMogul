@@ -103,10 +103,15 @@ def t_owner(action="settings", id="", price=None, key="", value=None, **_):
                 if wm and wm.configured():
                     wm.set_price(t["sku"], t["price"])
             t.pop("loss_paused", None)
+            t["owner_price"] = bool(t.get("floor") and t["price"] < t["floor"])   # the self-check won't undo it
             db.set_setting("restock_targets", q)
             restock._push_others(db, [t])
         db.log("info", "owner", f"listing {t['sku']} price ${t['price']:.2f}, back on sale (stock returns at the next sync)")
-        return {"ok": True, "sku": t["sku"], "price": t["price"]}
+        out = {"ok": True, "sku": t["sku"], "price": t["price"]}
+        if t.get("floor") and t["price"] < t["floor"]:
+            out["warning"] = (f"${t['price']:.2f} is under this item's ${t['floor']:.2f} minimum: each sale earns less than "
+                              f"the ${t.get('min_profit', restock.MIN_PROFIT):g} profit rule (or loses money). Done as you asked.")
+        return out
     if action in ("pause", "resume"):
         _engine().set_paused(action == "pause")
         return {"ok": True, "paused": action == "pause"}
@@ -178,6 +183,9 @@ def t_orders(action="list", id=0, tracking="", carrier="", key="", value=None, *
         return {"rules": {g: [{k: r[k] for k in ("key", "shown", "meaning", "editable", "changed")} for r in rows]
                           for g, rows in v["groups"].items()}, "schedule": v["schedule"], "fees": v["fees"],
                 "problems": v["checks"]}
+    if action in ("selfcheck", "doctor"):     # run every self-check now: what it found, fixed and needs from you
+        from . import doctor
+        return doctor.tick(db)
     if action == "set_rule":                 # owner: {"key": "min_stock", "value": 12} (checked before applied)
         from . import params
         return params.set_values(db, {key: value})
@@ -1156,7 +1164,7 @@ TOOLS = {
              "subject": "str", "use_case": "str", "slug": "str", "args": "object"}),
     "orders": (t_orders, "marketplace orders: list | tracking (id, tracking) | retry (id) | run (a full pass now) | stock (every item's "
                "distributor stock and what each store shows) | stock_sync (re-read feeds, update and check every store now) | rules (every number MIDAS runs on: stock, "
-               "pricing, orders, schedule, fees, and every setup problem) | set_rule (key, value: owner changes one)",
+               "pricing, orders, schedule, fees, and every setup problem) | set_rule (key, value: owner changes one) | selfcheck (run every self-check now and fix what's safe)",
                {"action": "list|tracking|retry|run", "id": "order row id", "tracking": "str", "carrier": "str"}),
     "owner": (t_owner, "the owner's controls (only when he asks): settings | set any setting | price (set a product's price exactly, no clamp) | pause | resume",
               {"action": "settings|set|price|listing|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),

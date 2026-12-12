@@ -184,3 +184,16 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
   will really go to; a price under it is raised at once on every store (no daily limit), or the item pauses.
 - _push_others sends each store its own planned quantity (store_qty), never Walmart's.
 - Needs-you alerts per order are never repeated once asked.
+
+## Self-check (2026-12-12)
+- midas/midas/doctor.py, engine job "doctor" every 15 min (+ Settings > Self-check "Run now", Ask MIDAS orders
+  action selfcheck, POST /api/hub/selfcheck). Checks + autocorrections: orphan store stock -> 0; paused stock -> 0;
+  duplicate UPCs merged; live items missing sku/cost/floor filled; price under floor raised (unless owner_price);
+  shipped-without-tracking -> ordered; ordered-without-distributor -> problem + ask; placed-without-cost filled;
+  cogs per NV-<id> == order cost (ledger notes now start "NV-<id> "); revenue for real orders the sales feed missed
+  booked under the sales_sync key (never twice); 5-day no-tracking -> email to distributor once (or ask);
+  store refusing an update 3 runs -> ask; duplicate open tasks merged; a job failing 5+/24 h -> ask once a day.
+  History in setting _doctor_runs (last 96).
+- Also fixed: restock.scan dropped live listings when the list hit QUEUE_MAX (queued ranked first) -> live never
+  dropped; one broken feed stopped the whole scan -> per-feed; store still showing a confirmed order as unshipped
+  2 h later -> tracking re-sent (3 tries, then ask); owner price below the floor is kept (owner_price) with a warning.

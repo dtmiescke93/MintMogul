@@ -53,6 +53,7 @@ SCHEDULE = [
     ("Orders: in, to distributor, tracking, to store", "every 5 min"),
     ("Stock: feeds, every store, refills", "every 5 min (each feed every 15, sold-out items every 5)"),
     ("Sales sync from the stores", "every 10 min"),
+    ("Self-check: every selling rule, safe fixes made", "every 15 min"),
     ("Restock scan: new items + prices", "3, 9, 15, 21 h"),
     ("Restock sync: Walmart feed check, cross-list to eBay/Amazon", "every 90 min"),
     ("Research teams", "0, 6, 12, 18 h"),

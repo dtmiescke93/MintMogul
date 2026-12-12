@@ -145,6 +145,19 @@ def intake(db, stores=None, since_days=14):
                     cancelled += _store_cancelled(db, dict(have))
                 continue                              # a cancelled line never becomes an order
             if have:
+                h = dict(have)
+                rt = db.get_setting("_retrack") or {}
+                if h["status"] == "confirmed" and h["tracking"] and time.time() - (h["updated"] or 0) > 2 * 3600 \
+                        and rt.get(str(h["id"]), 0) >= 3:
+                    _ask(db, h, f"{ch} order {h['order_id']} still shows unshipped after 3 tracking uploads. "
+                                f"Add {h['carrier']} {h['tracking']} in the store yourself.")
+                elif h["status"] == "confirmed" and h["tracking"] and time.time() - (h["updated"] or 0) > 2 * 3600:
+                    # we sent tracking 2+ hours ago but the store still lists it as unshipped: send it again
+                    rt[str(h["id"])] = rt.get(str(h["id"]), 0) + 1
+                    db.set_setting("_retrack", dict(list(rt.items())[-2000:]))
+                    db.x("UPDATE orders SET status='shipped', attempts=0, next_try=0, note=?, updated=? WHERE id=?",
+                         ("the store didn't take the tracking; sending it again", time.time(), h["id"]))
+                    db.log("warn", "orders", f"{ch} order {h['order_id']} still shows unshipped; re-sending tracking")
                 if ch == "walmart" and ln.get("status_at_store") == "Created" and ln["order_id"] not in acked \
                         and hasattr(c, "acknowledge"):          # an earlier acknowledge didn't take: Walmart needs it
                     try:
@@ -396,7 +409,7 @@ def _book_cost(db, o, cost, supplier):
         if str(o["sku"] or "").startswith("ml-") and o["sku"][3:].isdigit():
             pid = int(o["sku"][3:])
         db.insert("ledger", ts=time.time(), product_id=pid, kind="cogs", amount=cost, simulated=0,
-                  note=f"{supplier} for {o['channel']} order {o['order_id']} ({o['title'][:40]})")
+                  note=f"NV-{o['id']} {supplier} for {o['channel']} order {o['order_id']} ({o['title'][:40]})")
 
 
 def _guard_profit(db, o, cost, stores=None):

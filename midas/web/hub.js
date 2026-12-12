@@ -564,7 +564,15 @@ function rulesPanel(r) {
   const row = x => { const e = EDIT[x.unit], ev = e ? +(x.value / e[0]).toFixed(4) : x.value;
     return `<div class="li rule"><span><b>${esc(x.meaning)}</b>${x.changed ? ` <span class="chip draft">changed, default ${esc(x.default)}</span>` : ""}</span>
       <span class="rule-v">${x.editable ? `<input class="in sm" inputmode="decimal" data-rule="${x.key}" data-unit="${x.unit}" value="${ev}" aria-label="${esc(x.meaning)}"><small>${esc(e ? e[1] : x.unit)}</small>` : `<b>${esc(x.shown)}</b>`}</span></div>`; };
-  return `<section class="card panel"><div class="panel-h"><div><h2>Setup check</h2><div class="sub">Everything that would stop listing, stock or orders from working. MIDAS's assistant sees this same list.</div></div></div>
+  const D = r.doctor || { day: {}, checks: [] }, NAMES = { orphan_stock: "Stock left on a store for an item not sold there", paused_stock: "Stock on a paused item",
+    duplicate_items: "Same item listed twice", item_fields: "Live item missing its SKU, cost or minimum", price_floor: "Price under its minimum",
+    order_states: "Order records that don't add up", cogs_books: "Item costs in the books", revenue_books: "Sales missing from the books",
+    stuck_orders: "Ordered 5+ days, no tracking", store_errors: "A store refusing updates", repeated_tasks: "Repeated tasks", failing_jobs: "Jobs failing repeatedly" };
+  const drow = n => { const x = D.day[n]; const k = x ? x.fixed + x.asked : 0;
+    return `<div class="li rule"><span><b>${esc(NAMES[n] || n)}</b>${x && x.detail.length ? `<br><span class="muted" style="font-size:12.5px">${esc(x.detail[0])}</span>` : ""}</span><span class="rule-v">${k ? `<span class="st ${x.asked ? "warn" : "good"}">${x.fixed ? num(x.fixed) + " fixed" : ""}${x.fixed && x.asked ? ", " : ""}${x.asked ? num(x.asked) + " for you" : ""}</span>` : `<span class="st good">OK</span>`}</span></div>`; };
+  const selfcheck = `<section class="card panel"><div class="panel-h"><div><h2>Self-check</h2><div class="sub">Every ${D.every_min || 15} minutes MIDAS checks each rule selling depends on and fixes what's safe to fix by itself; anything that needs a person goes to Needs you once. Last 24 hours${D.last ? `, last run ${ago(D.last.ts)}` : ""}:</div></div><button class="btn sm" id="dcrun">Run now</button></div>
+    <div class="list">${D.checks.map(drow).join("")}</div></section>`;
+  return selfcheck + `<section class="card panel"><div class="panel-h"><div><h2>Setup check</h2><div class="sub">Everything that would stop listing, stock or orders from working. MIDAS's assistant sees this same list.</div></div></div>
       ${r.checks.length ? `<div class="list">${stops.concat(warns).map(chk).join("")}</div>` : `<div class="empty">Nothing missing. Listing, stock and orders are fully set up.</div>`}</section>
     <section class="card panel"><div class="panel-h"><div><h2>Rules MIDAS runs on</h2><div class="sub">Every number the stock, pricing and order agents use. Change one and it applies everywhere within a few minutes; numbers that contradict each other are refused.</div></div>
       <button class="btn sm primary" id="rsave" hidden>Save changes</button></div>
@@ -574,6 +582,11 @@ function rulesPanel(r) {
       <div id="rout" class="sub" role="status" aria-live="polite"></div></section>`;
 }
 function wireRules() {
+  const d = $("#dcrun"); if (d) d.onclick = async () => { d.disabled = true; d.textContent = "Checking…";
+    const r = await api("api/hub/selfcheck", {}).catch(e => ({ error: e.message }));
+    if (r.error) toast(r.error); else { const v = Object.values(r.out); const f = v.reduce((a, x) => a + x.fixed, 0), q = v.reduce((a, x) => a + x.asked, 0);
+      toast(f || q ? `Self-check: ${f} fixed${q ? ", " + q + " for you" : ""}` : "Self-check: everything holds"); }
+    CACHE.clear(); render({ quiet: true }); };
   const b = $("#rsave"); if (!b) return;
   const inputs = $$("[data-rule]"); inputs.forEach(i => { i.dataset.was = i.value; i.oninput = () => { b.hidden = !inputs.some(x => x.value !== x.dataset.was); }; });
   b.onclick = async () => { const ch = {};

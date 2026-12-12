@@ -352,6 +352,10 @@ def _research_hit(title, db):
         return False
 
 
+def _on_a_store(t):
+    return t.get("status") in ("listed", "error") or bool(t.get("ebay_offer") or t.get("amazon_sku") or t.get("sku"))
+
+
 def rank(t):
     """Listing order: queued first; Walmart's own high-demand picks (Assortment Growth / Customer Favorites); then
     what the research teams found selling; then the $15-$50 sweet spot (fewer price wars); then highest profit."""
@@ -372,7 +376,13 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
     if not wio.configured():
         return {"skipped": "needs walmart.io keys (WALMART_IO_CONSUMER_ID / WALMART_IO_PRIVATE_KEY)"}
     sups = {s["name"]: s for s in suppliers(db)}
-    feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
+    if feeds is None:                          # one broken feed must not stop the others
+        feeds = {}
+        for n, sp in sups.items():
+            try:
+                feeds[n] = load_feed(sp)
+            except Exception as e:  # noqa: BLE001
+                db.log("warn", "restock", f"{n}'s feed didn't load for the scan: {str(e)[:100]}")
     hot = _hot_set(wm)
     q = db.get_setting("restock_targets") or []
     seen = {t["upc"] for t in q}
@@ -405,7 +415,9 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
                           "image": it.get("image") or wal.get("image") or "", **plan, "status": "queued", "ts": time.time()})
                 added += 1
     q.sort(key=rank)
-    db.set_setting("restock_targets", q[:QUEUE_MAX])
+    live = [t for t in q if _on_a_store(t)]     # a live listing is never dropped from tracking (its stock must follow)
+    rest = [t for t in q if not _on_a_store(t)][:max(0, QUEUE_MAX - len(live))]
+    db.set_setting("restock_targets", sorted(live + rest, key=rank))
     db.log("info", "restock", f"checked {checked} supplier items; {added} to list (out-of-stock pages + in-stock top sellers)")
     return {"checked": checked, "added": added}
 

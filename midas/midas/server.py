@@ -500,7 +500,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/hub/orders": lambda: __import__("midas.fulfill", fromlist=["x"]).board(get_db()),
                 "/api/hub/suppliers": lambda: __import__("midas.hub", fromlist=["x"]).suppliers_view(get_db()),
                 "/api/hub/stock": lambda: __import__("midas.stock", fromlist=["x"]).view(get_db()),
-                "/api/hub/rules": lambda: __import__("midas.params", fromlist=["x"]).view(get_db()),
+                "/api/hub/rules": lambda: dict(__import__("midas.params", fromlist=["x"]).view(get_db()),
+                                               doctor=__import__("midas.doctor", fromlist=["x"]).view(get_db())),
                 "/api/hub/activity": lambda: __import__("midas.hub", fromlist=["x"]).activity(
                     get_db(), q.get("n", 300), q.get("who", ""), q.get("q", ""), q.get("all") == "1", q.get("problems") == "1"),
                 "/api/hub/flow": lambda: __import__("midas.hub", fromlist=["x"]).flow(
@@ -939,6 +940,11 @@ class Handler(BaseHTTPRequestHandler):
             r = params.set_values(db, b.get("changes") or {})
             _HUB_CACHE.clear()
             return r
+        if path == "/api/hub/selfcheck":            # owner: run the self-check now
+            from . import doctor
+            out = doctor.tick(db)
+            _HUB_CACHE.clear()
+            return {"ok": True, "out": out}
         if path == "/api/hub/stock/action":         # owner: re-read the feeds and update every store now / check stores
             from . import stock
             act = str(b.get("action", ""))
