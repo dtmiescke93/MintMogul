@@ -33,9 +33,23 @@ Rules every target must pass:
     autotune(db, wm)     -> weekly per listing, from real orders: -$1 for an unsold top seller, back up when it sells
 """
 import csv
+import functools
 import io
 import json
+import threading
 import time
+
+# One lock for the target list (kept in one setting): the engine, the console and the assistant can all touch it, so
+# every read-modify-write holds this, and no update is lost at scale.
+_LOCK = threading.RLock()
+
+
+def _locked(fn):
+    @functools.wraps(fn)
+    def run(*a, **k):
+        with _LOCK:
+            return fn(*a, **k)
+    return run
 
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
 MIN_PROFIT = 5.00           # every sale clears at least $5 after Walmart's fee, the item and shipping...
@@ -312,6 +326,7 @@ def rank(t):
             not t.get("sweet_spot"), -t.get("profit", 0))
 
 
+@_locked
 def scan(db, feeds=None, wio=None, limit=None, wm=None):
     """Every configured supplier's catalog against Walmart: new targets, best profit first.
 
@@ -360,6 +375,7 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
     return {"checked": checked, "added": added}
 
 
+@_locked
 def tick(db, wm=None, batch=None, **kw):
     """Scan, then list every queued target on Walmart, best profit first (offer by match + stock).
 
@@ -394,6 +410,7 @@ def tick(db, wm=None, batch=None, **kw):
     return {**(res if isinstance(res, dict) else {}), "listed": len(listed)}
 
 
+@_locked
 def sync(db, wm=None, feeds=None):
     """Every few hours: our listed offers follow the supplier's stock; below the minimum they go to 0 (no oversell)."""
     from . import connectors
@@ -404,18 +421,31 @@ def sync(db, wm=None, feeds=None):
         return {"synced": 0}
     sups = {s["name"]: s for s in suppliers(db)}
     feeds = feeds if feeds is not None else {n: load_feed(s) for n, s in sups.items()}
-    stock = {i["upc"]: i for items in feeds.values() for i in items}
+    try:
+        from . import fulfill
+        fulfill.remember_stock(db, feeds)            # orders route to whichever supplier has it right now
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "restock", f"supplier stock snapshot failed: {str(e)[:120]}")
+    # the best stock across every supplier that carries the item (not just the one it was matched with)
+    stock = {}
+    for items in feeds.values():
+        for i in items:
+            if i["upc"] not in stock or i["stock"] > stock[i["upc"]]["stock"]:
+                stock[i["upc"]] = i
     n = 0
+    others = []
     for t in live:
         it = stock.get(t["upc"])
-        qty = 0 if not it or it["stock"] < MIN_STOCK else max(0, min(MAX_OFFER_QTY, it["stock"] - BUFFER))
+        qty = 0 if not it or it["stock"] < MIN_STOCK or t.get("loss_paused") else max(0, min(MAX_OFFER_QTY, it["stock"] - BUFFER))
         if qty != t.get("qty"):
             try:
                 wm.set_inventory(t["sku"], qty)
                 t["qty"] = qty
                 n += 1
+                others.append(t)
             except Exception as e:  # noqa: BLE001
                 db.log("warn", "restock", f"stock update failed for {t['sku']}: {str(e)[:120]}")
+    _push_others(db, others)
     db.set_setting("restock_targets", q)
     m = market(db, wm)
     tuned = autotune(db, wm)
@@ -452,8 +482,96 @@ def _apply_price(db, wm, t, new, now, why="price"):
     db.set_setting("reprice_day", {"day": day, "n": count + 1})
     db.log("info", "restock", f"{why} {t['title'][:40]} ${price:.2f} -> ${new:.2f}")
     t["price"], t["price_change_ts"] = new, now
+    _push_others(db, [t])                                       # the same price on eBay and Amazon
     t["profit"] = round(new * (1 - REFERRAL) - t.get("cost", 0) - t.get("ship", 0), 2)
     return True
+
+
+def _push_others(db, targets):
+    """Quantity + price of these Walmart offers, copied to their eBay and Amazon twins (batched)."""
+    if not targets:
+        return
+    from . import connectors
+    eb, am = connectors.get("ebay"), connectors.get("amazon_sp")
+    try:
+        rows = [{"sku": t["sku"], "offer_id": t["ebay_offer"], "quantity": t.get("qty", 0), "price": t["price"]} for t in targets if t.get("ebay_offer")]
+        if rows and eb and eb.configured():
+            eb.set_quantities(rows)
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "restock", f"eBay stock/price update failed: {str(e)[:120]}")
+    for t in targets:
+        if t.get("amazon_sku") and am and am.configured():
+            try:
+                am.set_quantity(t["amazon_sku"], t.get("qty", 0), t["price"])
+            except Exception as e:  # noqa: BLE001
+                db.log("warn", "restock", f"Amazon stock/price update failed for {t['sku']}: {str(e)[:100]}")
+
+
+@_locked
+def verify(db, wm=None):
+    """Walmart takes offers through a feed that can still fail after we sent it (wrong UPC, brand rules...).
+    Each new offer's feed is checked: it stays listed only once Walmart accepted it; a rejection says why."""
+    from . import connectors
+    wm = wm or connectors.get("walmart")
+    q = db.get_setting("restock_targets") or []
+    todo = [t for t in q if t.get("status") == "listed" and t.get("feed_id") and not t.get("feed_ok")][:50]
+    if not todo or not (wm and wm.configured() and hasattr(wm, "feed_status")):
+        return {"checked": 0}
+    ok = bad = 0
+    for t in todo:
+        try:
+            r = wm.feed_status(t["feed_id"])
+        except Exception as e:  # noqa: BLE001
+            db.log("warn", "restock", f"feed check {t['feed_id']}: {str(e)[:100]}")
+            continue
+        st = str(r.get("feedStatus") or "").upper()
+        if st in ("RECEIVED", "INPROGRESS", ""):
+            continue
+        errs = [e for it in ((r.get("itemDetails") or {}).get("itemIngestionStatus") or []) for e in
+                ((it.get("ingestionErrors") or {}).get("ingestionError") or [])]
+        if st == "PROCESSED" and not errs and int(r.get("itemsFailed") or 0) == 0:
+            t["feed_ok"] = True
+            ok += 1
+        else:
+            t.update(status="error", error="Walmart rejected the offer: " + ("; ".join(str(e.get("description") or e)[:120] for e in errs[:2]) or st))
+            bad += 1
+    db.set_setting("restock_targets", q)
+    if ok or bad:
+        db.log("info" if not bad else "warn", "restock", f"Walmart accepted {ok} offer{'s' if ok != 1 else ''}" + (f", rejected {bad}" if bad else ""))
+    return {"accepted": ok, "rejected": bad}
+
+
+@_locked
+def cross_list(db, limit=50, eb=None, am=None):
+    """Accepted Walmart matches also go on eBay and Amazon (same SKU rs-<UPC>, same price, same stock)."""
+    from . import connectors, sellsites
+    eb = eb or connectors.get("ebay")
+    am = am or connectors.get("amazon_sp")
+    q = db.get_setting("restock_targets") or []
+    done = {"ebay": 0, "amazon": 0}
+    for t in [t for t in q if t.get("status") == "listed" and t.get("feed_ok") and t.get("qty", 0) > 0][:limit]:
+        if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and not t.get("ebay_error"):
+            try:
+                r = eb.list_by_upc(t["sku"], t["upc"], t.get("title") or t["upc"], t["price"], t["qty"], t.get("image"))
+                t.update(ebay_offer=r["offer_id"], ebay_listing=r.get("listing_id"))
+                done["ebay"] += 1
+            except Exception as e:  # noqa: BLE001
+                t["ebay_error"] = str(e)[:160]
+        if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and not t.get("amazon_error"):
+            try:
+                asin = am.asin_for_upc(t["upc"])
+                if not asin:
+                    t["amazon_error"] = "no Amazon page for this UPC"
+                else:
+                    am.create_offer(t["sku"], asin, t["price"], t["qty"])
+                    t.update(amazon_sku=t["sku"], asin=asin)
+                    done["amazon"] += 1
+            except Exception as e:  # noqa: BLE001
+                t["amazon_error"] = str(e)[:160]
+    db.set_setting("restock_targets", q)
+    if done["ebay"] or done["amazon"]:
+        db.log("info", "restock", f"cross-listed: {done['ebay']} on eBay, {done['amazon']} on Amazon")
+    return done
 
 
 def _cut(db):
@@ -472,6 +590,7 @@ def price_for(t, cut=UNDERCUT):
     return round(max(t.get("floor", 0), min(ceiling, base + bump)), 2)
 
 
+@_locked
 def market(db, wm, wio=None, limit=None, now=None):
     """Every 90 min: re-read each listed page's price from Walmart (oldest-checked first) so prices follow the market.
     A price that isn't ours is the competition: we go `undercut` under it, climbing when they raise and following when
@@ -506,6 +625,7 @@ def market(db, wm, wio=None, limit=None, now=None):
     return {"repriced": n}
 
 
+@_locked
 def autotune(db, wm, now=None):
     """The bot adjusts prices on its own, once a week per listing, from real Walmart orders:
       * selling well (>= SELLING_WELL sales that week): +$1 back up after an earlier cut, never above $2 under (owner 2026-12-10);

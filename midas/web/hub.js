@@ -38,6 +38,7 @@ const PAGES = {
   overview: ["Home", "Everything across your stores"], products: ["Products", "Every product, every store it's on, and how each listing is doing"],
   stores: ["Stores", "Each store's listings, clicks and money, side by side"], traffic: ["Traffic", "Where visitors come from, and where they go to buy"],
   sales: ["Sales", "Every order and which store it came from"],
+  orders: ["Orders", "From the buyer's click to the tracking number, by itself"],
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
   programs: ["Programs", "Every seller, affiliate and fulfillment program you can join, and which are worth it now"],
   research: ["Research", "What sells on Walmart, Amazon, eBay and Etsy, who the top sellers are, and our edge"],
@@ -581,8 +582,87 @@ async function programsPage() {
   return d.sites.map(g => `<section class="card panel"><div class="panel-h"><div><h2>${esc(g.site)}</h2><div class="sub">${g.on_hold ? "On hold: kept for later" : `${g.programs.filter(p => p.ready).length} of ${g.programs.length} worth joining now`}</div></div>${g.programs[0].link ? `<a class="btn sm" href="${esc(g.programs[0].link)}" target="_blank" rel="noopener">Open ${esc(g.site)}</a>` : ""}</div>
     <div class="list">${g.programs.map(p => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(p.program)}</b><br><span class="muted" style="font-size:13px">${esc(p.what)} · ${esc(p.cost)}</span></span><span class="chip ${p.ready ? "live" : "none"}">${p.ready ? "Ready to join" : "Later"}</span></div>`).join("")}</div></section>`).join("");
 }
+/* ---------- your suppliers: where products and orders come from */
+const SUP_FIELDS = [["name", "Name", "Their company name", "text"], ["feed_url", "Product feed address", "https://... (CSV or JSON: UPC, title, cost, stock)", "url"],
+  ["format", "Feed format", "csv or json", "text"], ["auth_secret", "Feed key name", "the GitHub secret holding their API key (optional)", "text"],
+  ["order_email", "Order email", "orders@supplier.com: MIDAS emails each order here", "email"], ["order_url", "Order API (optional)", "https://... MIDAS posts each order here", "url"],
+  ["status_url", "Tracking API (optional)", "https://.../orders/{order_id}", "url"], ["ship", "Shipping per item ($)", "e.g. 5.99", "number"]];
+function suppliersPanel(list) {
+  const row = x => `<div class="sup ${x.paused ? "paused" : ""}"><div class="sup-h"><b>${esc(x.name)}</b>
+      <span class="st ${x.paused ? "off" : x.problem ? "warn" : "good"}">${x.paused ? "Paused" : x.problem ? "Can't take orders yet" : "Taking orders by " + esc(x.ordering)}</span></div>
+      <div class="sub">${num(x.items)} items in its feed, ${num(x.in_stock)} in stock${x.synced ? `, stock read ${ago(x.synced)}` : ", stock not read yet"}${x.problem ? `. ${esc(x.problem)}.` : ""}</div>
+      <div class="task-acts"><button class="btn sm" data-sup="test" data-n="${esc(x.name)}">Test feed</button><button class="btn sm" data-sup="edit" data-n="${esc(x.name)}">Edit</button>
+      <button class="btn sm ghost" data-sup="pause" data-n="${esc(x.name)}">${x.paused ? "Resume" : "Pause"}</button><button class="btn sm ghost" data-sup="delete" data-n="${esc(x.name)}">Remove</button></div></div>`;
+  S._sups = list;
+  return `<section class="card panel" id="suppliers"><div class="panel-h"><div><h2>Your suppliers</h2><div class="sub">MIDAS lists their products, keeps stock in sync, and sends them each order to ship blind to your buyer.</div></div>
+      <button class="btn sm primary" data-sup="new">Add supplier</button></div>
+    ${list.length ? `<div class="sups">${list.map(row).join("")}</div>` : `<div class="empty">No supplier yet. When a distributor approves your account, add it here: its product feed and where orders go. That's what turns sales into shipped orders.</div>`}
+    <form class="sup-form" id="sup-form" hidden></form><div id="sup-out" class="sub" role="status" aria-live="polite"></div></section>`;
+}
+function wireSuppliers() {
+  const form = $("#sup-form"); if (!form) return;
+  const open = x => { x = x || {}; form.hidden = false;
+    form.innerHTML = SUP_FIELDS.map(([k, l, ph, t]) => `<label><span>${l}</span><input class="in" name="${k}" type="${t === "number" ? "text" : t}" ${t === "number" ? 'inputmode="decimal"' : ""} placeholder="${esc(ph)}" value="${esc(x[k] == null ? "" : x[k])}" ${k === "name" && x.name ? "readonly" : ""}></label>`).join("")
+      + `<div class="task-acts"><button class="btn primary" type="submit">Save supplier</button><button class="btn" type="button" id="sup-test">Save and test feed</button><button class="btn ghost" type="button" id="sup-x">Cancel</button></div>`;
+    form.querySelector("input").focus(); $("#sup-x").onclick = () => { form.hidden = true; };
+    $("#sup-test").onclick = () => send(true); };
+  const data = () => Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== ""));
+  const say = (t, bad) => { const o = $("#sup-out"); o.textContent = t; o.className = "sub " + (bad ? "down" : ""); };
+  const call = (body) => api("api/hub/suppliers", body).catch(e => ({ error: "That didn't save (" + e.message + "). Try again." }));
+  const send = async test => { const sup = data(); let r = await call({ action: "save", supplier: sup });
+    if (r.error) return say(r.error, true);
+    if (test) { say("Reading their feed…"); r = await call({ action: "test", supplier: { name: sup.name } });
+      if (r.error) return say(r.error, true);
+      say(`Feed works: ${num(r.items)} items, ${num(r.with_upc)} with a UPC, ${num(r.in_stock)} in stock.`); }
+    else toast("Supplier saved");
+    form.hidden = !test; CACHE.clear(); if (!test) render({ quiet: true }); };
+  form.onsubmit = e => { e.preventDefault(); send(false); };
+  $$("[data-sup]").forEach(b => b.onclick = async () => { const a = b.dataset.sup, n = b.dataset.n, x = (S._sups || []).find(s => s.name === n);
+    if (a === "new") return open();
+    if (a === "edit") return open(x);
+    if (a === "delete" && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to remove"; return; }
+    if (a === "test") say("Reading their feed…");
+    const r = await call({ action: a, supplier: { name: n } });
+    if (r.error) return say(r.error, true);
+    if (a === "test") return say(`${n}: ${num(r.items)} items, ${num(r.with_upc)} with a UPC, ${num(r.in_stock)} in stock.`);
+    CACHE.clear(); render({ quiet: true }); });
+}
+
+/* ---------- Orders: from the buyer's click to the tracking number */
+const STAGE = [["new", "Received"], ["ordered", "Ordered"], ["shipped", "Shipped"], ["confirmed", "Tracking sent"]];
+async function ordersPage() {
+  const [d, sp] = await Promise.all([api("api/hub/orders"), api("api/hub/suppliers")]);
+  const c = d.counts, f = S.ofilter || "all";
+  const oc = $("#ocount"), nAttn = (c.problem || 0) + d.orders.filter(o => o.late).length; if (oc) { oc.hidden = !nAttn; oc.textContent = nAttn; }
+  const canOrder = (sp.suppliers || []).some(x => x.ordering && !x.paused);
+  const chip = (k, l, n) => `<button data-of="${k}" class="${f === k ? "on" : ""}">${l} <span>${num(n)}</span></button>`;
+  const rows = d.orders.filter(o => f === "all" || o.status === f || (f === "late" && o.late));
+  const left = o => { const h = ((o.ship_by || 0) - Date.now() / 1000) / 3600; return h < 0 ? "late" : h < 24 ? `ships within ${Math.max(1, Math.round(h))} h` : `ship by ${new Date(o.ship_by * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`; };
+  const card = o => { const i = STAGE.findIndex(x => x[0] === o.status), bad = o.status === "problem" || o.status === "cancelled";
+    return `<div class="card ocard ${bad ? "bad" : ""} ${o.late ? "late" : ""}">
+      <div class="o-h"><span class="mono" style="--tint:${({ walmart: "#2f6fd6", ebay: "#c48a12", amazon: "#d1543c" })[o.channel] || "#0f7b5f"}">${esc(o.channel.slice(0, 1).toUpperCase())}</span>
+        <span class="o-t"><b>${esc(o.title || o.sku || "Order")}</b><span class="muted">${esc(o.channel)} #${esc(o.order_id)} · ${num(o.qty)} × ${money(o.price, 2)} · ${esc(o.ship_to || "")}</span></span>
+        <span class="o-when ${o.late ? "down" : ""}">${o.status === "confirmed" ? "done" : o.status === "cancelled" ? "cancelled" : left(o)}</span></div>
+      ${bad ? `<div class="o-note">${esc(o.note || "Needs a look")}</div>` : `<ol class="o-steps">${STAGE.map(([k, l], n) => `<li class="${n <= i ? "done" : ""}"><i></i><span>${l}${k === "ordered" && o.supplier && n <= i ? ` from ${esc(o.supplier)}` : ""}${k === "shipped" && o.tracking ? `: <a href="${esc(o.track_url || "#")}" target="_blank" rel="noopener">${esc(o.carrier)} ${esc(o.tracking)}</a>` : ""}</span></li>`).join("")}</ol>
+      ${o.note && o.status !== "confirmed" ? `<div class="o-note soft">${esc(o.note)}</div>` : ""}`}
+      ${["ordered", "problem", "new"].includes(o.status) ? `<form class="o-track" data-o="${o.id}"><label class="sr" for="tr${o.id}">Tracking number</label><input class="in" id="tr${o.id}" placeholder="Paste a tracking number" autocomplete="off"><button class="btn sm primary">Add tracking</button>
+        ${o.status === "problem" ? `<button class="btn sm" type="button" data-oa="retry" data-o="${o.id}">Try again</button>` : ""}<button class="btn sm ghost" type="button" data-oa="handled" data-o="${o.id}">I handled it</button></form>` : ""}
+    </div>`; };
+  return `${canOrder ? "" : `<div class="banner"><b>Orders can't be placed yet.</b>&nbsp;Add a supplier with an order email or order API on <a href="#distributors" onclick="go('distributors');return false">Distributors</a>, then every sale ships by itself.</div>`}
+  <div class="chips" role="group" aria-label="Which orders">${chip("all", "All", d.orders.length)}${chip("new", "Received", c.new)}${chip("ordered", "Ordered", c.ordered)}${chip("shipped", "Shipped", c.shipped)}${chip("confirmed", "Done", c.confirmed)}${chip("problem", "Problems", (c.problem || 0) + (c.cancelled || 0))}${chip("late", "Late", d.orders.filter(o => o.late).length)}</div>
+  ${rows.length ? `<div class="orders">${rows.map(card).join("")}</div>` : `<section class="card panel"><div class="empty">${d.orders.length ? "Nothing in this view." : "No orders yet. When someone buys on Walmart, eBay or Amazon, the order shows here within 5 minutes and MIDAS orders it from your supplier, gets the tracking number and sends it to the store."}</div></section>`}`;
+}
+function wireOrders() {
+  $$("[data-of]").forEach(b => b.onclick = () => { S.ofilter = b.dataset.of; render({ quiet: true }); });
+  $$(".o-track").forEach(f => f.onsubmit = async e => { e.preventDefault(); const v = $("input", f).value.trim();
+    const r = await api("api/hub/orders/action", { action: "tracking", id: +f.dataset.o, tracking: v }).catch(er => ({ error: er.message }));
+    if (r.error) return toast(r.error); toast("Tracking added. MIDAS sends it to the store within 5 minutes."); CACHE.clear(); render({ quiet: true }); });
+  $$("[data-oa]").forEach(b => b.onclick = async () => { const r = await api("api/hub/orders/action", { action: b.dataset.oa, id: +b.dataset.o }).catch(er => ({ error: er.message }));
+    if (r.error) return toast(r.error); toast(b.dataset.oa === "retry" ? "Trying again now" : "Marked handled"); CACHE.clear(); render({ quiet: true }); });
+}
+
 async function distributorsPage() {
-  const d = await api("api/hub/distributors");
+  const [d, sp] = await Promise.all([api("api/hub/distributors"), api("api/hub/suppliers")]);
   const head = `<section class="card panel"><div class="panel-h"><div><h2>Dropship rules every supplier must meet</h2><div class="sub">US warehouse · ships blind (your name on the slip, never theirs) · written reseller agreement · product feed for live stock and prices · genuine products only</div></div><button class="btn sm" id="scoutnow">Run scouts now</button></div>
     <div class="sub">${d.scouts_run ? `${d.scouts_run} scouts have run${d.last_run ? ", last " + ago(d.last_run) : ""}.` : "The scouts haven't run yet. They now run daily, or tap Run scouts now."}</div></section>`;
   const f = d.fit || { items: [], paperwork: {}, counts: {} };
@@ -595,8 +675,9 @@ async function distributorsPage() {
       <span class="muted" style="font-size:13px">${Object.keys(QN).map(k => `${mark((x.answers[k] || {}).value)} ${QN[k]}`).join(" · ")}</span>
       ${(x.answers.fees || {}).answer ? `<div class="sub">Fees: ${esc(x.answers.fees.answer)}</div>` : ""}${(x.answers.brand_restrictions || {}).answer ? `<div class="sub">Limits: ${esc(x.answers.brand_restrictions.answer)}</div>` : ""}
       ${x.apply_url ? `<a href="${esc(x.apply_url)}" target="_blank" rel="noopener" style="font-size:13px">Apply page</a>` : ""}</span></div>`).join("")}</div>` : `<div class="empty">The fit check runs daily with the scouts (top 10 first), or tap Check now.</div>`}</section>`;
-  if (!d.items.length) return head + fit + `<section class="card panel"><div class="empty">No distributors found yet. Results show here as the scouts check each one.</div></section>`;
-  return head + fit + `<section class="card panel"><div class="list">${d.items.map(x => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(x.name || x.url)}</b> <span class="chip ${x.us ? "live" : "draft"}">${x.us ? "US confirmed" : "US not confirmed"}</span><br>
+  const supPanel = suppliersPanel(sp.suppliers || []);
+  if (!d.items.length) return supPanel + head + fit + `<section class="card panel"><div class="empty">No distributors found yet. Results show here as the scouts check each one.</div></section>`;
+  return supPanel + head + fit + `<section class="card panel"><div class="list">${d.items.map(x => `<div class="li" style="grid-template-columns:1fr auto"><span><b>${esc(x.name || x.url)}</b> <span class="chip ${x.us ? "live" : "draft"}">${x.us ? "US confirmed" : "US not confirmed"}</span><br>
       <span class="muted" style="font-size:13px">${esc((x.areas || []).slice(0, 4).join(", "))} · score ${num(x.score)}${x.flags.length ? " · ⚠ " + esc(x.flags.join(", ")) : ""}</span><br>
       <a href="${esc(x.url)}" target="_blank" rel="noopener" style="font-size:13px">${esc(x.url)}</a></span>
       <span style="display:flex;gap:6px;align-items:center">${x.status === "approved" ? `<span class="chip live">Approved</span>` : `<button class="btn sm" data-dist="${x.id}" data-st="approved">Approve</button><button class="btn sm ghost" data-dist="${x.id}" data-st="rejected">Reject</button>`}</span></div>`).join("")}</div></section>`;
@@ -686,7 +767,7 @@ function wireBrain() {
   bs.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); S._bapi && S._bapi.find(bs.value); } };
   $("#breset").onclick = () => { bs.value = ""; S._bapi && S._bapi.reset(); };
 }
-const RENDER = { brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
+const RENDER = { orders: ordersPage, brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render(opts) {
   opts = opts || {};
   const el = $("#page");
@@ -726,6 +807,7 @@ async function render(opts) {
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
   S._loadedAt = Date.now();
   const su = $("#setup"); if (su) su.ontoggle = () => { try { localStorage.setItem("hub_setup_closed", su.open ? "0" : "1"); } catch (e) {} };
+  wireOrders(); wireSuppliers();
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";
@@ -734,7 +816,7 @@ async function render(opts) {
     const save = () => { const v = Math.round(+inp.value.replace(/[^0-9.]/g, "")); if (v > 0) { try { localStorage.setItem("hub_goal", v); } catch (e) {} toast("Goal saved"); } render({ quiet: true }); };
     $("button", box).onclick = save; inp.onkeydown = e => { if (e.key === "Enter") save(); if (e.key === "Escape") box.remove(); };
   };
-  $$(".chips button").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
+  $$(".chips button[data-f]").forEach(b => b.onclick = () => { S.filter = b.dataset.f; render(); });
   const ps = $("#psearch"); if (ps) ps.oninput = () => { S.q = ps.value; clearTimeout(ps._t); ps._t = setTimeout(async () => { const pos = ps.selectionStart; await render(); const n = $("#psearch"); n.focus(); n.setSelectionRange(pos, pos); }, 250); };
   const togglePick = r => { S.picked = S.picked || new Set(); const k = r.dataset.k, on = !S.picked.has(k); on ? S.picked.add(k) : S.picked.delete(k);
     r.classList.toggle("picked", on); r.setAttribute("aria-pressed", on); try { navigator.vibrate && navigator.vibrate(6); } catch (e) {} pickBar(); };

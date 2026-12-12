@@ -720,3 +720,69 @@ def _announce(db, pid, name, url):
     except Exception as e:  # noqa: BLE001
         db.log("warn", "owner", f"announcing '{name}' failed: {str(e)[:150]}")
         return {}
+
+
+# ------------------------------------------------------------------ suppliers (the distributors orders go to)
+SUPPLIER_FIELDS = ("name", "feed_url", "format", "auth_secret", "order_email", "order_url", "status_url", "ship", "returns",
+                   "marketplaces", "min_stock", "list_all", "paused")
+
+
+def suppliers_view(db):
+    from . import fulfill
+    fulfill.ensure(db)
+    stock = {r["supplier"]: dict(r) for r in db.q(
+        "SELECT supplier, COUNT(*) items, SUM(stock>0) in_stock, MAX(ts) ts FROM supplier_stock GROUP BY supplier")}
+    out = []
+    for s in db.get_setting("suppliers") or []:
+        st = stock.get(s.get("name"), {})
+        how = "order API" if s.get("order_url") else "email" if s.get("order_email") else None
+        out.append(dict({k: s.get(k) for k in SUPPLIER_FIELDS}, items=st.get("items", 0), in_stock=st.get("in_stock", 0),
+                        synced=st.get("ts"), ordering=how,
+                        problem=None if how else "No way to place orders yet: add an order email or an order API"))
+    return {"suppliers": out}
+
+
+def supplier_action(db, action, sup):
+    from . import restock
+    sup = {k: v for k, v in (sup or {}).items() if k in SUPPLIER_FIELDS}
+    name = str(sup.get("name") or "").strip()[:60]
+    if not name:
+        return {"error": "a supplier needs a name"}
+    lst = [s for s in (db.get_setting("suppliers") or []) if s.get("name") != name]
+    old = next((s for s in (db.get_setting("suppliers") or []) if s.get("name") == name), {})
+    if action == "delete":
+        db.set_setting("suppliers", lst)
+        db.log("info", "owner", f"supplier {name} removed")
+        return {"ok": True}
+    if action == "pause":
+        sup = dict(old, paused=not old.get("paused"))
+    elif action in ("save", "test"):
+        sup = {**old, **sup, "name": name}
+        for k in ("ship", "min_stock"):
+            if sup.get(k) not in (None, ""):
+                try:
+                    sup[k] = float(sup[k])
+                except (TypeError, ValueError):
+                    return {"error": f"{k} must be a number"}
+        if sup.get("order_email") and "@" not in str(sup["order_email"]):
+            return {"error": "order email doesn't look like an email address"}
+        for k in ("feed_url", "order_url", "status_url"):
+            if sup.get(k) and not str(sup[k]).startswith("https://"):
+                return {"error": f"{k.replace('_', ' ')} must start with https://"}
+    else:
+        return {"error": "action: save | test | pause | delete"}
+    if action == "test":
+        if not sup.get("feed_url"):
+            return {"error": "add the product feed address first"}
+        try:
+            items = restock.load_feed(sup)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"couldn't read the feed: {str(e)[:160]}"}
+        from . import fulfill
+        fulfill.remember_stock(db, {name: items})
+        good = [i for i in items if i.get("upc")]
+        return {"ok": True, "items": len(items), "with_upc": len(good), "in_stock": sum(1 for i in good if i.get("stock", 0) > 0),
+                "sample": [{k: i.get(k) for k in ("title", "upc", "cost", "stock")} for i in good[:3]]}
+    db.set_setting("suppliers", lst + [sup])
+    db.log("info", "owner", f"supplier {name} {'paused' if sup.get('paused') else 'saved'}")
+    return {"ok": True, "supplier": sup}

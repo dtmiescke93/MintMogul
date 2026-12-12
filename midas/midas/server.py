@@ -497,6 +497,8 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/hub/distributors": lambda: __import__("midas.hub", fromlist=["x"]).distributors(get_db()),
                 "/api/hub/assistant": lambda: __import__("midas.hub", fromlist=["x"]).assistant(get_db()),
                 "/api/hub/brain": lambda: __import__("midas.hub", fromlist=["x"]).brain(get_db()),
+                "/api/hub/orders": lambda: __import__("midas.fulfill", fromlist=["x"]).board(get_db()),
+                "/api/hub/suppliers": lambda: __import__("midas.hub", fromlist=["x"]).suppliers_view(get_db()),
                 "/api/hub/activity": lambda: __import__("midas.hub", fromlist=["x"]).activity(
                     get_db(), q.get("n", 300), q.get("who", ""), q.get("q", ""), q.get("all") == "1", q.get("problems") == "1"),
                 "/api/hub/flow": lambda: __import__("midas.hub", fromlist=["x"]).flow(
@@ -913,6 +915,26 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 if shot:
                     __import__("os").unlink(shot)
+        if path == "/api/hub/orders/action":        # owner: add a tracking number, retry, or mark an order handled
+            from . import fulfill
+            fulfill.ensure(db)
+            oid, act = int(b.get("id") or 0), str(b.get("action", ""))
+            if act == "tracking":
+                num = str(b.get("tracking") or "").strip()
+                if len(num) < 8:
+                    return {"error": "that tracking number looks too short"}
+                carrier = b.get("carrier") or fulfill.find_tracking(num)[0] or "Other"
+                return fulfill.add_tracking(db, oid, carrier, num)
+            if act == "retry":
+                db.x("UPDATE orders SET status='new', next_try=0, attempts=0, note='' WHERE id=? AND status IN ('problem','new')", (oid,))
+                return {"ok": True}
+            if act == "handled":
+                db.x("UPDATE orders SET status='confirmed', note='handled by the owner', updated=? WHERE id=?", (time.time(), oid))
+                return {"ok": True}
+            return {"error": "action: tracking | retry | handled"}
+        if path == "/api/hub/suppliers":            # owner: add / edit / test / pause / remove a supplier
+            from . import hub
+            return hub.supplier_action(db, str(b.get("action", "")), b.get("supplier") or {})
         if path == "/api/hub/products/action":      # owner selected products: sell them, or delete them
             from . import hub
             return hub.product_action(db, str(b.get("action", "")), b.get("keys") or [], b.get("price"))

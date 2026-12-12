@@ -197,6 +197,8 @@ def collect(db):
 
 
 def tick(db):
+    if not RUNNER.exists():                 # the runner was removed with the studio: nothing to send (was failing nightly)
+        return {"skipped": "no GPU runner in this build"}
     got = collect(db)
     return {"collected": got, "sent": submit(db), "gpu_hours_week": hours_this_week()}
 

@@ -248,6 +248,11 @@ class Engine:
             if self._due("restock_sync", 90 * 60):         # listed offers follow the supplier's stock (no oversell)
                 from . import restock
                 g("restock_sync", restock.sync, db)
+                g("restock_verify", restock.verify, db)       # Walmart accepted the offer? (a feed can still fail)
+                g("cross_list", restock.cross_list, db)       # accepted matches also go on eBay + Amazon
+            if self._due("orders", 5 * 60):                  # orders: in -> supplier (blind ship) -> tracking -> store
+                from . import fulfill
+                g("orders", fulfill.tick, db)
             from . import research_teams
             if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: all four sites
                 g("research_teams", research_teams.tick, db)

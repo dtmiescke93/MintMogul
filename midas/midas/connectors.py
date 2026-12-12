@@ -15,13 +15,29 @@ from . import config
 _ctx = ssl.create_default_context()
 
 
-def _req(method, url, headers=None, body=None, timeout=30):
+def _req(method, url, headers=None, body=None, timeout=30, tries=4):
+    """JSON request. At volume the stores throttle: HTTP 429 is retried for any method (the request was refused, not
+    done), and 5xx / timeouts only for reads (a repeated write could act twice). Waits honour Retry-After."""
+    import time as _t
+    import urllib.error
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json", **(headers or {})})
-    with urllib.request.urlopen(req, timeout=timeout, context=_ctx) as r:
-        txt = r.read().decode()
-        return json.loads(txt) if txt else {}
+    for n in range(tries):
+        req = urllib.request.Request(url, data=data, method=method,
+                                     headers={"Content-Type": "application/json", **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=_ctx) as r:
+                txt = r.read().decode()
+                return json.loads(txt) if txt else {}
+        except urllib.error.HTTPError as e:
+            again = e.code == 429 or (e.code >= 500 and method == "GET")
+            if not again or n == tries - 1:
+                raise
+            wait = e.headers.get("Retry-After") if e.headers else None
+            _t.sleep(min(30.0, float(wait)) if wait and str(wait).replace(".", "").isdigit() else 2 ** n)
+        except (urllib.error.URLError, TimeoutError):
+            if method != "GET" or n == tries - 1:
+                raise
+            _t.sleep(2 ** n)
 
 
 class Connector:
@@ -481,9 +497,65 @@ class Walmart(Connector):
         r = _req("GET", self.API + f"/wfs/recommendation/restock?limit={int(limit)}", self._h())
         return r.get("payload") or r.get("items") or r.get("data") or []
 
-    def sales_since(self, iso_ts):
-        r = _req("GET", self.API + f"/orders?createdStartDate={urllib.parse.quote(iso_ts)}&limit=100", self._h())
-        orders = (((r.get("list") or {}).get("elements") or {}).get("order")) or []
+    # ---- orders (fulfillment): new orders in, acknowledge, ship with tracking, cancel a line we can't fill
+    def open_orders(self, since_iso, max_pages=20):
+        """Orders waiting for us (status Created/Acknowledged), every page. Each line keeps its lineNumber."""
+        out, url = [], self.API + f"/orders?createdStartDate={urllib.parse.quote(since_iso)}&limit=200&productInfo=false"
+        for _ in range(max_pages):
+            r = _req("GET", url, self._h())
+            lst = r.get("list") or {}
+            for o in ((lst.get("elements") or {}).get("order")) or []:
+                ship = (o.get("shippingInfo") or {})
+                addr = ship.get("postalAddress") or {}
+                for ln in ((o.get("orderLines") or {}).get("orderLine")) or []:
+                    st = (((ln.get("orderLineStatuses") or {}).get("orderLineStatus")) or [{}])[0].get("status", "")
+                    if st not in ("Created", "Acknowledged"):
+                        continue
+                    price = sum(float(c.get("chargeAmount", {}).get("amount", 0)) for c in ((ln.get("charges") or {}).get("charge") or [])
+                                if c.get("chargeType") == "PRODUCT")
+                    out.append({"channel": "walmart", "order_id": o.get("purchaseOrderId"), "line_id": str(ln.get("lineNumber")),
+                                "sku": (ln.get("item") or {}).get("sku"), "title": (ln.get("item") or {}).get("productName", ""),
+                                "qty": int(float(((ln.get("orderLineQuantity") or {}).get("amount")) or 1)), "price": price,
+                                "ship_by": ship.get("estimatedShipDate"), "method": ship.get("methodCode", "Standard"),
+                                "ship_to": {"name": addr.get("name"), "address1": addr.get("address1"), "address2": addr.get("address2"),
+                                            "city": addr.get("city"), "state": addr.get("state"), "zip": addr.get("postalCode"),
+                                            "country": addr.get("country") or "USA", "phone": ship.get("phone")},
+                                "status_at_store": st})
+            nxt = ((lst.get("meta") or {}).get("nextCursor"))
+            if not nxt:
+                break
+            url = self.API + "/orders" + (nxt if nxt.startswith("?") else "?" + nxt)
+        return out
+
+    def acknowledge(self, po):
+        return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/acknowledge", self._h(), {})
+
+    def ship(self, po, line_ids, carrier, tracking, method="Standard", url=None):
+        lines = [{"lineNumber": str(n), "orderLineStatuses": {"orderLineStatus": [{"status": "Shipped",
+                  "statusQuantity": {"unitOfMeasurement": "EACH", "amount": "1"},
+                  "trackingInfo": {"shipDateTime": int(__import__("time").time() * 1000), "methodCode": method,
+                                   "carrierName": {"carrier": carrier}, "trackingNumber": tracking,
+                                   **({"trackingURL": url} if url else {})}}]}} for n in line_ids]
+        return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/shipping", self._h(),
+                    {"orderShipment": {"orderLines": {"orderLine": lines}}})
+
+    def cancel(self, po, line_ids, reason="SELLER_CANCEL_OUT_OF_STOCK"):
+        lines = [{"lineNumber": str(n), "orderLineStatuses": {"orderLineStatus": [{"status": "Cancelled",
+                  "cancellationReason": reason, "statusQuantity": {"unitOfMeasurement": "EACH", "amount": "1"}}]}} for n in line_ids]
+        return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/cancel", self._h(),
+                    {"orderCancellation": {"orderLines": {"orderLine": lines}}})
+
+    def sales_since(self, iso_ts, max_pages=50):
+        """Every order since then, every page (200 a page), so nothing is missed at high volume."""
+        orders, url = [], self.API + f"/orders?createdStartDate={urllib.parse.quote(iso_ts)}&limit=200"
+        for _ in range(max_pages):
+            r = _req("GET", url, self._h())
+            lst = r.get("list") or {}
+            orders += ((lst.get("elements") or {}).get("order")) or []
+            nxt = (lst.get("meta") or {}).get("nextCursor")
+            if not nxt:
+                break
+            url = self.API + "/orders" + (nxt if nxt.startswith("?") else "?" + nxt)
         out = []
         for o in orders:
             lines = ((o.get("orderLines") or {}).get("orderLine")) or []
@@ -604,11 +676,84 @@ class EBay(Connector):
             config.save_secrets(save)
         return {"done": done, "todo": todo, "ready": self.configured()}
 
-    def sales_since(self, iso_ts):
-        r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=100&filter="
-                 + urllib.parse.quote(f"creationdate:[{iso_ts}..]"), self._h())
+    def open_orders(self, since_iso=None, max_pages=20):
+        """Paid orders not shipped yet, every page."""
+        out, off = [], 0
+        for _ in range(max_pages):
+            r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=200&offset=" + str(off) + "&filter="
+                     + urllib.parse.quote("orderfulfillmentstatus:{NOT_STARTED|IN_PROGRESS}"), self._h())
+            for o in r.get("orders", []):
+                if o.get("cancelStatus", {}).get("cancelState") not in (None, "NONE_REQUESTED"):
+                    continue
+                st = ((o.get("fulfillmentStartInstructions") or [{}])[0].get("shippingStep") or {})
+                to = st.get("shipTo") or {}
+                ad = to.get("contactAddress") or {}
+                for li in o.get("lineItems") or []:
+                    out.append({"channel": "ebay", "order_id": o.get("orderId"), "line_id": li.get("lineItemId"),
+                                "sku": li.get("sku"), "title": li.get("title", ""), "qty": int(li.get("quantity", 1)),
+                                "price": float((li.get("lineItemCost") or {}).get("value", 0)),
+                                "ship_by": (li.get("lineItemFulfillmentInstructions") or {}).get("shipByDate"),
+                                "method": st.get("shippingServiceCode") or "Standard",
+                                "ship_to": {"name": to.get("fullName"), "address1": ad.get("addressLine1"), "address2": ad.get("addressLine2"),
+                                            "city": ad.get("city"), "state": ad.get("stateOrProvince"), "zip": ad.get("postalCode"),
+                                            "country": ad.get("countryCode") or "US", "phone": (to.get("primaryPhone") or {}).get("phoneNumber")}})
+            off += 200
+            if off >= int(r.get("total", 0) or 0):
+                break
+        return out
+
+    def ship(self, order_id, line_ids, carrier, tracking, qty_by_line=None, **_):
+        import time as _t
+        return _req("POST", self.API + f"/sell/fulfillment/v1/order/{order_id}/shipping_fulfillment", self._h(), {
+            "lineItems": [{"lineItemId": l, "quantity": int((qty_by_line or {}).get(l, 1))} for l in line_ids],
+            "shippedDate": _t.strftime("%Y-%m-%dT%H:%M:%S.000Z", _t.gmtime()),
+            "shippingCarrierCode": carrier.upper().replace(" ", "_"), "trackingNumber": tracking})
+
+    def set_quantities(self, items):
+        """[{sku, offer_id?, quantity, price?}] in batches of 25 (bulk_update_price_quantity)."""
+        done = 0
+        for i in range(0, len(items), 25):
+            reqs = []
+            for it in items[i:i + 25]:
+                r = {"sku": it["sku"], "shipToLocationAvailability": {"quantity": int(it["quantity"])}}
+                if it.get("offer_id"):
+                    r["offers"] = [{"offerId": it["offer_id"], "availableQuantity": int(it["quantity"]),
+                                    **({"price": {"value": f"{float(it['price']):.2f}", "currency": "USD"}} if it.get("price") else {})}]
+                reqs.append(r)
+            _req("POST", self.API + "/sell/inventory/v1/bulk_update_price_quantity", self._h(), {"requests": reqs})
+            done += len(reqs)
+        return done
+
+    def list_by_upc(self, sku, upc, title, price, quantity, image=None, description=""):
+        """A restock match on eBay: inventory item by UPC (eBay fills catalog details), offer, publish."""
+        h = self._h()
+        prod = {"title": title[:80], "upc": [str(upc)], "description": (description or title)[:4000]}
+        if image:
+            prod["imageUrls"] = [image]
+        _req("PUT", self.API + f"/sell/inventory/v1/inventory_item/{urllib.parse.quote(sku)}", h, {
+            "availability": {"shipToLocationAvailability": {"quantity": int(quantity)}}, "condition": "NEW", "product": prod})
+        cat = _req("GET", self.API + "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q="
+                   + urllib.parse.quote(title[:60]), h).get("categorySuggestions", [{}])[0].get("category", {}).get("categoryId")
+        offer = _req("POST", self.API + "/sell/inventory/v1/offer", h, {
+            "sku": sku, "marketplaceId": "EBAY_US", "format": "FIXED_PRICE", "availableQuantity": int(quantity), "categoryId": cat,
+            "merchantLocationKey": config.secret("EBAY_LOCATION_KEY"),
+            "listingPolicies": {"fulfillmentPolicyId": config.secret("EBAY_FULFILLMENT_POLICY"),
+                                "paymentPolicyId": config.secret("EBAY_PAYMENT_POLICY"), "returnPolicyId": config.secret("EBAY_RETURN_POLICY")},
+            "pricingSummary": {"price": {"value": f"{float(price):.2f}", "currency": "USD"}}})
+        pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
+        return {"offer_id": offer["offerId"], "listing_id": pub.get("listingId")}
+
+    def sales_since(self, iso_ts, max_pages=50):
+        orders, off = [], 0
+        for _ in range(max_pages):
+            r = _req("GET", self.API + f"/sell/fulfillment/v1/order?limit=200&offset={off}&filter="
+                     + urllib.parse.quote(f"creationdate:[{iso_ts}..]"), self._h())
+            orders += r.get("orders", [])
+            off += 200
+            if off >= int(r.get("total", 0) or 0):
+                break
         out = []
-        for o in r.get("orders", []):
+        for o in orders:
             li = o.get("lineItems") or [{}]
             out.append({"id": o.get("orderId"), "title": li[0].get("title", ""),
                         "amount": float((o.get("pricingSummary") or {}).get("priceSubtotal", {}).get("value", 0)),
@@ -648,13 +793,68 @@ class AmazonSP(Connector):
                  f"?marketplaceIds={self.MKT}", self._h(), body)
         return {"external_id": sku, "status": r.get("status"), "issues": r.get("issues", [])}
 
-    def sales_since(self, iso_ts):
-        r = _req("GET", self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&CreatedAfter={urllib.parse.quote(iso_ts)}",
-                 self._h())
+    def asin_for_upc(self, upc):
+        r = _req("GET", self.API + f"/catalog/2022-04-01/items?identifiers={urllib.parse.quote(str(upc))}&identifiersType=UPC"
+                 f"&marketplaceIds={self.MKT}", self._h())
+        return ((r.get("items") or [{}])[0]).get("asin")
+
+    def set_quantity(self, sku, quantity, price=None):
+        patches = [{"op": "replace", "path": "/attributes/fulfillment_availability",
+                    "value": [{"fulfillment_channel_code": "DEFAULT", "quantity": int(quantity)}]}]
+        if price:
+            patches.append({"op": "replace", "path": "/attributes/purchasable_offer", "value": [{"currency": "USD",
+                            "marketplace_id": self.MKT, "our_price": [{"schedule": [{"value_with_tax": round(float(price), 2)}]}]}]})
+        return _req("PATCH", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
+                    f"?marketplaceIds={self.MKT}", self._h(), {"productType": "PRODUCT", "patches": patches})
+
+    def open_orders(self, since_iso, max_pages=20):
+        """Unshipped orders with their items; the ship-to address comes with a restricted-data token (Amazon's rule)."""
+        out, nxt = [], None
+        for _ in range(max_pages):
+            url = (self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&OrderStatuses=Unshipped,PartiallyShipped"
+                   f"&CreatedAfter={urllib.parse.quote(since_iso)}" + (f"&NextToken={urllib.parse.quote(nxt)}" if nxt else ""))
+            pay = _req("GET", url, self._h()).get("payload") or {}
+            for o in pay.get("Orders", []):
+                oid = o.get("AmazonOrderId")
+                rdt = _req("POST", self.API + "/tokens/2021-03-01/restrictedDataToken", self._h(), {"restrictedResources": [
+                    {"method": "GET", "path": f"/orders/v0/orders/{oid}/address"}]}).get("restrictedDataToken")
+                addr = (_req("GET", self.API + f"/orders/v0/orders/{oid}/address", {"x-amz-access-token": rdt, "Accept": "application/json"})
+                        .get("payload") or {}).get("ShippingAddress") or {}
+                items = (_req("GET", self.API + f"/orders/v0/orders/{oid}/orderItems", self._h()).get("payload") or {}).get("OrderItems", [])
+                for it in items:
+                    out.append({"channel": "amazon", "order_id": oid, "line_id": it.get("OrderItemId"), "sku": it.get("SellerSKU"),
+                                "title": it.get("Title", ""), "qty": int(it.get("QuantityOrdered", 1)),
+                                "price": float((it.get("ItemPrice") or {}).get("Amount", 0)), "ship_by": o.get("LatestShipDate"),
+                                "method": o.get("ShipmentServiceLevelCategory", "Standard"),
+                                "ship_to": {"name": addr.get("Name"), "address1": addr.get("AddressLine1"), "address2": addr.get("AddressLine2"),
+                                            "city": addr.get("City"), "state": addr.get("StateOrRegion"), "zip": addr.get("PostalCode"),
+                                            "country": addr.get("CountryCode") or "US", "phone": addr.get("Phone")}})
+            nxt = pay.get("NextToken")
+            if not nxt:
+                break
+        return out
+
+    def ship(self, order_id, line_ids, carrier, tracking, qty_by_line=None, **_):
+        import time as _t
+        return _req("POST", self.API + f"/orders/v0/orders/{order_id}/shipmentConfirmation", self._h(), {
+            "marketplaceId": self.MKT, "packageDetail": {"packageReferenceId": "1", "carrierCode": carrier, "trackingNumber": tracking,
+            "shipDate": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime()),
+            "orderItems": [{"orderItemId": l, "quantity": int((qty_by_line or {}).get(l, 1))} for l in line_ids]}})
+
+    def sales_since(self, iso_ts, max_pages=50):
+        orders, nxt = [], None
+        for _ in range(max_pages):
+            r = _req("GET", self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&CreatedAfter={urllib.parse.quote(iso_ts)}"
+                     + (f"&NextToken={urllib.parse.quote(nxt)}" if nxt else ""), self._h())
+            pay = r.get("payload") or {}
+            orders += pay.get("Orders", [])
+            nxt = pay.get("NextToken")
+            if not nxt:
+                break
         return [{"id": o.get("AmazonOrderId"), "title": "", "qty": int(o.get("NumberOfItemsShipped", 0) or 0) +
                  int(o.get("NumberOfItemsUnshipped", 0) or 0) or 1,
                  "amount": float((o.get("OrderTotal") or {}).get("Amount", 0))}
-                for o in (r.get("payload") or {}).get("Orders", []) if o.get("OrderStatus") != "Canceled"]
+                for o in orders if o.get("OrderStatus") != "Canceled"]
 
 
 ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), EBayPartner(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]

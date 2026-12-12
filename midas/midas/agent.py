@@ -74,6 +74,7 @@ def t_owner(action="settings", id="", price=None, key="", value=None, **_):
     """The owner's own controls, used only when the owner asks in chat. action: settings (every setting and its value)
     | set (key, value: any setting, e.g. max_discount 0.4, price_floor_on false, reinvest_pct, mode, avenues)
     | price (id = product id, price = new price: set exactly, the owner decided, no automatic clamp)
+    | listing (id = UPC or rs- SKU of a Walmart/eBay/Amazon offer, price = new price; also puts a loss-paused offer back on sale)
     | pause / resume (the engine)."""
     db = get_db()
     if action == "settings":
@@ -89,6 +90,23 @@ def t_owner(action="settings", id="", price=None, key="", value=None, **_):
         db.x("UPDATE products SET price=? WHERE id=?", (round(float(price), 2), int(id)))
         db.log("info", "owner", f"price of #{id} {row['name']} set to ${float(price):.2f} (was ${float(row['price'] or 0):.2f}) by the owner")
         return {"ok": True, "id": int(id), "name": row["name"], "old": row["price"], "new": round(float(price), 2)}
+    if action == "listing":                       # a marketplace offer (rs-<UPC>): new price, and back on sale
+        from . import connectors, restock
+        with restock._LOCK:
+            q = db.get_setting("restock_targets") or []
+            t = next((t for t in q if str(t.get("upc")) == str(id) or t.get("sku") == str(id)), None)
+            if not t:
+                return {"error": f"no listing for {id} (give the UPC or the rs- SKU)"}
+            if price:
+                t["price"] = round(float(price), 2)
+                wm = connectors.get("walmart")
+                if wm and wm.configured():
+                    wm.set_price(t["sku"], t["price"])
+            t.pop("loss_paused", None)
+            db.set_setting("restock_targets", q)
+            restock._push_others(db, [t])
+        db.log("info", "owner", f"listing {t['sku']} price ${t['price']:.2f}, back on sale (stock returns at the next sync)")
+        return {"ok": True, "sku": t["sku"], "price": t["price"]}
     if action in ("pause", "resume"):
         _engine().set_paused(action == "pause")
         return {"ok": True, "paused": action == "pause"}
@@ -140,6 +158,24 @@ def t_act(action="find", platform="", text="", image_url="", link="", to="", sub
         db.log("info" if ok else "warn", "owner", f"{slug} asked by owner -> {str(data)[:200]}")
         return {"ok": ok, "result": data}
     return {"error": "action: post | email | find | run"}
+
+
+def t_orders(action="list", id=0, tracking="", carrier="", **_):
+    """Orders on Walmart/eBay/Amazon and where each one is: list (counts + latest) | tracking (id, tracking[, carrier])
+    | retry (id) | run (do a full pass now: new orders in, place with suppliers, tracking, confirm to stores)."""
+    from . import fulfill
+    db = get_db()
+    if action == "run":
+        return fulfill.tick(db)
+    if action == "tracking":
+        return fulfill.add_tracking(db, int(id), carrier or fulfill.find_tracking(tracking)[0] or "Other", tracking)
+    if action == "retry":
+        fulfill.ensure(db)
+        db.x("UPDATE orders SET status='new', next_try=0, attempts=0 WHERE id=?", (int(id),))
+        return {"ok": True}
+    b = fulfill.board(db, 30)
+    return {"counts": b["counts"], "orders": [{k: o[k] for k in ("id", "channel", "order_id", "title", "status", "supplier", "tracking", "note", "late")}
+                                               for o in b["orders"]]}
 
 
 def t_setting(key, value, **_):
@@ -1119,8 +1155,10 @@ TOOLS = {
     "act": (t_act, "do it now in the owner's connected apps when he asks: post (facebook/instagram/x/pinterest) | email | find (what can do X) | run (any app action: reply, comment, DM, like, follow...)",
             {"action": "post|email|find|run", "platform": "str", "text": "str", "image_url": "str", "link": "str", "to": "str",
              "subject": "str", "use_case": "str", "slug": "str", "args": "object"}),
+    "orders": (t_orders, "marketplace orders: list | tracking (id, tracking) | retry (id) | run (a full pass now)",
+               {"action": "list|tracking|retry|run", "id": "order row id", "tracking": "str", "carrier": "str"}),
     "owner": (t_owner, "the owner's controls (only when he asks): settings | set any setting | price (set a product's price exactly, no clamp) | pause | resume",
-              {"action": "settings|set|price|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),
+              {"action": "settings|set|price|listing|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),
     "hunt": (t_hunt, "run a product hunt now", {}),
     "launch": (t_launch, "launch an opportunity as a product test", {"opportunity_id": "int"}),
     "add_opportunity": (t_add_opportunity, "add a product idea to the pipeline",

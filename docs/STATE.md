@@ -102,3 +102,22 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 - Transparency: (i) on every Home number explains how it's worked out; 'Get MIDAS selling' checklist (stores + what to do next, collapsible); 'See everything' opens the full activity log (/api/hub/activity: job filter, search, problems only, routine on/off); Next up shows when each job last ran; tap the Live dot to refresh.
 - Navigation: cached pages, warm on touch, one crossfade, scroll memory, phone swipe, compact sticky header, sliding nav pill. Live on Fly 2026-12-10 (66d3ddd).
 - Nav trimmed to Run / Know / You; Traffic, Top lists, Programs reachable from search. Hologram removed from Home. hub.css only for classic.html.
+
+## Orders ship themselves (2026-12-12)
+- midas/midas/fulfill.py, every 5 min in every mode: store orders in (Walmart/eBay/Amazon, all pages; Walmart acknowledged)
+  -> cheapest supplier with stock (supplier_stock table, refreshed by restock.sync; next supplier if one fails)
+  -> placed blind: supplier order API (order_url) or PO email from the owner's Gmail (order_email), reference NV-<id>
+  -> tracking: supplier status_url, or their Gmail reply (UPS/USPS/FedEx/DHL patterns), or the owner pastes it
+  -> carrier + tracking sent to the store. Cost of goods booked (ledger cogs). Stock lowered on every store after each order.
+  Guards: retries with back-off; no stock within 12 h of ship-by -> Walmart line cancelled + owner told; a sale below
+  cost pauses that item everywhere (loss_paused) until the owner reprices (Ask MIDAS: owner listing); 6 h before
+  ship-by with no tracking -> Needs you + phone alert. Unique (channel, order, line): never ordered twice.
+- Console: Orders page (stages, ship-by countdown, add tracking, try again, I handled it); Distributors > Your suppliers
+  (add/edit/test feed/pause/remove: feed URL, order email or API, tracking API, shipping). Ask MIDAS tool: orders.
+- Restock: Walmart feed results verified (rejected offers say why); accepted matches cross-listed to eBay (by UPC) and
+  Amazon (ASIN from UPC); price and stock changes pushed to all three; one lock around the target list.
+- Connectors: order intake/ship/cancel for all three; sales sync pages through every order (was 100 max);
+  HTTP 429 retried (any method) and 5xx/timeouts retried for reads, honouring Retry-After.
+- Owner items for this to run: a distributor account added under Your suppliers (feed + order email);
+  WALMART_CLIENT_ID/SECRET; eBay keys working (its app token returns 401: finish the deletion-notification page);
+  Amazon SP keys later. Social posting stays off per platform until the owner says to turn it on.
