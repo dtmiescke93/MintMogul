@@ -162,3 +162,47 @@ def test_stock_scales(tmp_path):
     r = stock.push(db, stores=st)
     assert r["raised"] == 1000 and time.time() - t < 30                  # capped per run, the rest next run
     assert stock.push(db, stores=st)["raised"] == 500
+
+
+def test_a_refill_goes_back_on_every_store_at_once(tmp_path, monkeypatch):
+    db, st = setup(tmp_path, stores=("walmart", "ebay"), stock_n=4)
+    from midas import connectors
+    monkeypatch.setattr(connectors, "get", lambda name: {"walmart": st["walmart"], "ebay": st["ebay"]}.get(name))
+    for c in st.values():
+        c.configured = lambda: True
+    stock.push(db, stores=st)
+    assert shown(st) == {"walmart": 0, "ebay": 0}
+    assert "A" in stock.watched(db)                                       # sold out: A's feed is watched closely
+    stock.refresh(db, {"A": [{"upc": UPC, "stock": 30}]})                 # A restocked
+    assert shown(st) == {"walmart": 10, "ebay": 10}                       # up right away, not next run
+    assert db.one("SELECT detail FROM stock_events WHERE kind='refill'")["detail"] == "A restocked it: 4 -> 30"
+
+
+def test_watched_feeds_are_read_more_often(tmp_path):
+    db, st = setup(tmp_path, stores=("walmart",), stock_n=5)
+    reads = []
+
+    def load(sup):
+        reads.append(sup["name"])
+        return [{"upc": UPC, "stock": 5}] if sup["name"] == "A" else []
+    h = db.get_setting("_feed_health")
+    h["A"]["try_ts"] = 0
+    db.set_setting("_feed_health", h)
+    stock.refresh(db, loader=load, due_only=True)
+    assert sorted(reads) == ["A", "B"]
+    h = db.get_setting("_feed_health")
+    for n in h:
+        h[n]["try_ts"] -= 6 * 60                                          # 6 minutes later
+    db.set_setting("_feed_health", h)
+    reads.clear()
+    stock.refresh(db, loader=load, due_only=True)
+    assert reads == ["A"]                                                 # A has our sold-out item; B waits 15 min
+
+
+def test_a_fast_seller_may_show_more_while_stock_lasts(tmp_path):
+    db, st = setup(tmp_path, stores=("walmart",), stock_n=200)
+    for n in range(12):
+        order(db, n, status="confirmed", supplier="A")
+    assert stock.cap_for(db, UPC) == 24
+    stock.push(db, stores=st)
+    assert shown(st)["walmart"] == 24

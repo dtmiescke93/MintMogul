@@ -144,3 +144,8 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 - Console: Stock page (distributor -> sold-not-shipped -> can sell -> each store, feed health, recent changes,
   Update now / Check stores). Ask MIDAS: orders tool actions stock, stock_sync. API: GET /api/hub/stock,
   POST /api/hub/stock/action {sync|check}.
+- Refills (2026-12-12): stock job runs every 5 min; feeds are read every 15 min, every 5 min for a distributor holding
+  any of our items sold out or low (stock.watched). A refill (ours under MIN_STOCK -> at/above it) is pushed to every
+  store immediately, cross_list re-runs (room for eBay/Amazon again), event "refill" logged, low-priority phone note
+  for items that sold in the last 14 days. Fast sellers: per-store cap = max(10, 2 x last-24h units), max 50
+  (stock.cap_for); the stores together still never exceed distributor stock - reserved - buffer.

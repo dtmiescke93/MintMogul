@@ -253,7 +253,7 @@ class Engine:
             if self._due("orders", 5 * 60):                  # orders: in -> supplier (blind ship) -> tracking -> store
                 from . import fulfill
                 g("orders", fulfill.tick, db)
-            if self._due("stock", 15 * 60):                  # distributor feeds -> every store; hourly read-back check
+            if self._due("stock", 5 * 60):                   # due feeds (5 min when an item is sold out) -> every store
                 from . import stock
                 g("stock", stock.tick, db)
             from . import research_teams

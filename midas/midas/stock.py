@@ -17,7 +17,9 @@ Runs after every order intake (5 min) and after every feed refresh (15 min).
 """
 import time
 
-FEED_STALE = 3 * 3600          # a feed not read successfully for this long -> its items count as 0
+FEED_STALE = 3 * 3600
+WATCH_REFRESH = 5 * 60         # a distributor with any of our items sold out or low is re-read this often
+HOT_CAP = 50                   # a fast seller may show up to this many per store (2 days of its sales)          # a feed not read successfully for this long -> its items count as 0
 REFRESH = 15 * 60
 CHECK_EVERY = 3600
 MAX_PUSH = 1000                # store updates per run (lowering always goes first)
@@ -59,23 +61,52 @@ def _suppliers(db):
 
 
 # ------------------------------------------------------------------ 1. supplier feeds
-def refresh(db, feeds=None, loader=None):
+def watched(db):
+    """Items we list that are sold out or low at a distributor: {supplier: {upc}}. Their feeds are re-read every
+    5 minutes so a refill is caught right away."""
+    min_stock = _rules()[0]
+    ours = {str(t["upc"]) for t in (db.get_setting("restock_targets") or []) if _channels(t)}
+    out = {}
+    for r in db.q("SELECT upc, supplier, stock FROM supplier_stock WHERE stock<?", (min_stock * 2,)):
+        if r["upc"] in ours:
+            out.setdefault(r["supplier"], set()).add(r["upc"])
+    return out
+
+
+def refresh(db, feeds=None, loader=None, due_only=False):
     """Read every distributor's feed. feeds={name: items} skips the download (tests, restock.sync).
+    due_only: skip feeds read recently (every 15 min; every 5 if one of our items is sold out or low there).
+    A refill (an item of ours going from under the minimum back above it) is pushed to every store at once.
     -> {supplier: {"ok": bool, "items": n, "err": str}}"""
     from . import fulfill, restock
     ensure(db)
     sups = _suppliers(db)
     health = db.get_setting("_feed_health") or {}
     now, out = time.time(), {}
+    watch = watched(db)
+    ours = {str(t["upc"]): t for t in (db.get_setting("restock_targets") or []) if _channels(t)}
+    min_stock = _rules()[0]
+    refilled = []
     for name, sup in sups.items():
         if sup.get("paused"):
             continue
+        if due_only and feeds is None:
+            every = WATCH_REFRESH if watch.get(name) else REFRESH
+            if now - ((health.get(name) or {}).get("try_ts") or 0) < every - 30:
+                continue
+            health.setdefault(name, {"ok_ts": 0, "items": 0})["try_ts"] = now
         try:
             items = feeds[name] if feeds is not None and name in feeds else (
                 None if feeds is not None else (loader or restock.load_feed)(sup))
             if items is None:
                 continue
+            before = {r["upc"]: int(r["stock"] or 0) for r in db.q("SELECT upc, stock FROM supplier_stock WHERE supplier=?", (name,))
+                      if r["upc"] in ours}
             fulfill.remember_stock(db, {name: items})
+            for i in items:
+                u = str(i.get("upc") or "")
+                if u in before and before[u] < min_stock <= int(i.get("stock") or 0):
+                    refilled.append((u, name, before[u], int(i.get("stock") or 0)))
             keep = {str(i["upc"]) for i in items if i.get("upc")}
             gone = [r["upc"] for r in db.q("SELECT upc FROM supplier_stock WHERE supplier=? AND stock>0", (name,))
                     if r["upc"] not in keep]
@@ -83,7 +114,8 @@ def refresh(db, feeds=None, loader=None):
                 db.x("UPDATE supplier_stock SET stock=0, ts=? WHERE upc=? AND supplier=?", (now, upc, name))
                 _event(db, upc, "dropped", f"{name} no longer lists it")
             was_bad = health.get(name, {}).get("alerted")
-            health[name] = {"ok_ts": now, "items": len(items), "err": "", "alerted": False}
+            health[name] = {"ok_ts": now, "items": len(items), "err": "", "alerted": False,
+                            "try_ts": (health.get(name) or {}).get("try_ts", now)}
             out[name] = {"ok": True, "items": len(items)}
             if was_bad:
                 db.log("info", "stock", f"{name}'s feed is working again")
@@ -99,7 +131,50 @@ def refresh(db, feeds=None, loader=None):
     for gone in set(health) - set(sups):
         health.pop(gone, None)
     db.set_setting("_feed_health", health)
+    if refilled:
+        _refilled(db, refilled, ours)
     return out
+
+
+def _refilled(db, refilled, ours):
+    """Back in stock: every store goes back up now (no waiting for the next run), stores it couldn't fit on before
+    get listed, and the owner hears about the ones that had been selling."""
+    upcs = sorted({u for u, *_ in refilled})
+    for u, name, was, now_n in refilled:
+        _event(db, u, "refill", f"{name} restocked it: {was} -> {now_n}")
+    db.log("info", "stock", f"{len(upcs)} item{'s' if len(upcs) != 1 else ''} back in stock at the distributor; stores updated now")
+    try:
+        push(db, upcs=upcs)
+    except Exception as e:  # noqa: BLE001
+        db.log("warn", "stock", f"refill push failed: {str(e)[:120]}")
+    try:                                      # room for eBay / Amazon again
+        from . import restock
+        restock.cross_list(db)
+    except Exception:  # noqa: BLE001
+        pass
+    sellers = [u for u in upcs if sold(db, u, 14 * 86400)]
+    if sellers:
+        try:
+            from . import notify
+            names = ", ".join((ours.get(u) or {}).get("title", u)[:40] for u in sellers[:3])
+            notify.send("Back in stock", f"{names}{' and more' if len(sellers) > 3 else ''}: listed on every store again",
+                        priority=2, tags=("package",))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def sold(db, upc, secs):
+    """Units of this item sold in the last `secs` seconds, every store."""
+    r = db.one("SELECT COALESCE(SUM(qty),0) n FROM orders WHERE upc=? AND created>? AND status!='cancelled'",
+               (str(upc), time.time() - secs))
+    return int(dict(r)["n"]) if r else 0
+
+
+def cap_for(db, upc):
+    """Per-store limit: normally MAX_OFFER_QTY; a fast seller gets up to 2 days of its sales (max HOT_CAP), so it
+    sells as much as it can while the distributor has it instead of running dry on our side between updates."""
+    base = _rules()[2]
+    return max(base, min(HOT_CAP, sold(db, upc, 86400) * 2))
 
 
 def _alert(db, text):
@@ -140,9 +215,10 @@ def detail(db, upc, now=None):
             "suppliers": sorted(rows, key=lambda x: -x["usable"])}
 
 
-def allocate(sellable, channels):
+def allocate(sellable, channels, cap=None):
     """Split what we can sell between the stores it's listed on; the total never exceeds sellable - BUFFER."""
-    min_stock, buffer, cap = _rules()
+    min_stock, buffer, cap0 = _rules()
+    cap = cap or cap0
     chans = [c for c in STORE_ORDER if c in channels]
     if not chans:
         return {}
@@ -179,7 +255,7 @@ def plan(db, targets=None, upcs=None, now=None):
         if t.get("loss_paused"):
             want, why = {c: 0 for c in chans}, "paused: last sale lost money"
         else:
-            want = allocate(d["sellable"], chans)
+            want = allocate(d["sellable"], chans, cap_for(db, t["upc"]))
             why = "" if any(want.values()) else ("no distributor stock" if not d["best"] else
                                                  f"under {_rules()[0]} units at the distributor")
         out.append({"upc": str(t["upc"]), "sku": t.get("sku") or f"rs-{t['upc']}", "title": t.get("title", ""),
@@ -314,9 +390,9 @@ def out_of_stock(db, upc, supplier, why=""):
 
 
 def tick(db, stores=None, feeds=None, now=None):
-    """Engine job every 15 minutes: feeds -> plan -> stores; the hourly read-back check."""
+    """Engine job every 5 minutes: due feeds (15 min, 5 when watching a sold-out item) -> plan -> stores; hourly check."""
     now = now or time.time()
-    out = {"feeds": refresh(db, feeds), "push": push(db, stores=stores)}
+    out = {"feeds": refresh(db, feeds, due_only=True), "push": push(db, stores=stores)}
     if now - float(db.get_setting("_stock_check_ts") or 0) >= CHECK_EVERY:
         out["check"] = check(db, stores)
         db.set_setting("_stock_check_ts", now)
@@ -366,4 +442,4 @@ def view(db, limit=300):
     ev = [dict(r) for r in db.q("SELECT ts, upc, kind, detail FROM stock_events ORDER BY id DESC LIMIT 40")]
     return {"counts": counts, "items": items[:limit], "feeds": feeds, "events": ev,
             "rules": {"min_stock": min_stock, "buffer": _rules()[1], "max_per_store": _rules()[2],
-                      "refresh_min": REFRESH // 60}}
+                      "refresh_min": REFRESH // 60, "watch_min": WATCH_REFRESH // 60, "hot_cap": HOT_CAP}}
