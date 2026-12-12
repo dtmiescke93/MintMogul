@@ -163,3 +163,24 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 - Fixed: a supplier's own min_stock and allowed stores (marketplaces, default Walmart only) are now followed by
   stock (shares/detail per store), order routing (sources by channel) and cross-listing; effective min = max(ours, theirs).
 - fulfill: CANCEL_WINDOW, LATE_ALERT, TRACK_LOOKBACK_DAYS, DEFAULT_SHIP_BY are named constants (were inline).
+
+## Sale-safety pass (2026-12-12)
+- Stores hand over only real, open, payable work: eBay paid orders only, shipped lines skipped; Amazon merchant-
+  fulfilled only and unshipped units only; Walmart/eBay/Amazon cancelled lines come in flagged `cancelled`.
+- Cancelled by the buyer: not ordered yet -> never is; ordered -> CANCEL email to the distributor (or owner asked);
+  revenue for that line reversed once (key <store>:<store>-<order>, line-level in _lines_reversed).
+- Placing: one order pass at a time (_PASS lock); each line claimed ('placing'); a pass that dies mid-order leaves the
+  line 'problem' + owner asked (never re-sent). Order API: Idempotency-Key NV-<id>; HTTP 4xx = refused (next
+  distributor), timeouts/5xx = Unsure -> held as 'ordered' "not confirmed", owner asked, never sent elsewhere; a 200
+  answer with error/rejected status counts as refused. Refusers kept per line (orders.tried).
+- Tracking: Gmail search excludes our own mail (-from:me -in:sent); quoted text dropped; UPC/order/PO/ZIP/phone
+  numbers never taken; FedEx/DHL need their name right before the number; USPS needs its check digit or context.
+  A reply/status saying out of stock / backorder / cancelled -> line back to 'new', next distributor asked in the
+  same pass, their stock 0, their cost taken back out.
+- Confirm: an "already shipped" answer counts as done; 4th failed upload asks the owner with the number.
+- Walmart: ship/cancel send each line's real quantity; un-acknowledged Created orders re-acknowledged; sales sync
+  skips cancelled lines and counts units. eBay sales sync skips unpaid/cancelled orders.
+- Prices: stock.cost_guard (every feed refresh + restock sync): the floor follows the cost of the distributor orders
+  will really go to; a price under it is raised at once on every store (no daily limit), or the item pauses.
+- _push_others sends each store its own planned quantity (store_qty), never Walmart's.
+- Needs-you alerts per order are never repeated once asked.

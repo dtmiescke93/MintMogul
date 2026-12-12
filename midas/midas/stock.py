@@ -227,7 +227,7 @@ def detail(db, upc, now=None, channel=None):
             usable, why = 0, f"not allowed on {channel}"
         rows.append({"name": r["supplier"], "stock": int(r["stock"] or 0), "usable": usable, "fresh": fresh,
                      "ts": r["ts"], "min": min_for(conf), "why": why})
-    pending = int(dict(db.one("SELECT COALESCE(SUM(qty),0) n FROM orders WHERE upc=? AND status='new'", (upc,)))["n"])
+    pending = int(dict(db.one("SELECT COALESCE(SUM(qty),0) n FROM orders WHERE upc=? AND status IN ('new','placing')", (upc,)))["n"])
     best = max([x["usable"] for x in rows if x["usable"] - pending >= x["min"]] or [0])
     return {"sellable": max(0, best - pending), "reserved": pending, "best": best,
             "suppliers": sorted(rows, key=lambda x: -x["usable"])}
@@ -420,10 +420,59 @@ def out_of_stock(db, upc, supplier, why=""):
         db.log("warn", "stock", f"couldn't lower {upc} after {supplier} ran out: {str(e)[:100]}")
 
 
+def cost_guard(db, stores=None):
+    """A distributor's cost went up (or the cheapest one ran out and orders now go to a dearer one): every listing's
+    profit floor follows the cost it will really be bought at, and a price under its new floor goes up now, on every
+    store, without waiting for the once-a-day repricing limit. Selling at a loss is never allowed to wait."""
+    from . import restock
+    targets = db.get_setting("restock_targets") or []
+    sups = _suppliers(db)
+    raised, changed = [], False
+    wm = (stores or {}).get("walmart") if stores is not None else _stores().get("walmart")
+    for t in targets:
+        if t.get("status") != "listed" or "floor" not in t:
+            continue
+        d = detail(db, t["upc"], channel="walmart")
+        ok = [x for x in d["suppliers"] if x["usable"] - d["reserved"] >= x["min"]]
+        if not ok:
+            continue                                   # nobody can ship it: its stock is 0 anyway
+        r = db.one("SELECT cost, ship FROM supplier_stock WHERE upc=? AND supplier IN (%s) ORDER BY cost+ship LIMIT 1"
+                   % ",".join("?" * len(ok)), (str(t["upc"]), *[x["name"] for x in ok]))
+        cost, ship = float(r["cost"] or 0), float(r["ship"] if r["ship"] is not None else 0)
+        mp = float(t.get("min_profit") or restock.MIN_PROFIT)
+        floor = round(-(-((cost + ship + mp) / (1 - restock.REFERRAL)) * 100 // 1) / 100, 2)
+        if abs(floor - float(t.get("floor") or 0)) < 0.01 and abs(cost - float(t.get("cost") or 0)) < 0.01:
+            continue
+        t.update(floor=floor, cost=cost, ship=ship)
+        changed = True
+        if float(t.get("price") or 0) < floor:
+            old = t["price"]
+            try:
+                if wm and hasattr(wm, "set_price"):
+                    wm.set_price(t["sku"], floor)
+                t["price"], t["price_change_ts"] = floor, time.time()
+                raised.append(t)
+                _event(db, t["upc"], "price", f"cost now ${cost + ship:.2f}: price ${old:.2f} -> ${floor:.2f} to keep the profit")
+            except Exception as e:  # noqa: BLE001
+                t["loss_paused"] = True                 # can't raise it: stop selling it until it can be
+                _event(db, t["upc"], "paused", f"cost rose and the price couldn't be raised ({str(e)[:80]})")
+        t["profit"] = round(float(t["price"]) * (1 - restock.REFERRAL) - cost - ship, 2)
+    if changed:
+        db.set_setting("restock_targets", targets)
+    if raised:
+        restock._push_others(db, raised)
+        db.log("warn", "stock", f"{len(raised)} price{'s' if len(raised) != 1 else ''} raised because the distributor's cost went up")
+    return {"raised": len(raised)}
+
+
 def tick(db, stores=None, feeds=None, now=None):
     """Engine job every 5 minutes: due feeds (15 min, 5 when watching a sold-out item) -> plan -> stores; hourly check."""
     now = now or time.time()
-    out = {"feeds": refresh(db, feeds, due_only=True), "push": push(db, stores=stores)}
+    out = {"feeds": refresh(db, feeds, due_only=True)}
+    from . import restock
+    with restock._LOCK:
+        out["prices"] = cost_guard(db, stores)          # before stock goes up: never sell under the new cost
+    out["push"] = push(db, stores=stores)
     if now - float(db.get_setting("_stock_check_ts") or 0) >= CHECK_EVERY:
         out["check"] = check(db, stores)
         db.set_setting("_stock_check_ts", now)

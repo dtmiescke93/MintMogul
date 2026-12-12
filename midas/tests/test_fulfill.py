@@ -71,9 +71,9 @@ def test_email_supplier_po_then_tracking_from_their_reply(tmp_path):
     assert sent[0][0] == "po@mail.example" and "NV-1" in sent[0][1] and "blind" in sent[0][2] and "Mayville, WI 53050" in sent[0][2]
     assert db.one("SELECT status FROM orders")["status"] == "ordered"
     db.x("UPDATE orders SET next_try=0")
-    reply = {"messages": [{"snippet": "NV-1 shipped via USPS tracking 9400111899223397650016"}]}
+    reply = {"messages": [{"snippet": "NV-1 shipped via USPS tracking 9400111899223397650018"}]}
     fulfill.tick(db, stores={"walmart": wm}, mail=lambda *a: (True, "x"), search=lambda slug, a: (True, reply))
-    assert wm.shipped and wm.shipped[0][2:] == ("USPS", "9400111899223397650016")
+    assert wm.shipped and wm.shipped[0][2:] == ("USPS", "9400111899223397650018")
 
 
 def test_nobody_has_it_close_to_the_deadline_cancels_and_tells_the_owner(tmp_path):

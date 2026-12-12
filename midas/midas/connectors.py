@@ -514,8 +514,9 @@ class Walmart(Connector):
                 ship = (o.get("shippingInfo") or {})
                 addr = ship.get("postalAddress") or {}
                 for ln in ((o.get("orderLines") or {}).get("orderLine")) or []:
-                    st = (((ln.get("orderLineStatuses") or {}).get("orderLineStatus")) or [{}])[0].get("status", "")
-                    if st not in ("Created", "Acknowledged"):
+                    sts = [x.get("status", "") for x in (((ln.get("orderLineStatuses") or {}).get("orderLineStatus")) or [{}])]
+                    st = "Cancelled" if "Cancelled" in sts else (sts[0] if sts else "")
+                    if st not in ("Created", "Acknowledged", "Cancelled"):
                         continue
                     price = sum(float(c.get("chargeAmount", {}).get("amount", 0)) for c in ((ln.get("charges") or {}).get("charge") or [])
                                 if c.get("chargeType") == "PRODUCT")
@@ -526,7 +527,7 @@ class Walmart(Connector):
                                 "ship_to": {"name": addr.get("name"), "address1": addr.get("address1"), "address2": addr.get("address2"),
                                             "city": addr.get("city"), "state": addr.get("state"), "zip": addr.get("postalCode"),
                                             "country": addr.get("country") or "USA", "phone": ship.get("phone")},
-                                "status_at_store": st})
+                                "status_at_store": st, "cancelled": st == "Cancelled"})
             nxt = ((lst.get("meta") or {}).get("nextCursor"))
             if not nxt:
                 break
@@ -536,18 +537,19 @@ class Walmart(Connector):
     def acknowledge(self, po):
         return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/acknowledge", self._h(), {})
 
-    def ship(self, po, line_ids, carrier, tracking, method="Standard", url=None):
+    def ship(self, po, line_ids, carrier, tracking, method="Standard", url=None, qty_by_line=None):
         lines = [{"lineNumber": str(n), "orderLineStatuses": {"orderLineStatus": [{"status": "Shipped",
-                  "statusQuantity": {"unitOfMeasurement": "EACH", "amount": "1"},
+                  "statusQuantity": {"unitOfMeasurement": "EACH", "amount": str(int((qty_by_line or {}).get(n, 1)))},
                   "trackingInfo": {"shipDateTime": int(__import__("time").time() * 1000), "methodCode": method,
                                    "carrierName": {"carrier": carrier}, "trackingNumber": tracking,
                                    **({"trackingURL": url} if url else {})}}]}} for n in line_ids]
         return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/shipping", self._h(),
                     {"orderShipment": {"orderLines": {"orderLine": lines}}})
 
-    def cancel(self, po, line_ids, reason="SELLER_CANCEL_OUT_OF_STOCK"):
+    def cancel(self, po, line_ids, reason="SELLER_CANCEL_OUT_OF_STOCK", qty_by_line=None):
         lines = [{"lineNumber": str(n), "orderLineStatuses": {"orderLineStatus": [{"status": "Cancelled",
-                  "cancellationReason": reason, "statusQuantity": {"unitOfMeasurement": "EACH", "amount": "1"}}]}} for n in line_ids]
+                  "cancellationReason": reason, "statusQuantity": {"unitOfMeasurement": "EACH",
+                  "amount": str(int((qty_by_line or {}).get(n, 1)))}}]}} for n in line_ids]
         return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/cancel", self._h(),
                     {"orderCancellation": {"orderLines": {"orderLine": lines}}})
 
@@ -564,12 +566,16 @@ class Walmart(Connector):
             url = self.API + "/orders" + (nxt if nxt.startswith("?") else "?" + nxt)
         out = []
         for o in orders:
-            lines = ((o.get("orderLines") or {}).get("orderLine")) or []
+            lines = [l for l in ((o.get("orderLines") or {}).get("orderLine")) or []      # cancelled lines aren't sales
+                     if "Cancelled" not in [x.get("status") for x in ((l.get("orderLineStatuses") or {}).get("orderLineStatus") or [])]]
+            if not lines:
+                continue
             amt = sum(float(c.get("chargeAmount", {}).get("amount", 0)) for l in lines
                       for c in ((l.get("charges") or {}).get("charge") or []) if c.get("chargeType") == "PRODUCT")
             title = (lines[0].get("item") or {}).get("productName", "") if lines else ""
             skus = [(l.get("item") or {}).get("sku") for l in lines if (l.get("item") or {}).get("sku")]
-            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": len(lines) or 1,
+            units = sum(int(float(((l.get("orderLineQuantity") or {}).get("amount")) or 1)) for l in lines)
+            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": units or 1,
                         "skus": skus})
         return out
 
@@ -689,13 +695,16 @@ class EBay(Connector):
             r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=200&offset=" + str(off) + "&filter="
                      + urllib.parse.quote("orderfulfillmentstatus:{NOT_STARTED|IN_PROGRESS}"), self._h())
             for o in r.get("orders", []):
-                if o.get("cancelStatus", {}).get("cancelState") not in (None, "NONE_REQUESTED"):
-                    continue
+                cancelled = (o.get("cancelStatus") or {}).get("cancelState") not in (None, "NONE_REQUESTED")
+                if not cancelled and o.get("orderPaymentStatus") not in ("PAID", None):
+                    continue                     # payment not cleared (e.g. eCheck pending, failed): never ship it
                 st = ((o.get("fulfillmentStartInstructions") or [{}])[0].get("shippingStep") or {})
                 to = st.get("shipTo") or {}
                 ad = to.get("contactAddress") or {}
                 for li in o.get("lineItems") or []:
-                    out.append({"channel": "ebay", "order_id": o.get("orderId"), "line_id": li.get("lineItemId"),
+                    if li.get("lineItemFulfillmentStatus") == "FULFILLED" and not cancelled:
+                        continue                 # this line already shipped (order partly shipped)
+                    out.append({"channel": "ebay", "order_id": o.get("orderId"), "line_id": li.get("lineItemId"), "cancelled": cancelled,
                                 "sku": li.get("sku"), "title": li.get("title", ""), "qty": int(li.get("quantity", 1)),
                                 "price": float((li.get("lineItemCost") or {}).get("value", 0)),
                                 "ship_by": (li.get("lineItemFulfillmentInstructions") or {}).get("shipByDate"),
@@ -766,6 +775,9 @@ class EBay(Connector):
                 break
         out = []
         for o in orders:
+            if o.get("orderPaymentStatus") not in ("PAID", "PARTIALLY_REFUNDED", None) or \
+                    (o.get("cancelStatus") or {}).get("cancelState") == "CANCELED":
+                continue                         # unpaid, refunded or cancelled: not a sale
             li = o.get("lineItems") or [{}]
             out.append({"id": o.get("orderId"), "title": li[0].get("title", ""),
                         "amount": float((o.get("pricingSummary") or {}).get("priceSubtotal", {}).get("value", 0)),
@@ -830,19 +842,27 @@ class AmazonSP(Connector):
         """Unshipped orders with their items; the ship-to address comes with a restricted-data token (Amazon's rule)."""
         out, nxt = [], None
         for _ in range(max_pages):
-            url = (self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&OrderStatuses=Unshipped,PartiallyShipped"
+            url = (self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&OrderStatuses=Unshipped,PartiallyShipped,Canceled"
                    f"&CreatedAfter={urllib.parse.quote(since_iso)}" + (f"&NextToken={urllib.parse.quote(nxt)}" if nxt else ""))
             pay = _req("GET", url, self._h()).get("payload") or {}
             for o in pay.get("Orders", []):
                 oid = o.get("AmazonOrderId")
-                rdt = _req("POST", self.API + "/tokens/2021-03-01/restrictedDataToken", self._h(), {"restrictedResources": [
-                    {"method": "GET", "path": f"/orders/v0/orders/{oid}/address"}]}).get("restrictedDataToken")
-                addr = (_req("GET", self.API + f"/orders/v0/orders/{oid}/address", {"x-amz-access-token": rdt, "Accept": "application/json"})
-                        .get("payload") or {}).get("ShippingAddress") or {}
+                if o.get("FulfillmentChannel") == "AFN":
+                    continue                     # Amazon ships these itself
+                cancelled = o.get("OrderStatus") == "Canceled"
+                addr = {}
+                if not cancelled:
+                    rdt = _req("POST", self.API + "/tokens/2021-03-01/restrictedDataToken", self._h(), {"restrictedResources": [
+                        {"method": "GET", "path": f"/orders/v0/orders/{oid}/address"}]}).get("restrictedDataToken")
+                    addr = (_req("GET", self.API + f"/orders/v0/orders/{oid}/address", {"x-amz-access-token": rdt, "Accept": "application/json"})
+                            .get("payload") or {}).get("ShippingAddress") or {}
                 items = (_req("GET", self.API + f"/orders/v0/orders/{oid}/orderItems", self._h()).get("payload") or {}).get("OrderItems", [])
                 for it in items:
+                    left = int(it.get("QuantityOrdered", 1) or 0) - int(it.get("QuantityShipped", 0) or 0)
+                    if left <= 0 and not cancelled:
+                        continue                 # this item already shipped
                     out.append({"channel": "amazon", "order_id": oid, "line_id": it.get("OrderItemId"), "sku": it.get("SellerSKU"),
-                                "title": it.get("Title", ""), "qty": int(it.get("QuantityOrdered", 1)),
+                                "cancelled": cancelled, "title": it.get("Title", ""), "qty": max(1, left),
                                 "price": float((it.get("ItemPrice") or {}).get("Amount", 0)), "ship_by": o.get("LatestShipDate"),
                                 "method": o.get("ShipmentServiceLevelCategory", "Standard"),
                                 "ship_to": {"name": addr.get("Name"), "address1": addr.get("AddressLine1"), "address2": addr.get("AddressLine2"),

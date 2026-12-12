@@ -456,6 +456,7 @@ def sync(db, wm=None, feeds=None):
         return {"synced": 0}
     from . import stock
     stock.refresh(db, feeds)                 # every distributor's feed (a failing one can't break the others)
+    stock.cost_guard(db, {"walmart": wm})    # a cost rise lifts the price floor (and the price) before selling more
     st = stock._stores()
     st["walmart"] = wm
     r = stock.push(db, stores=st)            # every store: distributor stock - reserved, split, lowering first
@@ -504,10 +505,13 @@ def _push_others(db, targets):
     """Quantity + price of these Walmart offers, copied to their eBay and Amazon twins (batched)."""
     if not targets:
         return
-    from . import connectors
+    from . import connectors, stock
     eb, am = connectors.get("ebay"), connectors.get("amazon_sp")
+    stock.ensure(db)
+    planned = {(r["upc"], r["channel"]): r["qty"] for r in db.q("SELECT upc, channel, qty FROM store_qty WHERE qty IS NOT NULL")}
+    q = lambda t, ch: int(planned.get((str(t["upc"]), ch)) or 0)   # each store's own share (stock.py), never Walmart's
     try:
-        rows = [{"sku": t["sku"], "offer_id": t["ebay_offer"], "quantity": t.get("qty", 0), "price": t["price"]} for t in targets if t.get("ebay_offer")]
+        rows = [{"sku": t["sku"], "offer_id": t["ebay_offer"], "quantity": q(t, "ebay"), "price": t["price"]} for t in targets if t.get("ebay_offer")]
         if rows and eb and eb.configured():
             eb.set_quantities(rows)
     except Exception as e:  # noqa: BLE001
@@ -515,7 +519,7 @@ def _push_others(db, targets):
     for t in targets:
         if t.get("amazon_sku") and am and am.configured():
             try:
-                am.set_quantity(t["amazon_sku"], t.get("qty", 0), t["price"])
+                am.set_quantity(t["amazon_sku"], q(t, "amazon"), t["price"])
             except Exception as e:  # noqa: BLE001
                 db.log("warn", "restock", f"Amazon stock/price update failed for {t['sku']}: {str(e)[:100]}")
 
