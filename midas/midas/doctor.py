@@ -230,12 +230,11 @@ def revenue_books(run):
     under the same key the sales sync uses, so it can never be counted twice."""
     from . import sales_sync
     db = run.db
-    seen = set(db.get_setting(sales_sync.SEEN_KEY) or [])
     rows = db.q("SELECT channel, order_id, SUM(price) amt, SUM(qty) q, MIN(title) title, MIN(created) c FROM orders "
-                "WHERE status!='cancelled' AND simulated=0 GROUP BY channel, order_id")
+                "WHERE status!='cancelled' AND simulated=0 AND created>? GROUP BY channel, order_id", (time.time() - 14 * 86400,))
     for r in rows:
         ch, oid = r["channel"], r["order_id"]
-        if f"{ch}:{ch}-{oid}" in seen or f"{ch}:{oid}" in seen or time.time() - (r["c"] or 0) < 3600:
+        if time.time() - (r["c"] or 0) < 3600 or sales_sync.booked(db, f"{ch}:{ch}-{oid}") or sales_sync.booked(db, f"{ch}:{oid}"):
             continue
         sales_sync.record_sale(db, r["title"] or "", round(float(r["amt"] or 0), 2), int(r["q"] or 1), ch, sale_id=f"{ch}-{oid}")
         run.note("revenue_books", fixed=1, detail=f"{ch} order {oid}: ${float(r['amt'] or 0):.2f} wasn't in the books")

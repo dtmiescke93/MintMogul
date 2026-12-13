@@ -219,3 +219,7 @@ AI update); Amazon Associates Operating Agreement; CAN-SPAM; MAP practice.
 - Etsy: AI-use note added to every listing; AI-made guides/recipes/patterns/instructions not listed on Etsy.
 - Newsletter email: Amazon affiliate tags stripped (affiliate.untag_amazon). Real-estate outreach email holds until
   BUSINESS_ADDRESS is set and always carries it + the STOP line.
+- 2026-12-12 second audit: booked sale keys live in table sales_seen (sales_sync.booked/_remember; the _sales_seen
+  setting keeps only the last 500 for older readers). fulfill.track does one Gmail search per pass for replies newer
+  than BATCH_DAYS (3) and per-order searches only for older orders. Walmart lines partly cancelled ship the open units.
+  tests/e2e_cycle.py runs the whole selling cycle against fakes (test_e2e.py).

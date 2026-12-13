@@ -79,6 +79,32 @@ def match_product(db, title):
     return best if best_score >= .6 else None
 
 
+def _seen_table(db):
+    """Every booked sale key, kept for good (a list in settings used to drop old keys past 5,000, which would let an
+    old sale be booked again at scale). The old list is copied in once."""
+    if getattr(db, "_sales_seen_ready", False):
+        return
+    db.x("CREATE TABLE IF NOT EXISTS sales_seen (key TEXT PRIMARY KEY, ts REAL)")
+    old = db.get_setting(SEEN_KEY) or []
+    if old:
+        with db.lock:
+            db.conn.executemany("INSERT OR IGNORE INTO sales_seen(key, ts) VALUES (?, ?)", [(k, time.time()) for k in old])
+            db.conn.commit()
+    db._sales_seen_ready = True
+
+
+def booked(db, key):
+    """Was this sale key booked already?"""
+    _seen_table(db)
+    return bool(db.one("SELECT 1 FROM sales_seen WHERE key=?", (key,)))
+
+
+def _remember(db, key):
+    _seen_table(db)
+    db.x("INSERT OR IGNORE INTO sales_seen(key, ts) VALUES (?, ?)", (key, time.time()))
+    db.set_setting(SEEN_KEY, ((db.get_setting(SEEN_KEY) or []) + [key])[-500:])   # recent ones, for older readers
+
+
 def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=None, sale_id=None, note=""):
     """Book one real sale. Returns dict(ok, product_id, duplicate). Idempotent when sale_id is given."""
     try:
@@ -87,9 +113,8 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
         return {"ok": False, "error": "amount and qty must be numbers"}
     if not (0 < amount < 100000):
         return {"ok": False, "error": "amount out of range"}
-    seen = db.get_setting(SEEN_KEY) or []
     key = f"{channel}:{sale_id}" if sale_id else None
-    if key and key in seen:
+    if key and booked(db, key):
         return {"ok": True, "duplicate": True, "product_id": None}
     pid = int(product_id) if product_id else match_product(db, title)
     db.book(pid or 0, "revenue", round(amount, 2), simulated=False,
@@ -99,7 +124,7 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
         db.x("""INSERT INTO metrics_daily(day,product_id,orders) VALUES(?,?,?)
                 ON CONFLICT(day,product_id) DO UPDATE SET orders=orders+excluded.orders""", (time.strftime("%Y-%m-%d"), pid, qty))
     if key:
-        db.set_setting(SEEN_KEY, (seen + [key])[-5000:])
+        _remember(db, key)
     # Prefer Goldloop's durable outbox so the event is recorded before notifications/n8n.
     # The legacy direct relay remains a fallback for standalone MIDAS deployments where
     # the repository-level HQ package or shared outbox is unavailable.
@@ -227,7 +252,7 @@ def reverse_sale(db, channel, sale_id, amount, title):
     """A booked sale was refunded or charged back: book it back out once."""
     rev = db.get_setting(REVERSED_KEY) or []
     key = f"{channel}:{sale_id}"
-    if key in rev or key not in (db.get_setting(SEEN_KEY) or []):
+    if key in rev or not booked(db, key):
         return False
     pid = match_product(db, title)
     db.book(pid or 0, "revenue", -round(amount, 2), simulated=False, note=f"{channel} reversed: {(title or '')[:60]}")

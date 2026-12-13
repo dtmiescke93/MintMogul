@@ -26,8 +26,9 @@ MAX_PER_RUN = 300
 CANCEL_WINDOW = 12 * 3600      # no distributor can ship and the ship-by is this close: cancel the line (Walmart) / ask
 LATE_ALERT = 6 * 3600          # ship-by this close with no tracking: Needs you + phone alert
 TRACK_LOOKBACK_DAYS = 21       # how far back the distributor's tracking emails are searched
-DEFAULT_SHIP_BY = 2 * 86400
-EMAIL_DAILY_MAX = 400          # purchase orders by email per day (Gmail's sending limit is 500/day; 2,000 on Workspace)    # when a store gives no ship-by date
+BATCH_DAYS = 3                 # one shared Gmail search covers replies this recent
+DEFAULT_SHIP_BY = 2 * 86400    # when a store gives no ship-by date
+EMAIL_DAILY_MAX = 400          # purchase orders by email per day (Gmail's sending limit is 500/day; 2,000 on Workspace)
 CARRIERS = [("UPS", re.compile(r"\b1Z[0-9A-Z]{16}\b")),
             ("USPS", re.compile(r"\b(9[2-5]\d{20,24}|E[A-Z]\d{9}US)\b")),
             ("FedEx", re.compile(r"\b(\d{12}|\d{15}|\d{20}|\d{22})\b")),
@@ -230,9 +231,8 @@ def _store_cancelled(db, o):
 def _reverse_revenue(db, o):
     """Take a cancelled line's price back out of revenue, once, if its sale was booked."""
     from . import sales_sync
-    seen = db.get_setting(sales_sync.SEEN_KEY) or []
     ch, oid = o["channel"], o["order_id"]
-    if f"{ch}:{ch}-{oid}" not in seen and f"{ch}:{oid}" not in seen:   # sales_sync books as "<store>:<store>-<order>"
+    if not (sales_sync.booked(db, f"{ch}:{ch}-{oid}") or sales_sync.booked(db, f"{ch}:{oid}")):   # "<store>:<store>-<order>"
         return
     done = db.get_setting("_lines_reversed") or []
     key = f"{o['channel']}:{o['order_id']}:{o['line_id']}"
@@ -551,8 +551,23 @@ def track(db, http=None, search=None):
     ensure(db)
     sups = {s["name"]: s for s in (db.get_setting("suppliers") or [])}
     got = declined = 0
-    for o in db.q("SELECT * FROM orders WHERE status='ordered' AND next_try<=? LIMIT ?", (time.time(), MAX_PER_RUN)):
-        o, conf = dict(o), sups.get(o["supplier"], {})
+    due = [dict(o) for o in db.q("SELECT * FROM orders WHERE status='ordered' AND next_try<=? LIMIT ?", (time.time(), MAX_PER_RUN))]
+    # One Gmail search a pass for every recent reply (not one per order): fast and well inside Gmail's limits at scale.
+    batch, batch_ok = {}, False
+    if any(sups.get(o["supplier"], {}).get("order_email") and not sups.get(o["supplier"], {}).get("status_url") for o in due):
+        try:
+            from . import gmail_composio
+            ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {
+                "query": f'"NV-" -from:me -in:sent newer_than:{BATCH_DAYS}d', "max_results": 200})
+            if ok:
+                batch_ok = True
+                for txt in _reply_texts(res):
+                    for ref in set(re.findall(r"\bNV-(\d+)\b", txt)):
+                        batch.setdefault(int(ref), []).append(txt)
+        except Exception as e:  # noqa: BLE001
+            db.log("warn", "orders", f"tracking search: {str(e)[:100]}")
+    for o in due:
+        conf = sups.get(o["supplier"], {})
         carrier = num = None
         try:
             if conf.get("status_url"):
@@ -571,10 +586,14 @@ def track(db, http=None, search=None):
                     continue
             elif conf.get("order_email"):
                 from . import gmail_composio
-                ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {
-                    "query": f'"NV-{o["id"]}" -from:me -in:sent newer_than:{TRACK_LOOKBACK_DAYS}d', "max_results": 10})
+                recent = time.time() - (o.get("placed_ts") or 0) < (BATCH_DAYS - 0.5) * 86400
+                if batch_ok and recent:
+                    ok, texts = True, batch.get(o["id"], [])
+                else:                                   # older orders: their own search, further back
+                    ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {
+                        "query": f'"NV-{o["id"]}" -from:me -in:sent newer_than:{TRACK_LOOKBACK_DAYS}d', "max_results": 10})
+                    texts = _reply_texts(res) if ok else []
                 if ok:
-                    texts = _reply_texts(res)
                     for txt in texts:
                         carrier, num = find_tracking(txt, _exclude_for(o))
                         if num:

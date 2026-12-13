@@ -132,3 +132,11 @@ def test_a_live_listing_is_never_dropped_when_the_list_is_full(tmp_path, monkeyp
     monkeypatch.setattr(sellsites, "on", lambda *a, **k: True)
     restock.scan(db, feeds={}, wio=WIO())
     assert "1" in [t["upc"] for t in db.get_setting("restock_targets")]
+
+
+def test_a_sale_is_never_booked_twice_however_many_sales_come_after_it(tmp_path):
+    db = base(tmp_path)
+    for i in range(6000):                                        # past the old 5,000-key limit
+        sales_sync.record_sale(db, "x", 1.0, 1, "walmart", sale_id=f"walmart-W{i}")
+    assert sales_sync.record_sale(db, "x", 1.0, 1, "walmart", sale_id="walmart-W0")["duplicate"]
+    assert db.one("SELECT COUNT(*) n FROM ledger WHERE kind='revenue'")["n"] == 6000

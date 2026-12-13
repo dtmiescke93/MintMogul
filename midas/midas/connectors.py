@@ -531,15 +531,21 @@ class Walmart(Connector):
                 ship = (o.get("shippingInfo") or {})
                 addr = ship.get("postalAddress") or {}
                 for ln in ((o.get("orderLines") or {}).get("orderLine")) or []:
-                    sts = [x.get("status", "") for x in (((ln.get("orderLineStatuses") or {}).get("orderLineStatus")) or [{}])]
-                    st = "Cancelled" if "Cancelled" in sts else (sts[0] if sts else "")
+                    stl = (((ln.get("orderLineStatuses") or {}).get("orderLineStatus")) or [{}])
+                    sts = [x.get("status", "") for x in stl]
+                    open_q = sum(int(float(((x.get("statusQuantity") or {}).get("amount")) or 0)) for x in stl
+                                 if x.get("status") in ("Created", "Acknowledged"))
+                    if "Created" in sts or "Acknowledged" in sts:
+                        st = "Created" if "Created" in sts else "Acknowledged"   # partly cancelled: the rest still ships
+                    else:
+                        st = "Cancelled" if "Cancelled" in sts else (sts[0] if sts else "")
                     if st not in ("Created", "Acknowledged", "Cancelled"):
                         continue
                     price = sum(float(c.get("chargeAmount", {}).get("amount", 0)) for c in ((ln.get("charges") or {}).get("charge") or [])
                                 if c.get("chargeType") == "PRODUCT")
                     out.append({"channel": "walmart", "order_id": o.get("purchaseOrderId"), "line_id": str(ln.get("lineNumber")),
                                 "sku": (ln.get("item") or {}).get("sku"), "title": (ln.get("item") or {}).get("productName", ""),
-                                "qty": int(float(((ln.get("orderLineQuantity") or {}).get("amount")) or 1)), "price": price,
+                                "qty": open_q or int(float(((ln.get("orderLineQuantity") or {}).get("amount")) or 1)), "price": price,
                                 "ship_by": ship.get("estimatedShipDate"), "method": ship.get("methodCode", "Standard"),
                                 "ship_to": {"name": addr.get("name"), "address1": addr.get("address1"), "address2": addr.get("address2"),
                                             "city": addr.get("city"), "state": addr.get("state"), "zip": addr.get("postalCode"),
