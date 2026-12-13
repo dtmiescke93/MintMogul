@@ -135,14 +135,14 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
         def configured(self): return True
         sent = {}
 
-        def list_by_upc(self, sku, upc, title, price, qty, image=None, description=""):
+        def list_by_upc(self, sku, upc, title, price, qty, image=None, description="", **kw):
             self.sent.update(title=title, description=description)
             return {"offer_id": "O1", "listing_id": "L1"}
 
     class AM:
         def configured(self): return True
         def asin_for_upc(self, upc): return "B00X"
-        def create_offer(self, sku, asin, price, qty): return {}
+        def create_offer(self, sku, asin, price, qty, **kw): return {}
     assert restock.verify(db, WM()) == {"accepted": 1, "rejected": 1}
     t = {x["upc"]: x for x in db.get_setting("restock_targets")}
     assert t["2"]["status"] == "error" and "brand not approved" in t["2"]["error"]

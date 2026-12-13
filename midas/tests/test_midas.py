@@ -846,6 +846,7 @@ def test_every_buyer_gets_every_deal(tmp_path):
 
 
 def test_real_estate_sales_team_packets_outbox_and_profit_rules(tmp_path, monkeypatch):
+    monkeypatch.setenv("BUSINESS_ADDRESS", "PO Box 1, Mayville, WI 53050")
     from midas import config, realestate as R, re_desk as D
     from midas.db import DB
     monkeypatch.setattr(config, "SECRETS_PATH", tmp_path / "secrets.json")

@@ -16,6 +16,7 @@ Checks (owner 2026-12-12: "find all flaws, so it autocorrects"):
   stuck_orders      ordered 5+ days with no tracking -> the distributor is asked (email) / the owner is
   store_errors      a store refusing the same stock update 3 runs in a row -> the owner is asked
   repeated_tasks    identical open Needs-you tasks -> one
+  store_standards   seller-cancel / late-shipment rate at 75% of a store's limit -> no new listings there, owner told
   failing_jobs      an engine job failing 5+ times in 24 h -> the owner is asked once a day
 """
 import json
@@ -103,7 +104,8 @@ def item_fields(run):
                     fix.append("cost")
             if "floor" not in t and t.get("cost") is not None:
                 mp = float(t.get("min_profit") or restock.MIN_PROFIT)
-                t["floor"] = round(-(-((t["cost"] + (t.get("ship") or 0) + mp) / (1 - restock.REFERRAL)) * 100 // 1) / 100, 2)
+                mx = max([float(x["map"] or 0) for x in run.db.q("SELECT map FROM supplier_stock WHERE upc=?", (str(t["upc"]),))] or [0])
+                t["floor"] = restock.floor_for(t["cost"], t.get("ship") or 0, mp, mx)
                 fix.append("minimum price")
             if fix:
                 n += 1
@@ -253,7 +255,7 @@ def stuck_orders(run):
         if sup.get("order_email"):
             try:
                 from . import gmail_composio
-                sent, _ = gmail_composio.send(sup["order_email"], f"Tracking for purchase order NV-{o['id']}?",
+                sent, _ = gmail_composio.send(sup["order_email"], f"Tracking for purchase order NV-{o['id']}?", verbatim=True, body=
                                               f"Hello, we haven't received tracking for purchase order NV-{o['id']} "
                                               f"({o['title']}, UPC {o['upc']}, qty {o['qty']}), sent "
                                               f"{time.strftime('%b %d', time.localtime(o['placed_ts']))}. Has it shipped? "
@@ -265,6 +267,43 @@ def stuck_orders(run):
                                 f"tracking yet. Check with them.")
         db.set_setting("_stuck_asked", (asked + [o["id"]])[-2000:])
         run.note("stuck_orders", fixed=int(sent), asked=int(not sent), detail=f"NV-{o['id']}: no tracking after 5 days")
+
+
+# Store limits (seller-fulfilled): Walmart cancel <= 2%, late shipment <= 5%; Amazon cancel < 2.5%, late < 4%;
+# eBay late shipment kept under 7% and seller cancels (defects) under 2%. MIDAS acts at 75% of a limit.
+LIMITS = {"walmart": {"cancel": 0.02, "late": 0.05}, "amazon": {"cancel": 0.025, "late": 0.04},
+          "ebay": {"cancel": 0.02, "late": 0.07}}
+MIN_ORDERS = 20
+
+
+def store_standards(run):
+    """Each store's seller-cancel and late-shipment rates (30 days). At 75% of the store's limit: no new listings on
+    that store until it's back under 50%, and the owner is told once a day."""
+    db = run.db
+    since = time.time() - 30 * 86400
+    hold = db.get_setting("_hold_new") or {}
+    day = time.strftime("%Y-%m-%d")
+    for ch, lim in LIMITS.items():
+        n = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND simulated=0", (ch, since)))["n"]
+        if n < MIN_ORDERS:
+            continue
+        canc = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND status='cancelled' AND "
+                           "note LIKE 'no supplier stock%'", (ch, since)))["n"]
+        shipped = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND shipped_ts>0", (ch, since)))["n"]
+        late = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND shipped_ts>ship_by AND ship_by>0",
+                           (ch, since)))["n"]
+        rc, rl = canc / n, (late / shipped if shipped else 0)
+        worst = max(rc / lim["cancel"], rl / lim["late"])
+        if worst >= 0.75 and ch not in hold:
+            hold[ch] = time.time()
+            run.note("store_standards", fixed=1, detail=f"{ch}: cancels {rc:.1%}, late {rl:.1%}: new listings paused")
+            _task(db, f"standards:{ch}:{day}", f"{ch.title()} account health: seller cancels {rc:.1%} (limit {lim['cancel']:.0%}), "
+                                               f"late shipments {rl:.1%} (limit {lim['late']:.0%}). MIDAS paused new "
+                                               f"{ch.title()} listings until it's back under half the limit.")
+        elif worst < 0.5 and ch in hold:
+            hold.pop(ch)
+            run.note("store_standards", fixed=1, detail=f"{ch}: back under half the limit; new listings resume")
+    db.set_setting("_hold_new", hold)
 
 
 # ------------------------------------------------------------------ housekeeping
@@ -297,7 +336,7 @@ def failing_jobs(run):
 
 
 CHECKS = [duplicate_items, item_fields, price_floor, orphan_stock, store_errors, order_states, cogs_books,
-          revenue_books, stuck_orders, repeated_tasks, failing_jobs]
+          revenue_books, stuck_orders, store_standards, repeated_tasks, failing_jobs]
 
 
 def tick(db, stores=None):

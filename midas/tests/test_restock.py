@@ -8,7 +8,7 @@ CSV = """UPC,Title,Brand,Cost,Qty,MSRP
 036000291452,Nike Running Socks,Nike,6,200,24
 099999999990,Low Margin Spatula,Acme,14,80,19.99
 """
-SUP = {"name": "Kole", "feed_url": "https://feed.example/kole.csv", "returns": True, "marketplaces": ["walmart", "ebay"],
+SUP = {"name": "Kole", "feed_url": "https://feed.example/kole.csv", "returns": True, "handling_days": 1, "marketplaces": ["walmart", "ebay"],
        "ship": 5.0}
 
 

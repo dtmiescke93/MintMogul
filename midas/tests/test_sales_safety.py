@@ -40,7 +40,7 @@ def test_a_line_cancelled_after_ordering_tells_the_distributor(tmp_path, monkeyp
     assert db.one("SELECT status FROM orders")["status"] == "ordered"
     from midas import gmail_composio
     mails = []
-    monkeypatch.setattr(gmail_composio, "send", lambda to, subj, body: (mails.append((to, subj)) or (True, "ok")))
+    monkeypatch.setattr(gmail_composio, "send", lambda to, subj, body="", **k: (mails.append((to, subj)) or (True, "ok")))
     wm.lines = [line(2, cancelled=True, status_at_store="Cancelled")]
     run(db, wm)
     assert mails == [("po@s.com", "CANCEL purchase order NV-1")]

@@ -58,3 +58,20 @@ def tag_text(text, add_disclosure=True):
         elif "#ad" not in low and "affiliate" not in low and "amazon associate" not in out.lower():
             out = out.rstrip() + " #ad"
     return out, nets
+
+
+def untag_amazon(text):
+    """Amazon Associates links may not go in email, PDFs or DMs (Operating Agreement): strip our tag from any
+    Amazon link in text meant for those. Other networks' links are left alone."""
+    import re as _re
+    if not isinstance(text, str) or "amazon." not in text:
+        return text
+
+    def clean(m):
+        u = m.group(0)
+        if "amazon." not in u:
+            return u
+        u = _re.sub(r"([?&])tag=[^&\s]+&?", lambda x: x.group(1), u)
+        return u.rstrip("?&")
+    out = URL.sub(clean, text)
+    return out.replace("\n\n" + AMAZON_LINE, "").replace(AMAZON_LINE, "")

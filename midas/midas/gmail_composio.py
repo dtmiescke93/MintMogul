@@ -105,11 +105,12 @@ def _send_connect(key, to, subject, body, opener):
     return ok, "sent via Gmail (Composio)" if ok else (text or "Composio Gmail send failed")[:200]
 
 
-def send(to, subject, body, opener=None):
-    """Returns (ok, detail). opener is for tests."""
+def send(to, subject, body, opener=None, verbatim=False):
+    """Returns (ok, detail). opener is for tests. verbatim: sent exactly as written (purchase orders, cancellations,
+    tracking requests: an address, UPC or quantity must never be reworded)."""
     if not ready():
         return False, "Gmail via Composio not set up (COMPOSIO_CONNECT_KEY)"
-    if opener is None:                     # humanizer gate on every email we send (tests pass an opener and skip it)
+    if opener is None and not verbatim:    # humanizer gate on marketing email only (tests pass an opener and skip it)
         try:
             from . import voice
             body = voice.public(body, "email", keep="Keep the address, STOP and unsubscribe lines exactly.")

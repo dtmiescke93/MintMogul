@@ -316,6 +316,7 @@ def push(db, upcs=None, stores=None, force=False):
 
 
 def _push(db, upcs, stores, force):
+    from . import restock
     ensure(db)
     stores = _stores(stores)
     targets = db.get_setting("restock_targets") or []
@@ -339,8 +340,11 @@ def _push(db, upcs, stores, force):
         try:
             if ch == "walmart":
                 stores[ch].set_inventory(p["sku"], q)
-            else:
-                stores[ch].set_quantity(p["sku"], q)
+            else:                             # Amazon: the handling time goes with every update (else it resets)
+                try:
+                    stores[ch].set_quantity(p["sku"], q, lead_days=restock.handling(db, p["t"]))
+                except TypeError:
+                    stores[ch].set_quantity(p["sku"], q)
             _saved(db, p["upc"], ch, q, now, "")
             res["raised" if up else "lowered"] += 1
         except Exception as e:  # noqa: BLE001
@@ -436,11 +440,12 @@ def cost_guard(db, stores=None):
         ok = [x for x in d["suppliers"] if x["usable"] - d["reserved"] >= x["min"]]
         if not ok:
             continue                                   # nobody can ship it: its stock is 0 anyway
-        r = db.one("SELECT cost, ship FROM supplier_stock WHERE upc=? AND supplier IN (%s) ORDER BY cost+ship LIMIT 1"
+        r = db.one("SELECT cost, ship, map FROM supplier_stock WHERE upc=? AND supplier IN (%s) ORDER BY cost+ship LIMIT 1"
                    % ",".join("?" * len(ok)), (str(t["upc"]), *[x["name"] for x in ok]))
         cost, ship = float(r["cost"] or 0), float(r["ship"] if r["ship"] is not None else 0)
         mp = float(t.get("min_profit") or restock.MIN_PROFIT)
-        floor = round(-(-((cost + ship + mp) / (1 - restock.REFERRAL)) * 100 // 1) / 100, 2)
+        mx = max([float(x["map"] or 0) for x in db.q("SELECT map FROM supplier_stock WHERE upc=?", (str(t["upc"]),))] or [0])
+        floor = restock.floor_for(cost, ship, mp, mx)      # profit minimum, and never under any distributor's MAP
         if abs(floor - float(t.get("floor") or 0)) < 0.01 and abs(cost - float(t.get("cost") or 0)) < 0.01:
             continue
         t.update(floor=floor, cost=cost, ship=ship)

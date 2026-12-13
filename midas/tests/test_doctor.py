@@ -111,7 +111,7 @@ def test_an_order_with_no_tracking_after_five_days_chases_the_distributor_once(t
     _order(db, "ordered", placed_ts=time.time() - 6 * 86400)
     from midas import gmail_composio
     mails = []
-    monkeypatch.setattr(gmail_composio, "send", lambda to, subj, body: (mails.append(subj) or (True, "ok")))
+    monkeypatch.setattr(gmail_composio, "send", lambda to, subj, body="", **k: (mails.append(subj) or (True, "ok")))
     doctor.tick(db, stores={})
     doctor.tick(db, stores={})
     assert mails == ["Tracking for purchase order NV-1?"]

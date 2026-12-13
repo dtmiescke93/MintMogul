@@ -26,7 +26,8 @@ MAX_PER_RUN = 300
 CANCEL_WINDOW = 12 * 3600      # no distributor can ship and the ship-by is this close: cancel the line (Walmart) / ask
 LATE_ALERT = 6 * 3600          # ship-by this close with no tracking: Needs you + phone alert
 TRACK_LOOKBACK_DAYS = 21       # how far back the distributor's tracking emails are searched
-DEFAULT_SHIP_BY = 2 * 86400    # when a store gives no ship-by date
+DEFAULT_SHIP_BY = 2 * 86400
+EMAIL_DAILY_MAX = 400          # purchase orders by email per day (Gmail's sending limit is 500/day; 2,000 on Workspace)    # when a store gives no ship-by date
 CARRIERS = [("UPS", re.compile(r"\b1Z[0-9A-Z]{16}\b")),
             ("USPS", re.compile(r"\b(9[2-5]\d{20,24}|E[A-Z]\d{9}US)\b")),
             ("FedEx", re.compile(r"\b(\d{12}|\d{15}|\d{20}|\d{22})\b")),
@@ -43,11 +44,12 @@ CREATE TABLE IF NOT EXISTS orders (
     status TEXT DEFAULT 'new', supplier TEXT, supplier_order TEXT, cost REAL DEFAULT 0,
     carrier TEXT, tracking TEXT, note TEXT, attempts INTEGER DEFAULT 0, next_try REAL DEFAULT 0,
     created REAL, updated REAL, simulated INTEGER DEFAULT 0, placed_ts REAL DEFAULT 0, tried TEXT DEFAULT '',
+    shipped_ts REAL DEFAULT 0,
     UNIQUE(channel, order_id, line_id)
 );
 CREATE INDEX IF NOT EXISTS orders_status ON orders(status, next_try);
 CREATE TABLE IF NOT EXISTS supplier_stock (
-    upc TEXT, supplier TEXT, sku TEXT, stock INTEGER, cost REAL, ship REAL, ts REAL,
+    upc TEXT, supplier TEXT, sku TEXT, stock INTEGER, cost REAL, ship REAL, ts REAL, map REAL DEFAULT 0,
     PRIMARY KEY (upc, supplier)
 );
 """
@@ -61,6 +63,11 @@ def ensure(db):
         cols = {dict(r)["name"] for r in db.q("PRAGMA table_info(orders)")}
         if "placed_ts" not in cols:                 # older databases
             db.x("ALTER TABLE orders ADD COLUMN placed_ts REAL DEFAULT 0")
+        scols = {dict(r)["name"] for r in db.q("PRAGMA table_info(supplier_stock)")}
+        if "map" not in scols:                      # brand's minimum advertised price, from the feed
+            db.x("ALTER TABLE supplier_stock ADD COLUMN map REAL DEFAULT 0")
+        if "shipped_ts" not in cols:                # when the tracking came in (late-shipment rate)
+            db.x("ALTER TABLE orders ADD COLUMN shipped_ts REAL DEFAULT 0")
         if "tried" not in cols:                     # distributors that refused this line (never asked again)
             db.x("ALTER TABLE orders ADD COLUMN tried TEXT DEFAULT ''")
         db._orders_ready = True
@@ -100,9 +107,11 @@ def remember_stock(db, feeds):
     ensure(db)
     now = time.time()
     rows = [(str(i["upc"]), name, str(i.get("sku") or i.get("supplier_sku") or i["upc"]), int(i.get("stock") or 0),
-             float(i.get("cost") or 0), float(i.get("ship") or 0), now) for name, items in feeds.items() for i in items if i.get("upc")]
+             float(i.get("cost") or 0), float(i.get("ship") or 0), now, float(i.get("map") or 0))
+            for name, items in feeds.items() for i in items if i.get("upc")]
     with db.lock:
-        db.conn.executemany("INSERT OR REPLACE INTO supplier_stock(upc, supplier, sku, stock, cost, ship, ts) VALUES (?,?,?,?,?,?,?)", rows)
+        db.conn.executemany("INSERT OR REPLACE INTO supplier_stock(upc, supplier, sku, stock, cost, ship, ts, map) "
+                            "VALUES (?,?,?,?,?,?,?,?)", rows)
         db.conn.commit()
     return len(rows)
 
@@ -201,7 +210,7 @@ def _store_cancelled(db, o):
         if sup.get("order_email"):
             try:
                 from . import gmail_composio
-                sent, _ = gmail_composio.send(sup["order_email"], f"CANCEL purchase order {ref}",
+                sent, _ = gmail_composio.send(sup["order_email"], f"CANCEL purchase order {ref}", verbatim=True, body=
                                               f"Please cancel purchase order {ref} (your order {o.get('supplier_order') or ref}): "
                                               f"{o['title']}, UPC {o['upc']}, quantity {o['qty']}. The buyer cancelled. "
                                               f"Please do not ship it, and reply to confirm.\n\nThank you,\nNorthvale Supply Co")
@@ -239,14 +248,26 @@ def _reverse_revenue(db, o):
 
 
 # ------------------------------------------------------------------ 2 + 3. route and place
+SELLER = "Northvale Supply Co"
+
+
 def _po_text(o, sup, ref, ship):
+    """A purchase order that keeps every store's drop-ship rules: we are the only seller of record (Walmart, Amazon,
+    eBay), nothing in or on the box names the distributor or shows its prices or promotions, tracking only once the
+    carrier has the package, and the ship-by date the store gave us."""
     a = ship
-    return (f"Purchase order {ref}\n\nPlease ship (blind / no invoice or prices in the box) to:\n{a.get('name', '')}\n{a.get('address1', '')}"
+    return (f"Purchase order {ref}\n\n"
+            f"Please ship to:\n{a.get('name', '')}\n{a.get('address1', '')}"
             f"{chr(10) + a['address2'] if a.get('address2') else ''}\n{a.get('city', '')}, {a.get('state', '')} {a.get('zip', '')}\n"
-            f"{a.get('country', '')}{chr(10) + 'Phone: ' + a['phone'] if a.get('phone') else ''}\n\nItem: {o['title']}\nUPC: {o['upc']}\n"
-            f"Your SKU: {sup.get('sku', '')}\nQuantity: {o['qty']}\nShipping: {o['method']} (must ship by "
-            f"{time.strftime('%b %d', time.localtime(o['ship_by']))})\n\nPlease reply to this email with the carrier and tracking "
-            f"number, quoting {ref}. Thank you,\nNorthvale Supply Co")
+            f"{a.get('country', '')}{chr(10) + 'Phone: ' + a['phone'] if a.get('phone') else ''}\n\n"
+            f"Item: {o['title']}\nUPC: {o['upc']}\nYour SKU: {sup.get('sku', '')}\nQuantity: {o['qty']}\n"
+            f"Shipping: {o['method']}, must be handed to the carrier by {time.strftime('%b %d', time.localtime(o['ship_by']))}\n\n"
+            f"Please blind drop-ship:\n"
+            f"- {SELLER} is the seller. If you include a packing slip it must show {SELLER} as the seller, or no seller.\n"
+            f"- No invoices, prices, your company name or logo, inserts or promotional material in or on the box.\n"
+            f"- Plain or manufacturer packaging only (no other retailer's boxes or slips).\n\n"
+            f"Please reply to this email with the carrier and tracking number once the carrier has the package, quoting "
+            f"{ref}. If you can't ship it by that date, reply right away so we can tell the buyer.\n\nThank you,\n{SELLER}")
 
 
 class Unsure(Exception):
@@ -289,9 +310,13 @@ def _place_one(db, o, src, http=None, mail=None):
         return True, str(oid)
     if conf.get("order_email"):                                 # a purchase order by email from the owner's Gmail
         from . import gmail_composio
+        day0 = time.time() - (time.time() - time.timezone) % 86400
+        sent_today = dict(db.one("SELECT COUNT(*) n FROM orders WHERE placed_ts>=? AND supplier_order LIKE 'NV-%'", (day0,)))["n"]
+        if sent_today >= EMAIL_DAILY_MAX:
+            return False, f"today's {EMAIL_DAILY_MAX} order emails are sent (Gmail's daily limit); it goes out tomorrow"
         try:
-            ok, detail = (mail or gmail_composio.send)(conf["order_email"], f"Purchase order {ref} - blind ship",
-                                                       _po_text(o, src, ref, ship))
+            send = mail or (lambda to, subj, body: gmail_composio.send(to, subj, body, verbatim=True))
+            ok, detail = send(conf["order_email"], f"Purchase order {ref} - blind ship", _po_text(o, src, ref, ship))
         except Exception as e:  # noqa: BLE001
             raise Unsure(f"email {type(e).__name__}: {str(e)[:100]}")
         return (True, ref) if ok else (False, f"email not sent: {str(detail)[:120]}")
@@ -575,8 +600,8 @@ def add_tracking(db, order_row_id, carrier, number):
     """The owner (console) or a supplier gave a tracking number."""
     ensure(db)
     carrier = {"ups": "UPS", "usps": "USPS", "fedex": "FedEx", "dhl": "DHL"}.get(str(carrier).lower(), carrier)
-    db.x("UPDATE orders SET status='shipped', carrier=?, tracking=?, next_try=0, attempts=0, updated=? WHERE id=? AND status IN ('ordered','problem','new')",
-         (carrier, str(number).strip(), time.time(), int(order_row_id)))
+    db.x("UPDATE orders SET status='shipped', carrier=?, tracking=?, next_try=0, attempts=0, updated=?, shipped_ts=? "
+         "WHERE id=? AND status IN ('ordered','problem','new')", (carrier, str(number).strip(), time.time(), time.time(), int(order_row_id)))
     o = db.one("SELECT * FROM orders WHERE id=?", (int(order_row_id),))
     if o and not (o["cost"] or 0) and o["supplier"]:          # an unconfirmed order turned out placed: book its cost
         r = db.one("SELECT cost, ship FROM supplier_stock WHERE upc=? AND supplier=?", (o["upc"], o["supplier"]))

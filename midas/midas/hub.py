@@ -724,7 +724,8 @@ def _announce(db, pid, name, url):
 
 # ------------------------------------------------------------------ suppliers (the distributors orders go to)
 SUPPLIER_FIELDS = ("name", "feed_url", "format", "auth_secret", "order_email", "order_url", "status_url", "ship", "returns",
-                   "marketplaces", "min_stock", "list_all", "paused")
+                   "marketplaces", "min_stock", "list_all", "paused", "handling_days", "ship_from_city", "ship_from_state",
+                   "ship_from_zip")
 
 
 def suppliers_view(db):
@@ -778,6 +779,21 @@ def supplier_action(db, action, sup):
             sup["marketplaces"] = mk
         if sup.get("min_stock") not in (None, ""):
             sup["min_stock"] = int(sup["min_stock"])
+        if sup.get("handling_days") not in (None, ""):
+            hd = int(float(sup["handling_days"]))
+            if not 0 <= hd <= 10:
+                return {"error": "handling days: 0 to 10 (business days from order to the carrier)"}
+            sup["handling_days"] = hd
+        if sup.get("ship_from_zip") not in (None, ""):
+            z = str(sup["ship_from_zip"]).strip()
+            if not (len(z) == 5 and z.isdigit()):
+                return {"error": "ships-from ZIP: 5 digits (the warehouse they ship from; eBay shows it as the item location)"}
+            sup["ship_from_zip"] = z
+        if sup.get("ship_from_state") not in (None, ""):
+            st = str(sup["ship_from_state"]).strip().upper()
+            if len(st) != 2 or not st.isalpha():
+                return {"error": "ships-from state: 2 letters, like CA"}
+            sup["ship_from_state"] = st
         if sup.get("order_email") and "@" not in str(sup["order_email"]):
             return {"error": "order email doesn't look like an email address"}
         for k in ("feed_url", "order_url", "status_url"):

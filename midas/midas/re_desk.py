@@ -197,6 +197,14 @@ def send(db, item_id="all", smtp=None):
         if i["status"] != "ready" or (item_id != "all" and i["id"] != item_id):
             continue
         if i["channel"] == "email" and "@" in (i["to"] or ""):
+            addr = config.secret("BUSINESS_ADDRESS")
+            if not addr:                       # CAN-SPAM: a commercial email carries a valid postal address
+                i["status"], i["error"] = "ready", "add BUSINESS_ADDRESS (your mailing address) before emails can go out"
+                continue
+            if addr not in i["body"]:
+                i["body"] = f"{i['body']}\n\n{addr}"
+            if "STOP" not in i["body"]:
+                i["body"] += "\nReply STOP and I won't contact you again."
             host, user, pw, frm = (config.secret(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS", "FROM_EMAIL"))
             if not (host and user and pw and frm) and smtp is None:
                 from . import gmail_composio

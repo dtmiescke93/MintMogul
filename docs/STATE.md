@@ -197,3 +197,25 @@ re-run it. The sandbox can't reach fly.dev; check the live server with the audit
 - Also fixed: restock.scan dropped live listings when the list hit QUEUE_MAX (queued ranked first) -> live never
   dropped; one broken feed stopped the whole scan -> per-feed; store still showing a confirmed order as unshipped
   2 h later -> tracking re-sent (3 tries, then ask); owner price below the floor is kept (owner_price) with a warning.
+
+## Rules compliance pass (2026-12-12)
+Sources checked: Walmart packaging, shipping & fulfillment, seller performance standards; Amazon drop shipping
+policy; eBay drop shipping, third-party fulfillment and item location policies; Etsy Creativity Standards (Oct 2026
+AI update); Amazon Associates Operating Agreement; CAN-SPAM; MAP practice.
+- Purchase / cancel / tracking-chase emails are sent verbatim (gmail_composio.send verbatim=True): the AI "voice"
+  rewrite only touches marketing mail. PO text: Northvale Supply Co is the only seller on any packing slip; no
+  supplier invoices, prices, name/logo, inserts or other retailers' packaging; tracking once the carrier has it.
+- Suppliers: handling_days (required to list), ship_from_city/state/zip (required for eBay), validated in the form.
+  Walmart: item rejected if handling_days > WALMART_MAX_LAG (param walmart_max_lag, default 1, raise only with an
+  exemption); lag time set per item (Walmart.set_lag_time, lagtime feed). Amazon: lead_time_to_ship_max_days on
+  create_offer and on every quantity update. eBay: one inventory location per distributor warehouse
+  (EBay.ensure_location) and a shipping policy per handling time (EBay.policy_for_handling, copies the owner's base
+  policy); only the distributor's own image (supplier_image) is used, never Walmart's.
+- MAP: feeds' map/min_advertised_price column -> supplier_stock.map; restock.floor_for = max(profit floor, MAP)
+  everywhere (first price, cost_guard, doctor). MSRP no longer reads the MAP column.
+- Email cap: EMAIL_DAILY_MAX (param email_daily_max, 400) purchase orders a day.
+- Self-check store_standards: seller-cancel / late-shipment (orders.shipped_ts) vs each store's limit; at 75% new
+  listings on that store pause (setting _hold_new) until under 50%; owner told once a day.
+- Etsy: AI-use note added to every listing; AI-made guides/recipes/patterns/instructions not listed on Etsy.
+- Newsletter email: Amazon affiliate tags stripped (affiliate.untag_amazon). Real-estate outreach email holds until
+  BUSINESS_ADDRESS is set and always carries it + the STOP line.

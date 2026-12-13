@@ -109,6 +109,8 @@ def email(db, c):
     if not subs:
         return None
     body = c["body"].replace("[business address]", addr or "").replace("[unsubscribe link]", "reply STOP" + (f" or email {sender}" if sender else ""))
+    from . import affiliate
+    body = affiliate.untag_amazon(body)        # Amazon affiliate links are never allowed in email
     ok, why = guardrails.check_outreach("list", True, "STOP" in body or "unsubscribe" in body.lower(), bool(addr))
     if not ok:
         raise RuntimeError(why)

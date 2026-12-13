@@ -567,7 +567,7 @@ function rulesPanel(r) {
   const D = r.doctor || { day: {}, checks: [] }, NAMES = { orphan_stock: "Stock left on a store for an item not sold there", paused_stock: "Stock on a paused item",
     duplicate_items: "Same item listed twice", item_fields: "Live item missing its SKU, cost or minimum", price_floor: "Price under its minimum",
     order_states: "Order records that don't add up", cogs_books: "Item costs in the books", revenue_books: "Sales missing from the books",
-    stuck_orders: "Ordered 5+ days, no tracking", store_errors: "A store refusing updates", repeated_tasks: "Repeated tasks", failing_jobs: "Jobs failing repeatedly" };
+    stuck_orders: "Ordered 5+ days, no tracking", store_standards: "Store account health (cancels, late shipments)", store_errors: "A store refusing updates", repeated_tasks: "Repeated tasks", failing_jobs: "Jobs failing repeatedly" };
   const drow = n => { const x = D.day[n]; const k = x ? x.fixed + x.asked : 0;
     return `<div class="li rule"><span><b>${esc(NAMES[n] || n)}</b>${x && x.detail.length ? `<br><span class="muted" style="font-size:12.5px">${esc(x.detail[0])}</span>` : ""}</span><span class="rule-v">${k ? `<span class="st ${x.asked ? "warn" : "good"}">${x.fixed ? num(x.fixed) + " fixed" : ""}${x.fixed && x.asked ? ", " : ""}${x.asked ? num(x.asked) + " for you" : ""}</span>` : `<span class="st good">OK</span>`}</span></div>`; };
   const selfcheck = `<section class="card panel"><div class="panel-h"><div><h2>Self-check</h2><div class="sub">Every ${D.every_min || 15} minutes MIDAS checks each rule selling depends on and fixes what's safe to fix by itself; anything that needs a person goes to Needs you once. Last 24 hours${D.last ? `, last run ${ago(D.last.ts)}` : ""}:</div></div><button class="btn sm" id="dcrun">Run now</button></div>
@@ -627,7 +627,11 @@ const SUP_FIELDS = [["name", "Name", "Their company name", "text"], ["feed_url",
   ["format", "Feed format", "csv or json", "text"], ["auth_secret", "Feed key name", "the GitHub secret holding their API key (optional)", "text"],
   ["order_email", "Order email", "orders@supplier.com: MIDAS emails each order here", "email"], ["order_url", "Order API (optional)", "https://... MIDAS posts each order here", "url"],
   ["status_url", "Tracking API (optional)", "https://.../orders/{order_id}", "url"], ["ship", "Shipping per item ($)", "e.g. 5.99", "number"],
-  ["min_stock", "Minimum stock (optional)", "only if they require more than MIDAS's minimum", "number"]];
+  ["min_stock", "Minimum stock (optional)", "only if they require more than MIDAS's minimum", "number"],
+  ["handling_days", "Handling days", "business days from order to carrier, e.g. 1", "number"],
+  ["ship_from_city", "Ships from: city", "their warehouse city", "text"],
+  ["ship_from_state", "Ships from: state", "e.g. CA", "text"],
+  ["ship_from_zip", "Ships from: ZIP", "e.g. 91761", "text"]];
 function suppliersPanel(list) {
   const row = x => `<div class="sup ${x.paused ? "paused" : ""}"><div class="sup-h"><b>${esc(x.name)}</b>
       <span class="st ${x.paused ? "off" : x.problem ? "warn" : "good"}">${x.paused ? "Paused" : x.problem ? "Can't take orders yet" : "Taking orders by " + esc(x.ordering)}</span></div>

@@ -69,6 +69,7 @@ MAX_EXTRA_CUT = 3.0         # auto-repricing never goes more than this below the
 MIN_REVIEWS = 200           # an in-stock page counts as a top seller with this many reviews...
 MIN_RATING = 4.0            # ...at this rating or better (or it's on Walmart's own high-demand list)
 MIN_STOCK = 10              # supplier units before we offer it
+WALMART_MAX_LAG = 1          # handling days Walmart allows without a lag-time exemption (raise if Walmart granted one)
 QUEUE_MAX = 5000            # targets kept (queued + listed)
 MAX_OFFER_QTY = 10          # never show Walmart more than this (or the supplier's stock minus a buffer)
 BUFFER = 3
@@ -90,7 +91,8 @@ FIELD_ALIASES = {
     "cost": ("cost", "wholesale", "wholesale_price", "price", "dropship_price", "your_price", "Cost", "Price"),
     "stock": ("stock", "qty", "quantity", "inventory", "available", "qty_available", "Stock", "Quantity"),
     "ship": ("ship", "shipping", "shipping_cost", "dropship_fee", "Shipping"),
-    "msrp": ("msrp", "map", "retail", "retail_price", "MSRP", "MAP"),
+    "msrp": ("msrp", "retail", "retail_price", "MSRP", "list_price"),
+    "map": ("map", "MAP", "map_price", "min_advertised_price", "minimum_advertised_price", "umap", "UMAP"),
 }
 
 
@@ -184,6 +186,7 @@ def load_feed(sup, get=None):
                     "description": "" if desc == title else desc[:4000], "image": str(_pick(r, "image") or ""),
                     "cost": _f(_pick(r, "cost")), "stock": int(_f(_pick(r, "stock"))),
                     "ship": _f(_pick(r, "ship"), sup.get("ship", 6.0)), "msrp": _f(_pick(r, "msrp")),
+                    "map": _f(_pick(r, "map")),
                     "supplier": sup["name"]})
     return out
 
@@ -301,6 +304,11 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append("supplier doesn't allow Walmart")
     if not sup.get("returns", False):
         why.append("supplier doesn't take returns (Walmart needs a returns path)")
+    hd = sup.get("handling_days")
+    if hd in (None, ""):
+        why.append("supplier's handling days not set (needed for the store's ship-by promise)")
+    elif int(hd) > WALMART_MAX_LAG:
+        why.append(f"supplier needs {hd} handling days; Walmart allows {WALMART_MAX_LAG} without a lag-time exemption")
     if brand and brand in GATED and brand not in approved:
         why.append(f"gated brand ({item['brand']}): needs brand approval")
     if any(w in item["title"].lower() for w in PET_RESTRICTED):
@@ -318,14 +326,16 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     # leave no profit (matching the price at worst).
     cur = min(ceiling, wal.get("price") or ceiling) if kind == "topseller" else ceiling
     cut = float((db.get_setting("undercut") if db else None) or UNDERCUT)
-    floor = (item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)   # lowest price that keeps the minimum
-    price = round(max(cur - cut, min(cur, -(-floor * 100 // 1) / 100)), 2)
+    floor = floor_for(item["cost"], item["ship"], min_profit, item.get("map"))   # keeps the minimum and the MAP
+    price = round(max(cur - cut, min(cur, floor)), 2)
+    if item.get("map") and price < item["map"]:
+        price = round(item["map"], 2)          # never advertised under the brand's minimum advertised price
     profit = round(price * (1 - REFERRAL) - item["cost"] - item["ship"], 2)
     margin = round(profit / price, 3) if price else 0
     if profit < min_profit or margin < MIN_MARGIN:
         why.append(f"profit ${profit:.2f} under the ${min_profit:.2f} minimum")
     qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
-    floor = round(-(-((item["cost"] + item["ship"] + min_profit) / (1 - REFERRAL)) * 100 // 1) / 100, 2)
+    floor = floor_for(item["cost"], item["ship"], min_profit, item.get("map"))
     plan = {"price": price, "qty": qty, "profit": profit, "margin": margin, "ceiling": round(ceiling, 2),
             "floor": floor, "min_profit": min_profit, "start_price": price, "cost": item["cost"], "ship": item["ship"],
             "msrp_cap": min([x for x in (wal.get("msrp"), item.get("msrp")) if x] or [0]) or None,
@@ -350,6 +360,21 @@ def _research_hit(title, db):
         return research_teams.matches(title, db) if db else False
     except Exception:
         return False
+
+
+def handling(db, t):
+    """Business days from order to carrier for this item: its distributor's handling days (2 if unknown)."""
+    sup = {x["name"]: x for x in db.get_setting("suppliers") or []}.get(t.get("supplier") or "", {})
+    try:
+        return int(sup.get("handling_days") if sup.get("handling_days") not in (None, "") else 2)
+    except (TypeError, ValueError):
+        return 2
+
+
+def floor_for(cost, ship, min_profit, map_price=0):
+    """Lowest price allowed: keeps the minimum profit after the store's fee, and never under the brand's MAP."""
+    f = -(-((float(cost or 0) + float(ship or 0) + float(min_profit)) / (1 - REFERRAL)) * 100 // 1) / 100
+    return round(max(f, float(map_price or 0)), 2)
 
 
 def _on_a_store(t):
@@ -412,7 +437,8 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
             if ok:
                 q.append({**it, "walmart_item_id": wal.get("item_id"), "walmart_title": wal.get("title") or "",
                           "walmart_description": wal.get("description") or "",
-                          "image": it.get("image") or wal.get("image") or "", **plan, "status": "queued", "ts": time.time()})
+                          "supplier_image": it.get("image") or "", "image": it.get("image") or wal.get("image") or "",
+                          **plan, "status": "queued", "ts": time.time()})
                 added += 1
     q.sort(key=rank)
     live = [t for t in q if _on_a_store(t)]     # a live listing is never dropped from tracking (its stock must follow)
@@ -434,6 +460,9 @@ def tick(db, wm=None, batch=None, **kw):
     if not (wm and wm.configured()):
         return {"skipped": "needs Walmart seller keys (WALMART_CLIENT_ID / WALMART_CLIENT_SECRET)"}
     res = scan(db, wm=wm, **kw)
+    if "walmart" in (db.get_setting("_hold_new") or {}):
+        return {**(res if isinstance(res, dict) else {}), "listed": 0,
+                "held": "new Walmart listings paused: account health near Walmart's limit (self-check)"}
     batch = int(batch or db.get_setting("restock_batch") or 0)
     q = db.get_setting("restock_targets") or []
     todo = [t for t in q if t["status"] == "queued"]
@@ -444,6 +473,13 @@ def tick(db, wm=None, batch=None, **kw):
             r = wm.offer_match(sku, t["upc"], t["price"], t["qty"])
             if hasattr(wm, "set_inventory"):
                 wm.set_inventory(sku, t["qty"])
+            lag = handling(db, t)
+            if hasattr(wm, "set_lag_time"):
+                try:                          # the store's ship-by promise matches what the distributor can do
+                    wm.set_lag_time(sku, lag)
+                    t["lag"] = lag
+                except Exception as e:  # noqa: BLE001
+                    t["lag_error"] = str(e)[:120]
             t.update(status="listed", sku=sku, feed_id=(r or {}).get("feed_id"), listed_ts=time.time())
             listed.append(t["title"][:40])
         except Exception as e:  # noqa: BLE001
@@ -531,7 +567,7 @@ def _push_others(db, targets):
     for t in targets:
         if t.get("amazon_sku") and am and am.configured():
             try:
-                am.set_quantity(t["amazon_sku"], q(t, "amazon"), t["price"])
+                am.set_quantity(t["amazon_sku"], q(t, "amazon"), t["price"], lead_days=handling(db, t))
             except Exception as e:  # noqa: BLE001
                 db.log("warn", "restock", f"Amazon stock/price update failed for {t['sku']}: {str(e)[:100]}")
 
@@ -596,26 +632,35 @@ def cross_list(db, limit=50, eb=None, am=None):
     for t in [t for t in q if t.get("status") == "listed" and t.get("feed_ok") and t.get("qty", 0) > 0][:limit]:
         if not t.get("ebay_offer") and _share(db, t, "ebay") <= 0 and not t.get("amazon_sku") and _share(db, t, "amazon") <= 0:
             continue                         # too little stock to split onto another store
+        held = db.get_setting("_hold_new") or {}
         if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and _due(t, "ebay") \
+                and "ebay" not in held \
                 and _share(db, t, "ebay") > 0:          # never list where the distributor doesn't allow it or can't cover
             ti, de = source_text(t)
             if not ti:
                 _fail(t, "ebay", "no product name from Walmart or the distributor; not listed")
             else:
                 try:
-                    r = eb.list_by_upc(t["sku"], t["upc"], fit_title(ti), t["price"], _share(db, t, "ebay"), t.get("image"), de)
+                    sup = {x["name"]: x for x in db.get_setting("suppliers") or []}.get(t.get("supplier") or "", {})
+                    loc = eb.ensure_location(sup) if hasattr(eb, "ensure_location") else None
+                    if hasattr(eb, "ensure_location") and not loc:
+                        raise RuntimeError("add the distributor's ships-from city, state and ZIP (eBay's item location rule)")
+                    pol = eb.policy_for_handling(handling(db, t)) if hasattr(eb, "policy_for_handling") else None
+                    r = eb.list_by_upc(t["sku"], t["upc"], fit_title(ti), t["price"], _share(db, t, "ebay"),
+                                       t.get("supplier_image") or None, de, location_key=loc, fulfillment_policy=pol)
                     t.update(ebay_offer=r["offer_id"], ebay_listing=r.get("listing_id"), ebay_error=None)
                     done["ebay"] += 1
                 except Exception as e:  # noqa: BLE001
                     _fail(t, "ebay", e)
         if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and _due(t, "amazon") \
+                and "amazon" not in held \
                 and _share(db, t, "amazon") > 0:
             try:          # offer on Amazon's existing page: Amazon's own title and description, nothing written by us
                 asin = am.asin_for_upc(t["upc"])
                 if not asin:
                     _fail(t, "amazon", "no Amazon page for this UPC")
                 else:
-                    am.create_offer(t["sku"], asin, t["price"], _share(db, t, "amazon"))
+                    am.create_offer(t["sku"], asin, t["price"], _share(db, t, "amazon"), lead_days=handling(db, t))
                     t.update(amazon_sku=t["sku"], asin=asin, amazon_error=None)
                     done["amazon"] += 1
             except Exception as e:  # noqa: BLE001

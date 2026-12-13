@@ -35,6 +35,7 @@ REG = {
     "selling_well": ("restock", "SELLING_WELL", "sales/week", "Pricing", "Weekly sales that earn a $1 raise", True, 1, 1000),
     "max_extra_cut": ("restock", "MAX_EXTRA_CUT", "$", "Pricing", "Auto-repricing never goes more than this below the first price", True, 0, 100),
     # ---- choosing products
+    "walmart_max_lag": ("restock", "WALMART_MAX_LAG", "days", "Products", "Most handling days a distributor may need for an item to go on Walmart (raise only if Walmart granted a lag-time exemption)", True, 0, 10),
     "min_reviews": ("restock", "MIN_REVIEWS", "reviews", "Products", "Reviews a Walmart page needs to count as a proven seller", True, 0, 100000),
     "min_rating": ("restock", "MIN_RATING", "stars", "Products", "Rating a Walmart page needs to count as a proven seller", True, 1, 5),
     "large_stock": ("restock", "LARGE_STOCK", "units", "Products", "Distributor units that count as plenty (allows the lower hot-item profit)", True, 10, 100000),
@@ -45,6 +46,7 @@ REG = {
     "late_alert": ("fulfill", "LATE_ALERT", "seconds", "Orders", "Ship-by this close with no tracking: Needs you + phone alert", True, H, 48 * H),
     "tracking_lookback": ("fulfill", "TRACK_LOOKBACK_DAYS", "days", "Orders", "How far back tracking emails from distributors are searched", True, 3, 90),
     "default_ship_by": ("fulfill", "DEFAULT_SHIP_BY", "seconds", "Orders", "Ship-by assumed when a store gives none", True, 12 * H, 7 * 86400),
+    "email_daily_max": ("fulfill", "EMAIL_DAILY_MAX", "emails", "Orders", "Purchase orders sent by email per day (Gmail allows 500, Workspace 2,000)", True, 10, 2000),
     "retry_after": ("fulfill", "RETRY", "seconds", "Orders", "Waits between tries when an order can't be placed", False, None, None),
 }
 
@@ -213,6 +215,15 @@ def setup_checks(db):
         if s.get("ship") in (None, ""):
             add("warn", "Suppliers", f"{n} has no shipping cost: $6.00 per item is assumed in every price",
                 "Edit it: enter their dropship shipping per item")
+        if s.get("handling_days") in (None, ""):
+            add("stop", "Suppliers", f"{n} has no handling days, so none of its items list (each store's ship-by promise "
+                "needs it)", "Edit it: business days from order to carrier")
+        elif int(s["handling_days"]) > value("walmart_max_lag") and "walmart" in mk:
+            add("warn", "Suppliers", f"{n} needs {s['handling_days']} handling days; Walmart allows {value('walmart_max_lag')} "
+                "without a lag-time exemption, so its items stay off Walmart", "Ask Walmart for an exemption, or pick faster items")
+        if "ebay" in mk and not (s.get("ship_from_city") and s.get("ship_from_state") and s.get("ship_from_zip")):
+            add("warn", "Suppliers", f"{n} has no ships-from city/state/ZIP: eBay requires the real item location, so its "
+                "items aren't put on eBay", "Edit it: their warehouse city, state and ZIP")
         ms = s.get("min_stock")
         if ms not in (None, "") and float(ms) <= value("buffer"):
             add("warn", "Suppliers", f"{n}'s minimum stock ({ms}) isn't above the held-back units ({value('buffer')})",

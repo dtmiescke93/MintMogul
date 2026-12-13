@@ -133,10 +133,20 @@ class Etsy(Connector):
     name, kind, keys = "etsy", "store", ["ETSY_API_KEY", "ETSY_TOKEN", "ETSY_SHOP_ID", "ETSY_TAXONOMY_ID"]
     B = "https://api.etsy.com/v3/application"
 
+    # Etsy Creativity Standards (Oct 2026): AI-made functional guides (recipes, patterns, instructions, how-tos) are not
+    # allowed; any AI use must be disclosed in the listing.
+    GUIDE_WORDS = ("recipe", "pattern", "instruction", "how to", "how-to", "tutorial", "guide", "step-by-step",
+                   "step by step", "manual", "course", "lesson", "blueprint", "plans for")
+    AI_NOTE = "\n\nAbout this item: it was created with the help of AI tools."
+
     def create_listing(self, product, listing):
         files = listing.get("files") or {}
         if product.get("avenue") != "digital_products" or not files.get("pdf"):
             return {}
+        text = f"{product.get('name', '')} {listing.get('title', '')} {product.get('niche', '')}".lower()
+        if any(w in text for w in self.GUIDE_WORDS):
+            return {"skipped": "Etsy doesn't allow AI-made guides, recipes, patterns or instructions"}
+        listing = dict(listing, description=(listing.get("description") or "")[:5000 - len(self.AI_NOTE)] + self.AI_NOTE)
         h = {"x-api-key": config.secret("ETSY_API_KEY"), "Authorization": f"Bearer {config.secret('ETSY_TOKEN')}"}
         shop = config.secret("ETSY_SHOP_ID")
         r = _form("POST", f"{self.B}/shops/{shop}/listings", h, {
@@ -475,6 +485,13 @@ class Walmart(Connector):
         return _req("PUT", self.API + f"/inventory?sku={urllib.parse.quote(str(sku))}", self._h(),
                     {"sku": str(sku), "quantity": {"unit": "EACH", "amount": int(quantity)}})
 
+    def set_lag_time(self, sku, days):
+        """Fulfillment lag time for one item (bulk lag time feed): the days the distributor needs to hand it to the
+        carrier, so Walmart's ship-by and delivery promise are ones we can keep."""
+        r = _req("POST", self.API + "/feeds?feedType=lagtime", self._h(), {
+            "LagTimeHeader": {"version": "1.0"}, "lagTime": [{"sku": str(sku), "fulfillmentLagTime": int(days)}]})
+        return {"feed_id": (r or {}).get("feedId")}
+
     def get_inventory(self, sku):
         """How many Walmart is showing buyers right now for this SKU (None if Walmart doesn't know it)."""
         r = _req("GET", self.API + f"/inventory?sku={urllib.parse.quote(str(sku))}", self._h()) or {}
@@ -745,8 +762,55 @@ class EBay(Connector):
             done += len(reqs)
         return done
 
-    def list_by_upc(self, sku, upc, title, price, quantity, image=None, description=""):
-        """A restock match on eBay: inventory item by UPC (eBay fills catalog details), offer, publish."""
+    def ensure_location(self, sup):
+        """eBay's item location must be where the item ships from: one inventory location per distributor warehouse
+        (city, state, ZIP), made once. -> location key, or None if the distributor's ships-from isn't set."""
+        city, st, z = (str(sup.get(k) or "").strip() for k in ("ship_from_city", "ship_from_state", "ship_from_zip"))
+        if not (city and st and z):
+            return None
+        key = "nv-" + "".join(ch for ch in f"{sup.get('name', '')}-{z}".lower() if ch.isalnum() or ch == "-")[:30]
+        done = getattr(self, "_locs", None) or set()
+        if key not in done:
+            try:
+                _req("POST", self.API + f"/sell/inventory/v1/location/{key}", self._h(), {
+                    "location": {"address": {"city": city, "stateOrProvince": st, "postalCode": z, "country": "US"}},
+                    "locationTypes": ["WAREHOUSE"], "name": f"{sup.get('name', '')} warehouse"[:100],
+                    "merchantLocationStatus": "ENABLED"})
+            except Exception as e:  # noqa: BLE001
+                if "409" not in str(e) and "already" not in str(e).lower():   # made before: fine
+                    raise
+            done.add(key)
+            self._locs = done
+        return key
+
+    def policy_for_handling(self, days):
+        """A shipping (fulfillment) policy whose handling time is the distributor's: the owner's base policy copied
+        once per handling time. -> policy id (the base policy if it already has that handling time)."""
+        base_id = config.secret("EBAY_FULFILLMENT_POLICY")
+        cache = getattr(self, "_pols", None) or {}
+        if days in cache:
+            return cache[days]
+        base = _req("GET", self.API + f"/sell/account/v1/fulfillment_policy/{base_id}", self._h()) or {}
+        if int(((base.get("handlingTime") or {}).get("value")) or -1) == int(days):
+            cache[days] = base_id
+        else:
+            name = f"MIDAS {int(days)} day handling"
+            have = _req("GET", self.API + "/sell/account/v1/fulfillment_policy?marketplace_id=EBAY_US", self._h()) or {}
+            hit = next((p for p in have.get("fulfillmentPolicies") or [] if p.get("name") == name), None)
+            if hit:
+                cache[days] = hit["fulfillmentPolicyId"]
+            else:
+                body = {k: v for k, v in base.items() if k not in ("fulfillmentPolicyId", "warnings")}
+                body.update(name=name, handlingTime={"value": int(days), "unit": "DAY"})
+                cache[days] = (_req("POST", self.API + "/sell/account/v1/fulfillment_policy", self._h(), body) or {}).get(
+                    "fulfillmentPolicyId") or base_id
+        self._pols = cache
+        return cache[days]
+
+    def list_by_upc(self, sku, upc, title, price, quantity, image=None, description="", location_key=None,
+                    fulfillment_policy=None):
+        """A restock match on eBay: inventory item by UPC (eBay fills catalog details), offer, publish.
+        image: only the distributor's own (with no image eBay's catalog photo for that UPC is used)."""
         h = self._h()
         prod = {"title": title[:80], "upc": [str(upc)], "description": (description or title)[:4000]}
         if image:
@@ -757,8 +821,8 @@ class EBay(Connector):
                    + urllib.parse.quote(title[:60]), h).get("categorySuggestions", [{}])[0].get("category", {}).get("categoryId")
         offer = _req("POST", self.API + "/sell/inventory/v1/offer", h, {
             "sku": sku, "marketplaceId": "EBAY_US", "format": "FIXED_PRICE", "availableQuantity": int(quantity), "categoryId": cat,
-            "merchantLocationKey": config.secret("EBAY_LOCATION_KEY"),
-            "listingPolicies": {"fulfillmentPolicyId": config.secret("EBAY_FULFILLMENT_POLICY"),
+            "merchantLocationKey": location_key or config.secret("EBAY_LOCATION_KEY"),
+            "listingPolicies": {"fulfillmentPolicyId": fulfillment_policy or config.secret("EBAY_FULFILLMENT_POLICY"),
                                 "paymentPolicyId": config.secret("EBAY_PAYMENT_POLICY"), "returnPolicyId": config.secret("EBAY_RETURN_POLICY")},
             "pricingSummary": {"price": {"value": f"{float(price):.2f}", "currency": "USD"}}})
         pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
@@ -805,14 +869,21 @@ class AmazonSP(Connector):
             AmazonSP._tok = (tok, exp)
         return {"x-amz-access-token": tok, "Accept": "application/json"}
 
-    def create_offer(self, sku, asin, price, quantity=5, product_type="PRODUCT"):
+    @staticmethod
+    def _avail(quantity, lead_days=None):
+        a = {"fulfillment_channel_code": "DEFAULT", "quantity": int(quantity)}
+        if lead_days is not None:                   # handling time: the distributor's days to the carrier
+            a["lead_time_to_ship_max_days"] = int(lead_days)
+        return [a]
+
+    def create_offer(self, sku, asin, price, quantity=5, product_type="PRODUCT", lead_days=None):
         """Sell on an existing Amazon product page (offer only, matched by ASIN)."""
         body = {"productType": product_type, "requirements": "LISTING_OFFER_ONLY", "attributes": {
             "condition_type": [{"value": "new_new"}],
             "merchant_suggested_asin": [{"value": asin, "marketplace_id": self.MKT}],
             "purchasable_offer": [{"currency": "USD", "marketplace_id": self.MKT,
                                    "our_price": [{"schedule": [{"value_with_tax": round(float(price), 2)}]}]}],
-            "fulfillment_availability": [{"fulfillment_channel_code": "DEFAULT", "quantity": int(quantity)}]}}
+            "fulfillment_availability": self._avail(quantity, lead_days)}}
         r = _req("PUT", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
                  f"?marketplaceIds={self.MKT}", self._h(), body)
         return {"external_id": sku, "status": r.get("status"), "issues": r.get("issues", [])}
@@ -829,9 +900,9 @@ class AmazonSP(Connector):
         fa = r.get("fulfillmentAvailability") or []
         return int(fa[0].get("quantity") or 0) if fa else None
 
-    def set_quantity(self, sku, quantity, price=None):
+    def set_quantity(self, sku, quantity, price=None, lead_days=None):
         patches = [{"op": "replace", "path": "/attributes/fulfillment_availability",
-                    "value": [{"fulfillment_channel_code": "DEFAULT", "quantity": int(quantity)}]}]
+                    "value": self._avail(quantity, lead_days)}]
         if price:
             patches.append({"op": "replace", "path": "/attributes/purchasable_offer", "value": [{"currency": "USD",
                             "marketplace_id": self.MKT, "our_price": [{"schedule": [{"value_with_tax": round(float(price), 2)}]}]}]})
