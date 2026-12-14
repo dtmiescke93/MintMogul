@@ -132,3 +132,182 @@ def test_retry_only_works_on_lines_that_were_never_ordered(tmp_path, monkeypatch
     assert agent.t_orders("retry", id=5)["ok"]
     assert [r["status"] for r in db.q("SELECT status FROM orders ORDER BY id")] == \
         ["shipped", "confirmed", "cancelled", "ordered", "new"]
+
+
+# ---- I5: an eBay buyer's cancel *request* (IN_PROGRESS) was treated as a finished cancel
+def test_an_ebay_cancel_request_is_held_not_cancelled(monkeypatch):
+    from midas import connectors
+    order = {"orderId": "E1", "orderPaymentStatus": "PAID", "cancelStatus": {"cancelState": "IN_PROGRESS"},
+             "lineItems": [{"lineItemId": "L1", "sku": f"rs-{UPC}", "quantity": 1, "lineItemCost": {"value": "20"}}]}
+    monkeypatch.setattr(connectors, "_req", lambda *a, **k: {"orders": [order], "total": 1})
+    eb = connectors.EBay.__new__(connectors.EBay)
+    monkeypatch.setattr(eb, "_h", lambda: {}, raising=False)
+    ln = eb.open_orders()[0]
+    assert ln["cancelled"] is False and ln["cancel_requested"] is True
+
+
+def test_a_line_with_a_cancel_request_is_not_ordered_and_the_owner_is_asked(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.remember_stock(db, {"A": [{"upc": UPC, "stock": 50, "cost": 5, "ship": 3}]})
+    mails = []
+    wm = Store([line(1, cancel_requested=True)])
+    fulfill.tick(db, stores={"walmart": wm}, mail=lambda *a: (mails.append(a) or (True, "x")), search=lambda *a: (False, None))
+    assert mails == [] and db.one("SELECT status FROM orders")["status"] == "new"
+    assert any("cancel" in t["title"].lower() for t in db.get_setting("_human_tasks"))
+
+
+# ---- I6: "handled" by the owner was undone by the self-check (no tracking -> back to 'ordered')
+def test_an_order_the_owner_handled_stays_handled(tmp_path):
+    from midas import doctor
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.ensure(db)
+    db.x("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, created, updated) "
+         "VALUES ('walmart', 'P1', '1', ?, 'x', 1, 20, 'problem', ?, ?)", (UPC, time.time(), time.time()))
+    assert fulfill.owner_action(db, 1, "handled")["ok"]
+    doctor.tick(db, stores={})
+    assert db.one("SELECT status FROM orders")["status"] == "confirmed"
+
+
+# ---- I7: a price the owner set on purpose was overridden / paused by the automatic guards
+def test_the_owners_own_price_is_not_raised_or_paused(tmp_path):
+    db = _one_item(tmp_path)
+    t = db.get_setting("restock_targets")
+    t[0].update(price=12, floor=20, owner_price=True)
+    db.set_setting("restock_targets", t)
+    stock.cost_guard(db, stores={})
+    assert db.get_setting("restock_targets")[0]["price"] == 12
+    o = {"id": 1, "channel": "walmart", "order_id": "P1", "upc": UPC, "price": 12.0, "title": "Mug"}
+    fulfill._guard_profit(db, o, 11.0, stores={})
+    assert not db.get_setting("restock_targets")[0].get("loss_paused")
+
+
+# ---- I9: an order interrupted mid-send lost which distributor it went to, so a cancel never reached them
+def test_an_interrupted_send_still_gets_a_cancel_to_that_distributor(tmp_path):
+    import pytest
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.remember_stock(db, {"A": [{"upc": UPC, "stock": 50, "cost": 5, "ship": 3}]})
+
+    def dies(*a):
+        raise KeyboardInterrupt                      # the machine stops mid-send
+    with pytest.raises(KeyboardInterrupt):
+        fulfill.tick(db, stores={"walmart": Store([line(1)])}, mail=dies, search=lambda *a: (False, None))
+    db.x("UPDATE orders SET updated=updated-3600")
+    fulfill.tick(db, stores={"walmart": Store([line(1)])}, mail=lambda *a: (True, "x"), search=lambda *a: (False, None))
+    assert db.one("SELECT status FROM orders")["status"] == "problem"
+    sent = []
+    import midas.gmail_composio as g
+    orig = g.send
+    g.send = lambda to, subj, body="", **k: (sent.append((to, subj)) or (True, "x"))
+    try:
+        fulfill.tick(db, stores={"walmart": Store([line(1, cancelled=True)])}, mail=lambda *a: (True, "x"),
+                     search=lambda *a: (False, None))
+    finally:
+        g.send = orig
+    assert ("po@a.com", "CANCEL purchase order NV-1") in sent
+
+
+# ---- I10: the PO's ship-by date was written in the server's clock (UTC), a day late for evening deadlines
+def test_the_ship_by_date_on_a_po_is_the_us_central_date(monkeypatch):
+    import calendar
+    deadline = calendar.timegm((2026, 12, 15, 3, 0, 0))          # 9 pm Dec 14 in Wisconsin
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    o = {"id": 1, "title": "Mug", "upc": UPC, "qty": 1, "method": "Standard", "ship_by": deadline,
+         "ship_to": '{"name": "Ann", "address1": "1 Main", "city": "X", "state": "WI", "zip": "53050"}'}
+    txt = fulfill._po_text(o, {"name": "A"}, "NV-1", {"name": "Ann", "address1": "1 Main", "city": "X", "state": "WI", "zip": "53050"})
+    assert "Dec 14" in txt and "Dec 15" not in txt
+
+
+# ---- I11: a busy inbox (200+ "NV-" emails in 3 days) hid some orders' tracking
+def test_an_order_missing_from_a_full_batch_is_searched_on_its_own(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.remember_stock(db, {"A": [{"upc": UPC, "stock": 50, "cost": 5, "ship": 3}]})
+    fulfill.tick(db, stores={"walmart": Store([line(1)])}, mail=lambda *a: (True, "x"), search=lambda *a: (False, None))
+    db.x("UPDATE orders SET next_try=0")
+    full = {"messages": [{"subject": f"Re: NV-{9000 + i}", "messageText": "thanks"} for i in range(200)]}
+    own = {"messages": [{"subject": "Re: NV-1", "messageText": "Shipped UPS 1Z999AA10123456784"}]}
+    fulfill.track(db, search=lambda tool, args: (True, own if '"NV-1"' in args["query"] else full))
+    assert db.one("SELECT tracking FROM orders")["tracking"] == "1Z999AA10123456784"
+
+
+# ---- I8: revenue for a cancelled line was taken out even when it was never booked, and at the wrong amount
+def test_a_cancelled_line_comes_out_of_revenue_only_if_and_as_it_was_booked(tmp_path, monkeypatch):
+    from midas import connectors, sales_sync
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.ensure(db)
+
+    class WM:
+        def configured(self):
+            return True
+
+        def sales_since(self, iso):            # line 2 was cancelled before this sync: the store left it out
+            return [{"id": "PO1", "title": "Mug", "amount": 25.0, "qty": 1, "lines": {"1": 25.0}}]
+    monkeypatch.setattr(connectors, "get", lambda n: WM() if n == "walmart" else None)
+    sales_sync.sync(db)
+    rev = lambda: round(db.one("SELECT COALESCE(SUM(amount),0) s FROM ledger WHERE kind='revenue'")["s"], 2)
+    assert rev() == 25.0
+    for ln in ("1", "2"):
+        db.x("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, created, updated) "
+             "VALUES ('walmart', 'PO1', ?, ?, 'Mug', 1, 30, 'new', ?, ?)", (ln, UPC, time.time(), time.time()))
+    fulfill._store_cancelled(db, dict(db.one("SELECT * FROM orders WHERE line_id='2'")))
+    assert rev() == 25.0                       # never booked: nothing taken out
+    fulfill._store_cancelled(db, dict(db.one("SELECT * FROM orders WHERE line_id='1'")))
+    assert rev() == 0.0                        # booked 25: exactly 25 out (not the 30 list price)
+
+
+# ---- I12: orders and stock waited behind the slow main cycle (research, scans), so 5 minutes could be 30+
+def test_orders_and_stock_run_on_their_own_while_the_main_cycle_is_busy(tmp_path, monkeypatch):
+    import threading
+    from midas import engine as E
+    db = dbm.DB(str(tmp_path / "e.db"))
+    eng = E.Engine(db=db, seed=1)
+    ran, busy = [], threading.Event()
+    monkeypatch.setattr(fulfill, "tick", lambda d, *a, **k: ran.append("orders") or {})
+    monkeypatch.setattr(stock, "tick", lambda d, *a, **k: ran.append("stock") or {})
+    assert eng.lock.acquire()                       # the main cycle is mid-way through a long stage
+    try:
+        t = threading.Thread(target=eng.sales_pass, daemon=True)
+        t.start()
+        t.join(10)
+    finally:
+        eng.lock.release()
+    assert {"orders", "stock"} <= set(ran)
+    src = __import__("inspect").getsource(E.Engine._tick)
+    import re
+    assert not re.search(r"(?<![a-z])(fulfill|stock)\.tick", src)   # only the sales thread runs them: never twice at once
+
+
+# ---- I13: every 5 minutes Amazon was asked for the address + items of every order already saved (rate limits)
+def test_amazon_orders_already_saved_are_not_fetched_again(monkeypatch):
+    from midas import connectors
+    calls = []
+
+    def req(method, url, *a, **k):
+        calls.append(url)
+        if "/orders/v0/orders?" in url:
+            return {"payload": {"Orders": [{"AmazonOrderId": "A1", "OrderStatus": "Unshipped"},
+                                           {"AmazonOrderId": "A2", "OrderStatus": "Canceled"}]}}
+        return {"payload": {}}
+    monkeypatch.setattr(connectors, "_req", req)
+    az = connectors.AmazonSP.__new__(connectors.AmazonSP)
+    monkeypatch.setattr(az, "_h", lambda: {}, raising=False)
+    out = az.open_orders("2026-12-01T00:00:00Z", known={"A1": ["i1"], "A2": ["i2"]})
+    assert len(calls) == 1                                    # just the list: nothing per saved order
+    assert [(o["order_id"], o["line_id"], o["cancelled"]) for o in out] == [("A2", "i2", True)]   # its cancel still seen
+
+
+# ---- I13: an order still open after 14 days fell out of the window, so its cancellation was never seen
+def test_the_order_window_reaches_back_to_the_oldest_open_order(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.ensure(db)
+    old = time.time() - 20 * 86400
+    db.x("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, created, updated) "
+         "VALUES ('walmart', 'P1', '1', ?, 'x', 1, 20, 'ordered', ?, ?)", (UPC, old, old))
+    seen = []
+
+    class W(Store):
+        def open_orders(self, since):
+            seen.append(since)
+            return []
+    fulfill.intake(db, stores={"walmart": W([])})
+    assert seen and seen[0] <= time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(old))

@@ -78,7 +78,8 @@ class Amazon:
         if price:
             self.price[sku] = price
     def get_quantity(self, sku): return self.qty.get(sku)
-    def open_orders(self, since): return [dict(x) for x in self.orders]
+    def open_orders(self, since, known=None):      # like the real one: saved orders only come back if cancelled
+        return [dict(x) for x in self.orders if x["order_id"] not in (known or {}) or x.get("cancelled")]
     def ship(self, oid, lines, carrier, num, qty_by_line=None, **k): self.shipped.append((oid, lines, num, qty_by_line))
     def sales_since(self, *a, **k): return []
 

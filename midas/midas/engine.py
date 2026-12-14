@@ -132,16 +132,48 @@ class Engine:
         self.running = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="midas-engine")
         self._thread.start()
+        if not self.lab and not (getattr(self, "_sales", None) and self._sales.is_alive()):
+            self._wake_sales = threading.Event()
+            self._sales = threading.Thread(target=self._sales_loop, daemon=True, name="midas-sales")
+            self._sales.start()
         if not getattr(self, "_watchdog", None):
             self._watchdog = threading.Thread(target=self._watch, daemon=True, name="midas-watchdog")
             self._watchdog.start()
         self.db.log("info", "engine", f"MIDAS engine online (mode={config.get(self.db, 'mode')}, allocator={config.get(self.db, 'allocator')})")
+
+    def sales_pass(self):
+        """The jobs a sale depends on, on their own clock: orders (in -> distributor -> tracking -> store) and stock
+        every 5 minutes, the self-check every 15. Never waits for the main cycle (research and scans can run long),
+        and only this thread runs them, so they never run twice at once."""
+        if self.lab or self.paused:
+            return
+        db, g = self.db, (lambda name, fn, *a: selfheal.guard(self.db, name, fn, *a, lab=self.lab))
+        from . import doctor, fulfill, stock
+        if self._due("orders", 5 * 60):
+            g("orders", fulfill.tick, db)
+        if self._due("stock", 5 * 60):                       # due feeds (5 min when an item is sold out) -> every store
+            g("stock", stock.tick, db)
+        if self._due("doctor", 15 * 60):                     # self-check: every selling rule, safe fixes made
+            g("doctor", doctor.tick, db)
+
+    def _sales_loop(self):
+        while self.running:
+            try:
+                self.sales_pass()
+            except Exception as e:  # noqa: BLE001 - the sales thread never dies
+                self.db.log("error", "engine", f"sales thread: {type(e).__name__}: {e}")
+            self._wake_sales.wait(30)
+            self._wake_sales.clear()
 
     def _watch(self):
         while self.running:
             time.sleep(30)
             if not self.running:
                 return
+            if not self.lab and getattr(self, "_sales", None) and not self._sales.is_alive():
+                self.db.log("heal", "watchdog", "sales thread died - restarting it")
+                self._sales = threading.Thread(target=self._sales_loop, daemon=True, name="midas-sales")
+                self._sales.start()
             dead = not (self._thread and self._thread.is_alive())
             lag = time.time() - selfheal.HEARTBEAT["ts"]
             limit = max(300, 5 * config.get(self.db, "cycle_seconds"))
@@ -158,6 +190,8 @@ class Engine:
     def stop(self):
         self.running = False
         self._wake.set()
+        if getattr(self, "_wake_sales", None):
+            self._wake_sales.set()
 
     def set_paused(self, val):
         self.paused = bool(val)
@@ -255,15 +289,7 @@ class Engine:
                 g("restock_sync", restock.sync, db)
                 g("restock_verify", restock.verify, db)       # Walmart accepted the offer? (a feed can still fail)
                 g("cross_list", restock.cross_list, db)       # accepted matches also go on eBay + Amazon
-            if self._due("orders", 5 * 60):                  # orders: in -> supplier (blind ship) -> tracking -> store
-                from . import fulfill
-                g("orders", fulfill.tick, db)
-            if self._due("doctor", 15 * 60):                 # self-check: every selling rule, safe fixes made
-                from . import doctor
-                g("doctor", doctor.tick, db)
-            if self._due("stock", 5 * 60):                   # due feeds (5 min when an item is sold out) -> every store
-                from . import stock
-                g("stock", stock.tick, db)
+            # orders, stock and the self-check run on their own thread (sales_pass), never waiting behind this cycle
             from . import research_teams
             if research_teams.due(db):                       # midnight, 6 am, noon, 6 pm Central: all four sites
                 g("research_teams", research_teams.tick, db)

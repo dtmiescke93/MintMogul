@@ -99,6 +99,33 @@ def booked(db, key):
     return bool(db.one("SELECT 1 FROM sales_seen WHERE key=?", (key,)))
 
 
+def _lines_table(db):
+    db.x("CREATE TABLE IF NOT EXISTS sales_lines (key TEXT PRIMARY KEY, amount REAL, reversed INTEGER DEFAULT 0)")
+
+
+def book_lines(db, key, lines):
+    """What each line of a booked sale was booked at ({line_id: amount}), so a later cancel of one line takes
+    exactly that back out, and a line that was never booked takes nothing out."""
+    _lines_table(db)
+    for ln, amt in (lines or {}).items():
+        db.x("INSERT OR IGNORE INTO sales_lines(key, amount) VALUES (?, ?)", (f"{key}#{ln}", float(amt or 0)))
+
+
+def line_booked(db, key, line_id):
+    """-> the amount this line was booked at (not yet reversed); 0.0 if the sale's lines are known and this one isn't
+    among them; None if the sale has no line detail (older bookings, Amazon: whole-order amounts only)."""
+    _lines_table(db)
+    r = db.one("SELECT amount, reversed FROM sales_lines WHERE key=?", (f"{key}#{line_id}",))
+    if r:
+        return 0.0 if r["reversed"] else float(r["amount"] or 0)
+    return 0.0 if db.one("SELECT 1 FROM sales_lines WHERE key LIKE ?", (f"{key}#%",)) else None
+
+
+def line_reversed(db, key, line_id):
+    _lines_table(db)
+    db.x("UPDATE sales_lines SET reversed=1 WHERE key=?", (f"{key}#{line_id}",))
+
+
 def _remember(db, key):
     _seen_table(db)
     db.x("INSERT OR IGNORE INTO sales_seen(key, ts) VALUES (?, ?)", (key, time.time()))
@@ -218,6 +245,8 @@ def sync(db):
             iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_since(db, "walmart") - 3600))
             for s in wm.sales_since(iso):
                 r = record_sale(db, s["title"], s["amount"], s["qty"], "walmart", sale_id=f"walmart-{s['id']}")
+                if r.get("ok") and not r.get("duplicate"):
+                    book_lines(db, f"walmart:walmart-{s['id']}", s.get("lines"))
                 booked += 0 if r.get("duplicate") or not r.get("ok") else 1
             _mark(db, "walmart", now)
         except Exception as e:
@@ -229,6 +258,8 @@ def sync(db):
                 iso = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_since(db, name) - 3600))
                 for s in c.sales_since(iso):
                     r = record_sale(db, s["title"], s["amount"], s["qty"], label, sale_id=f"{label}-{s['id']}")
+                    if r.get("ok") and not r.get("duplicate"):
+                        book_lines(db, f"{label}:{label}-{s['id']}", s.get("lines"))
                     booked += 0 if r.get("duplicate") or not r.get("ok") else 1
                 _mark(db, name, now)
             except Exception as e:

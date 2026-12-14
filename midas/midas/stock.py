@@ -455,7 +455,10 @@ def cost_guard(db, stores=None):
             continue
         t.update(floor=floor, cost=cost, ship=ship)
         changed = True
-        if float(t.get("price") or 0) < floor:
+        if float(t.get("price") or 0) < floor and t.get("owner_price"):     # the owner's own price: told, not overruled
+            _event(db, t["upc"], "price", f"cost now ${cost + ship:.2f}: your price ${float(t['price']):.2f} is under the "
+                                          f"${floor:.2f} floor; left as you set it")
+        elif float(t.get("price") or 0) < floor:
             old = t["price"]
             try:
                 if wm and hasattr(wm, "set_price"):

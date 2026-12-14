@@ -133,7 +133,8 @@ def test_stores_only_hand_over_paid_open_unshipped_units(monkeypatch):
     eb = connectors.EBay()
     monkeypatch.setattr(eb, "_h", lambda: {})
     got = {(l["order_id"], l["line_id"], l["cancelled"]) for l in eb.open_orders()}
-    assert got == {("E2", "b", True), ("E3", "d", False)}       # unpaid E1 skipped, shipped line c skipped
+    assert got == {("E2", "b", False), ("E3", "d", False)}      # unpaid E1 skipped, shipped line c skipped
+    assert [l["cancel_requested"] for l in eb.open_orders() if l["order_id"] == "E2"] == [True]   # a request: held, not cancelled
     assert [s["id"] for s in eb.sales_since("2026-01-01T00:00:00.000Z")] == ["E3"]
 
     def wfake(method, url, h=None, body=None, **k):
@@ -149,7 +150,7 @@ def test_stores_only_hand_over_paid_open_unshipped_units(monkeypatch):
     monkeypatch.setattr(wm, "_h", lambda: {})
     lines = {l["line_id"]: l for l in wm.open_orders("2026-01-01T00:00:00Z")}
     assert lines["1"]["qty"] == 2 and not lines["1"]["cancelled"] and lines["2"]["cancelled"]
-    assert wm.sales_since("x") == [{"id": "W1", "title": "", "amount": 40.0, "qty": 2, "skus": ["rs-1"]}]
+    assert wm.sales_since("x") == [{"id": "W1", "title": "", "amount": 40.0, "qty": 2, "skus": ["rs-1"], "lines": {"1": 40.0}}]
     sent = {}
     monkeypatch.setattr(connectors, "_req", lambda m, u, h=None, body=None, **k: sent.update(body=body) or {})
     wm.ship("W1", ["1"], "UPS", "1Z999AA10123456784", qty_by_line={"1": 2})

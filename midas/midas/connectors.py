@@ -598,8 +598,11 @@ class Walmart(Connector):
             title = (lines[0].get("item") or {}).get("productName", "") if lines else ""
             skus = [(l.get("item") or {}).get("sku") for l in lines if (l.get("item") or {}).get("sku")]
             units = sum(int(float(((l.get("orderLineQuantity") or {}).get("amount")) or 1)) for l in lines)
+            per = {str(l.get("lineNumber")): sum(float(c.get("chargeAmount", {}).get("amount", 0))
+                                                   for c in ((l.get("charges") or {}).get("charge") or [])
+                                                   if c.get("chargeType") == "PRODUCT") for l in lines}
             out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": units or 1,
-                        "skus": skus})
+                        "skus": skus, "lines": per})
         return out
 
 
@@ -718,7 +721,9 @@ class EBay(Connector):
             r = _req("GET", self.API + "/sell/fulfillment/v1/order?limit=200&offset=" + str(off) + "&filter="
                      + urllib.parse.quote("orderfulfillmentstatus:{NOT_STARTED|IN_PROGRESS}"), self._h())
             for o in r.get("orders", []):
-                cancelled = (o.get("cancelStatus") or {}).get("cancelState") not in (None, "NONE_REQUESTED")
+                cst = (o.get("cancelStatus") or {}).get("cancelState")
+                cancelled = cst == "CANCELED"          # finished. IN_PROGRESS is only the buyer asking: held, owner told
+                asked = cst not in (None, "NONE_REQUESTED", "CANCELED")   # IN_PROGRESS (or any open request)
                 if not cancelled and o.get("orderPaymentStatus") not in ("PAID", None):
                     continue                     # payment not cleared (e.g. eCheck pending, failed): never ship it
                 st = ((o.get("fulfillmentStartInstructions") or [{}])[0].get("shippingStep") or {})
@@ -728,6 +733,7 @@ class EBay(Connector):
                     if li.get("lineItemFulfillmentStatus") == "FULFILLED" and not cancelled:
                         continue                 # this line already shipped (order partly shipped)
                     out.append({"channel": "ebay", "order_id": o.get("orderId"), "line_id": li.get("lineItemId"), "cancelled": cancelled,
+                                "cancel_requested": asked,
                                 "sku": li.get("sku"), "title": li.get("title", ""), "qty": int(li.get("quantity", 1)),
                                 "price": float((li.get("lineItemCost") or {}).get("value", 0)),
                                 "ship_by": (li.get("lineItemFulfillmentInstructions") or {}).get("shipByDate"),
@@ -851,7 +857,9 @@ class EBay(Connector):
             li = o.get("lineItems") or [{}]
             out.append({"id": o.get("orderId"), "title": li[0].get("title", ""),
                         "amount": float((o.get("pricingSummary") or {}).get("priceSubtotal", {}).get("value", 0)),
-                        "qty": sum(int(x.get("quantity", 1)) for x in li) or 1})
+                        "qty": sum(int(x.get("quantity", 1)) for x in li) or 1,
+                        "lines": {x.get("lineItemId"): float((x.get("lineItemCost") or {}).get("value", 0))
+                                  for x in li if x.get("lineItemId")}})
         return out
 
 
@@ -915,8 +923,11 @@ class AmazonSP(Connector):
         return _req("PATCH", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
                     f"?marketplaceIds={self.MKT}", self._h(), {"productType": "PRODUCT", "patches": patches})
 
-    def open_orders(self, since_iso, max_pages=20):
-        """Unshipped orders with their items; the ship-to address comes with a restricted-data token (Amazon's rule)."""
+    def open_orders(self, since_iso, max_pages=20, known=None):
+        """Unshipped orders with their items; the ship-to address comes with a restricted-data token (Amazon's rule).
+        known: {order_id: [line ids]} already saved. Those aren't fetched again (Amazon's per-order calls are tightly
+        rate-limited); a saved one that is now cancelled comes back as cancelled lines from the saved ids."""
+        known = known or {}
         out, nxt = [], None
         for _ in range(max_pages):
             url = (self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&OrderStatuses=Unshipped,PartiallyShipped,Canceled"
@@ -927,6 +938,10 @@ class AmazonSP(Connector):
                 if o.get("FulfillmentChannel") == "AFN":
                     continue                     # Amazon ships these itself
                 cancelled = o.get("OrderStatus") == "Canceled"
+                if oid in known:
+                    if cancelled:
+                        out += [{"channel": "amazon", "order_id": oid, "line_id": li, "cancelled": True} for li in known[oid]]
+                    continue
                 addr = {}
                 if not cancelled:
                     rdt = _req("POST", self.API + "/tokens/2021-03-01/restrictedDataToken", self._h(), {"restrictedResources": [

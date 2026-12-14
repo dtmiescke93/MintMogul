@@ -190,7 +190,8 @@ def store_errors(run):
 def order_states(run):
     from . import fulfill
     db = run.db
-    for o in db.q("SELECT * FROM orders WHERE status IN ('shipped','confirmed') AND (tracking IS NULL OR tracking='')"):
+    for o in db.q("SELECT * FROM orders WHERE status IN ('shipped','confirmed') AND (tracking IS NULL OR tracking='') "
+                  "AND COALESCE(handled, 0)=0"):
         db.x("UPDATE orders SET status='ordered', next_try=0, note='marked shipped without tracking; looking for it again' WHERE id=?", (o["id"],))
         run.note("order_states", fixed=1, detail=f"NV-{o['id']}: shipped without tracking -> looking again")
     for o in db.q("SELECT * FROM orders WHERE status='ordered' AND (supplier IS NULL OR supplier='')"):
@@ -199,7 +200,7 @@ def order_states(run):
                                         f"whom. Check before re-sending so it can't ship twice.") is None
         run.note("order_states", asked=1, detail=f"NV-{o['id']}: no distributor on record")
     for o in db.q("SELECT * FROM orders WHERE status IN ('ordered','shipped','confirmed') AND (cost IS NULL OR cost=0) "
-                  "AND supplier!='' AND note NOT LIKE 'not confirmed%'"):
+                  "AND supplier!='' AND note NOT LIKE 'not confirmed%' AND COALESCE(handled, 0)=0"):
         r = db.one("SELECT cost, ship FROM supplier_stock WHERE upc=? AND supplier=?", (o["upc"], o["supplier"]))
         if r:
             cost = round((float(r["cost"] or 0) + float(r["ship"] or 0)) * int(o["qty"] or 1), 2)

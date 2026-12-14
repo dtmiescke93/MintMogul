@@ -67,6 +67,10 @@ def ensure(db):
         scols = {dict(r)["name"] for r in db.q("PRAGMA table_info(supplier_stock)")}
         if "map" not in scols:                      # brand's minimum advertised price, from the feed
             db.x("ALTER TABLE supplier_stock ADD COLUMN map REAL DEFAULT 0")
+        if "handled" not in cols:                   # the owner dealt with it by hand: the self-check leaves it alone
+            db.x("ALTER TABLE orders ADD COLUMN handled INTEGER DEFAULT 0")
+        if "sending" not in cols:                   # the distributor a send is in flight to (survives a crash)
+            db.x("ALTER TABLE orders ADD COLUMN sending TEXT DEFAULT ''")
         if "shipped_ts" not in cols:                # when the tracking came in (late-shipment rate)
             db.x("ALTER TABLE orders ADD COLUMN shipped_ts REAL DEFAULT 0")
         if "tried" not in cols:                     # distributors that refused this line (never asked again)
@@ -134,14 +138,25 @@ def intake(db, stores=None, since_days=14):
     """Every open order line from every connected store, saved once. Walmart lines are acknowledged."""
     from . import connectors, sellsites
     ensure(db)
-    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - since_days * 86400))
+    oldest = (db.one("SELECT MIN(created) m FROM orders WHERE status IN ('new','placing','ordered','problem')") or {})["m"]
+    start = time.time() - since_days * 86400
+    if oldest:                                  # still open after 14 days: keep watching it (a cancel must be seen)
+        start = max(min(start, float(oldest) - 3600), time.time() - 90 * 86400)
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start))
     added, errors, cancelled = 0, [], 0
     for ch, cname in CHANNELS.items():
         c = (stores or {}).get(ch) if stores is not None else connectors.get(cname)
         if not c or (stores is None and (not c.configured() or not sellsites.on(ch, db))) or not hasattr(c, "open_orders"):
             continue
         try:
-            lines = c.open_orders(since)
+            if ch == "amazon":                  # saved orders aren't fetched again (Amazon's tight per-order limits)
+                known = {}
+                for r in db.q("SELECT order_id, line_id FROM orders WHERE channel='amazon' AND created>?",
+                              (time.time() - 100 * 86400,)):
+                    known.setdefault(r["order_id"], []).append(r["line_id"])
+                lines = c.open_orders(since, known=known)
+            else:
+                lines = c.open_orders(since)
         except Exception as e:  # noqa: BLE001
             errors.append(f"{ch}: {str(e)[:120]}")
             continue
@@ -154,6 +169,24 @@ def intake(db, stores=None, since_days=14):
                 if have:
                     cancelled += _store_cancelled(db, dict(have))
                 continue                              # a cancelled line never becomes an order
+            if ln.get("cancel_requested"):                # the buyer asked to cancel; the store hasn't decided yet
+                if not have:
+                    now = time.time()
+                    db.x("""INSERT OR IGNORE INTO orders(channel, order_id, line_id, sku, upc, title, qty, price, ship_to, ship_by,
+                            method, status, created, updated, next_try) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'new', ?, ?, ?)""",
+                         (ch, str(ln["order_id"]), str(ln["line_id"]), ln.get("sku"), upc_of(db, ln.get("sku")),
+                          (ln.get("title") or "")[:200], int(ln.get("qty") or 1), float(ln.get("price") or 0),
+                          json.dumps(ln.get("ship_to") or {}), _ts(ln.get("ship_by")) or now + DEFAULT_SHIP_BY,
+                          ln.get("method") or "Standard", now, now, now + 6 * 3600))
+                    have = db.one("SELECT * FROM orders WHERE channel=? AND order_id=? AND line_id=?",
+                                  (ch, str(ln["order_id"]), str(ln["line_id"])))
+                h = dict(have)
+                if h["status"] == "new":
+                    db.x("UPDATE orders SET next_try=? WHERE id=?", (time.time() + 6 * 3600, h["id"]))   # not ordered meanwhile
+                _ask(db, h, f"The buyer asked to cancel {ch} order {ln['order_id']} ({h['title'][:40]}). Accept the cancel "
+                            f"request on {ch.title()}" + (" (it isn't ordered yet, so nothing ships)." if h["status"] == "new"
+                                                          else f"; MIDAS will tell {h.get('supplier')} once it's cancelled."))
+                continue
             if have:
                 h = dict(have)
                 rt = db.get_setting("_retrack") or {}
@@ -213,7 +246,7 @@ def _store_cancelled(db, o):
         return 0
     now = time.time()
     note = "cancelled on the store before it was ordered"
-    if o["status"] in ("ordered",) or (o["status"] == "problem" and o.get("supplier_order")):
+    if o["status"] in ("ordered",) or (o["status"] in ("problem", "placing") and (o.get("supplier_order") or o.get("sending"))):
         sup = {x["name"]: x for x in (db.get_setting("suppliers") or [])}.get(o.get("supplier") or "", {})
         ref = f"NV-{o['id']}"
         sent = False
@@ -238,26 +271,39 @@ def _store_cancelled(db, o):
 
 
 def _reverse_revenue(db, o):
-    """Take a cancelled line's price back out of revenue, once, if its sale was booked."""
+    """Take a cancelled line back out of revenue, once, at the amount it was booked at, and only if it was booked
+    (a line the store had already dropped before the sale was synced was never counted)."""
     from . import sales_sync
     ch, oid = o["channel"], o["order_id"]
-    if not (sales_sync.booked(db, f"{ch}:{ch}-{oid}") or sales_sync.booked(db, f"{ch}:{oid}")):   # "<store>:<store>-<order>"
+    key = next((k for k in (f"{ch}:{ch}-{oid}", f"{ch}:{oid}") if sales_sync.booked(db, k)), None)   # "<store>:<store>-<order>"
+    if not key:
         return
     done = db.get_setting("_lines_reversed") or []
-    key = f"{o['channel']}:{o['order_id']}:{o['line_id']}"
-    if key in done:
+    mark = f"{o['channel']}:{o['order_id']}:{o['line_id']}"
+    if mark in done:
+        return
+    amt = sales_sync.line_booked(db, key, o["line_id"])
+    if amt is None:                                   # no per-line detail for this sale: its list price
+        amt = round(float(o["price"] or 0), 2)
+    if amt <= 0:
         return
     pid = sales_sync.match_product(db, o["title"])
-    db.book(pid or 0, "revenue", -round(float(o["price"] or 0), 2), simulated=False,
-            note=f"{o['channel']} cancelled: {(o['title'] or '')[:60]}")
+    db.book(pid or 0, "revenue", -round(amt, 2), simulated=False, note=f"{o['channel']} cancelled: {(o['title'] or '')[:60]}")
     if pid:
-        db.x("UPDATE products SET revenue=revenue-?, orders=MAX(0, orders-?) WHERE id=?",
-             (round(float(o["price"] or 0), 2), int(o["qty"] or 1), pid))
-    db.set_setting("_lines_reversed", (done + [key])[-5000:])
+        db.x("UPDATE products SET revenue=revenue-?, orders=MAX(0, orders-?) WHERE id=?", (round(amt, 2), int(o["qty"] or 1), pid))
+    sales_sync.line_reversed(db, key, o["line_id"])
+    db.set_setting("_lines_reversed", (done + [mark])[-5000:])
 
 
 # ------------------------------------------------------------------ 2 + 3. route and place
 SELLER = "Northvale Supply Co"
+
+
+def _central_day(ts):
+    """A deadline as the US Central calendar day (stores' ship-by times are US times; the server runs on UTC)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(float(ts), ZoneInfo("America/Chicago")).strftime("%b %d")
 
 
 def _po_text(o, sup, ref, ship):
@@ -270,7 +316,7 @@ def _po_text(o, sup, ref, ship):
             f"{chr(10) + a['address2'] if a.get('address2') else ''}\n{a.get('city', '')}, {a.get('state', '')} {a.get('zip', '')}\n"
             f"{a.get('country', '')}{chr(10) + 'Phone: ' + a['phone'] if a.get('phone') else ''}\n\n"
             f"Item: {o['title']}\nUPC: {o['upc']}\nYour SKU: {sup.get('sku', '')}\nQuantity: {o['qty']}\n"
-            f"Shipping: {o['method']}, must be handed to the carrier by {time.strftime('%b %d', time.localtime(o['ship_by']))}\n\n"
+            f"Shipping: {o['method']}, must be handed to the carrier by {_central_day(o['ship_by'])}\n\n"
             f"Please blind drop-ship:\n"
             f"- {SELLER} is the seller. If you include a packing slip it must show {SELLER} as the seller, or no seller.\n"
             f"- No invoices, prices, your company name or logo, inserts or promotional material in or on the box.\n"
@@ -338,8 +384,9 @@ def place(db, http=None, mail=None, stores=None):
     now, placed, problems = time.time(), 0, 0
     for o in db.q("SELECT * FROM orders WHERE status='placing' AND updated<?", (now - 600,)):   # a pass died mid-order
         o = dict(o)
-        db.x("UPDATE orders SET status='problem', note=?, updated=? WHERE id=?",
-             ("MIDAS stopped while placing this; it may or may not have reached the distributor", now, o["id"]))
+        db.x("UPDATE orders SET status='problem', supplier=COALESCE(NULLIF(sending,''), supplier), note=?, updated=? WHERE id=?",
+             ("MIDAS stopped while placing this" + (f" with {o['sending']}" if o.get("sending") else "")
+              + "; it may or may not have reached the distributor", now, o["id"]))
         _ask(db, o, f"Order NV-{o['id']} ({o['title'][:40]}) was interrupted while being placed. Check with the distributor "
                     f"before re-sending (Orders > Try again), so it can't ship twice.")
     for o in db.q("SELECT * FROM orders WHERE status='new' AND next_try<=? ORDER BY ship_by LIMIT ?", (now, MAX_PER_RUN)):
@@ -356,6 +403,7 @@ def place(db, http=None, mail=None, stores=None):
         err = "no supplier has it in stock" if o["upc"] else f"unknown item (sku {o['sku']})"
         unsure = False
         for src in srcs:
+            db.x("UPDATE orders SET sending=? WHERE id=?", (src["supplier"], o["id"]))   # survives a crash mid-send
             try:
                 ok, res = _place_one(db, o, src, http, mail)
             except Unsure as e:
@@ -371,14 +419,14 @@ def place(db, http=None, mail=None, stores=None):
             if ok:
                 cost = round((src["cost"] + src["ship"]) * o["qty"], 2)
                 db.x("UPDATE orders SET status='ordered', supplier=?, supplier_order=?, cost=?, upc=?, note='', updated=?, "
-                     "placed_ts=? WHERE id=?", (src["supplier"], res, cost, o["upc"], now, now, o["id"]))
+                     "placed_ts=?, sending='' WHERE id=?", (src["supplier"], res, cost, o["upc"], now, now, o["id"]))
                 _book_cost(db, o, cost, src["supplier"])
                 _guard_profit(db, o, cost, stores)
                 placed += 1
                 break
             err = f"{src['supplier']}: {res}"
             tried.append(src["supplier"])
-            db.x("UPDATE orders SET tried=? WHERE id=?", ("|".join(tried), o["id"]))
+            db.x("UPDATE orders SET tried=?, sending='' WHERE id=?", ("|".join(tried), o["id"]))   # a clear no
             if any(w in str(res).lower() for w in ("stock", "unavailable", "discontinued", "backorder", "not available")):
                 from . import stock
                 stock.out_of_stock(db, o["upc"], src["supplier"], str(res)[:120])   # every store follows now
@@ -451,6 +499,10 @@ def _guard_profit(db, o, cost, stores=None):
     from . import hub
     fee = hub.FEES.get({"walmart": "Walmart", "ebay": "eBay", "amazon": "Amazon"}[o["channel"]], (0.15, 0))
     proceeds = o["price"] - o["price"] * fee[0] - fee[1]
+    t0 = next((t for t in db.get_setting("restock_targets") or [] if str(t.get("upc")) == str(o["upc"])), {})
+    if proceeds < cost and t0.get("owner_price"):          # the owner chose this price knowingly: told, not overruled
+        _ask(db, o, f"{o['title'][:40]} sold at your price and lost ${cost - proceeds:.2f} on order {o['order_id']}.")
+        return
     if proceeds < cost:
         from . import restock
         with restock._LOCK:
@@ -592,7 +644,7 @@ def track(db, http=None, search=None, mail=None):
     got = declined = 0
     due = [dict(o) for o in db.q("SELECT * FROM orders WHERE status='ordered' AND next_try<=? LIMIT ?", (time.time(), MAX_PER_RUN))]
     # One Gmail search a pass for every recent reply (not one per order): fast and well inside Gmail's limits at scale.
-    batch, batch_ok = {}, False
+    batch, batch_ok, batch_full = {}, False, False
     if any(sups.get(o["supplier"], {}).get("order_email") and not sups.get(o["supplier"], {}).get("status_url") for o in due):
         try:
             from . import gmail_composio
@@ -600,7 +652,9 @@ def track(db, http=None, search=None, mail=None):
                 "query": f'"NV-" -from:me -in:sent newer_than:{BATCH_DAYS}d', "max_results": 200})
             if ok:
                 batch_ok = True
-                for txt in _reply_texts(res):
+                found = _reply_texts(res)
+                batch_full = len(found) >= 200       # the cap was hit: orders not in it get their own search
+                for txt in found:
                     for ref in set(re.findall(r"\bNV-(\d+)\b", txt)):
                         batch.setdefault(int(ref), []).append(txt)
         except Exception as e:  # noqa: BLE001
@@ -631,7 +685,7 @@ def track(db, http=None, search=None, mail=None):
             elif conf.get("order_email"):
                 from . import gmail_composio
                 recent = time.time() - (o.get("placed_ts") or 0) < (BATCH_DAYS - 0.5) * 86400
-                if batch_ok and recent:
+                if batch_ok and recent and (o["id"] in batch or not batch_full):
                     ok, texts = True, batch.get(o["id"], [])
                 else:                                   # older orders: their own search, further back
                     ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {
@@ -687,7 +741,8 @@ def owner_action(db, oid, act, tracking="", carrier=""):
     if act == "handled":
         if o["status"] == "placing":
             return {"error": f"NV-{oid} is being sent to the distributor right now; try again in a minute"}
-        db.x("UPDATE orders SET status='confirmed', note='handled by the owner', updated=? WHERE id=?", (time.time(), int(oid)))
+        db.x("UPDATE orders SET status='confirmed', handled=1, note='handled by the owner', updated=? WHERE id=?",
+             (time.time(), int(oid)))
         return {"ok": True}
     return {"error": "action: tracking | retry | handled"}
 
