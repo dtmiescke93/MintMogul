@@ -123,7 +123,7 @@ def test_new_product_type_is_pluggable(co):
     assert co.factory.build(spec, {"db": co.db})["status"] == "rejected"  # no usage instructions -> rejected
     spec.usage_example = "Load prompts.json"
     assert co.factory.build(spec, {"db": co.db})["status"] == "validated"
-    assert Path(co.db.one("SELECT package_path FROM products WHERE slug='kit'")[0]).exists()
+    assert Path(co.db.one("SELECT package_path FROM products WHERE slug='kit' AND status='validated'")[0]).exists()
 
 
 def test_security_scan_detects_trojan_source(tmp_path):

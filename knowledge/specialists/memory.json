@@ -1,9 +1,9 @@
 {
  "writer": {
-  "proposals": 10,
-  "approved": 5,
+  "proposals": 11,
+  "approved": 6,
   "rejected": 0,
-  "won": 5,
+  "won": 6,
   "lost": 0,
   "paid": 5,
   "earned": 900.0,
@@ -19,8 +19,8 @@
   "earn_per_job": 180.0
  },
  "coder": {
-  "proposals": 10,
-  "approved": 5,
+  "proposals": 11,
+  "approved": 6,
   "rejected": 0,
   "won": 0,
   "lost": 0,

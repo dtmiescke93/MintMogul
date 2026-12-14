@@ -250,6 +250,15 @@ class Factory:
                                sha256,price_usd,unit_cost_usd,quality_score,validation,experimental,slug,version,created_at)
                                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (*vals, spec.slug, version, now()))
         self.guard.audit(self.agent, "product_built", f"{spec.slug}@{version}", True, status=status, score=score)
+        # instant cleanup: the scratch build folder and temp zip are finished with (the package was copied out),
+        # and an older version this one replaces loses its package file unless someone bought it
+        shutil.rmtree(work, ignore_errors=True)
+        tmp_zip.unlink(missing_ok=True)
+        try:
+            from ..janitor import sweep_slug_packages
+            sweep_slug_packages(self.db, self.settings.data_dir, spec.slug)
+        except Exception:  # cleanup must never fail a build
+            self.guard.audit(self.agent, "cleanup_skipped", spec.slug, False)
         return {"id": pid, "slug": spec.slug, "version": version, "status": status, "score": score,
                 "price_usd": price, "sha256": digest, "path": str(final), "gates": results}
 

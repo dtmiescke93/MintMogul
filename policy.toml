@@ -77,3 +77,5 @@ profile_description = "I build small tools and data APIs for AI agents, and I bu
 max_api_calls_per_source_per_run = 25
 max_api_calls_per_day = 2000
 http_timeout_seconds = 20
+janitor_signals_days = 30          # janitor: delete discovery signals older than this
+janitor_keep_validated_versions = 2 # janitor: package files kept per product (older versions are deleted)

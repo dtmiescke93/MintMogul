@@ -2,6 +2,7 @@
 # MIDAS (sells anything legal: books, digital, POD, affiliate, AI channels...), both supervised by ops/run_all.py.
 # Runs on any free container host (Render, Fly.io, Koyeb). Mount a persistent volume at /data.
 FROM python:3.12-slim
+# pytest: every product must pass its own tests on the server before it can be sold (QA gate)
 # ffmpeg: video ads + AI channels; fonts: captions, covers, mockups; chromium: Goldloop's browser renders pages
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core chromium ca-certificates espeak-ng librsvg2-bin poppler-utils \
     && rm -rf /var/lib/apt/lists/*
@@ -15,7 +16,7 @@ COPY hq ./hq
 COPY knowledge ./knowledge
 COPY vendor ./vendor
 ARG KOKORO=0
-RUN pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 \
+RUN pip install --no-cache-dir ".[llm,cdp]" waitress==3.0.2 "pytest>=8" \
     && pip install --no-cache-dir -r midas/requirements-optional.txt \
     && if [ "$KOKORO" = "1" ]; then pip install --no-cache-dir kokoro soundfile; fi && useradd -m mm && mkdir -p /data && chown -R mm /data /app/midas
 USER mm
