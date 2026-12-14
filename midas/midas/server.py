@@ -921,20 +921,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/hub/orders/action":        # owner: add a tracking number, retry, or mark an order handled
             from . import fulfill
             fulfill.ensure(db)
-            oid, act = int(b.get("id") or 0), str(b.get("action", ""))
-            if act == "tracking":
-                num = str(b.get("tracking") or "").strip()
-                if len(num) < 8:
-                    return {"error": "that tracking number looks too short"}
-                carrier = b.get("carrier") or fulfill.find_tracking(num)[0] or "Other"
-                return fulfill.add_tracking(db, oid, carrier, num)
-            if act == "retry":
-                db.x("UPDATE orders SET status='new', next_try=0, attempts=0, note='' WHERE id=? AND status IN ('problem','new')", (oid,))
-                return {"ok": True}
-            if act == "handled":
-                db.x("UPDATE orders SET status='confirmed', note='handled by the owner', updated=? WHERE id=?", (time.time(), oid))
-                return {"ok": True}
-            return {"error": "action: tracking | retry | handled"}
+            return fulfill.owner_action(db, int(b.get("id") or 0), str(b.get("action", "")),
+                                        b.get("tracking") or "", b.get("carrier") or "")
         if path == "/api/hub/rules":                # owner: change rule numbers {changes: {key: value | "default"}}
             from . import params
             r = params.set_values(db, b.get("changes") or {})

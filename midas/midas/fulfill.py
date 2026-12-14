@@ -183,6 +183,15 @@ def intake(db, stores=None, since_days=14):
                   int(ln.get("qty") or 1), float(ln.get("price") or 0), json.dumps(ln.get("ship_to") or {}),
                   _ts(ln.get("ship_by")) or now + DEFAULT_SHIP_BY, ln.get("method") or "Standard", now, now))
             added += 1
+            u = upc_of(db, ln.get("sku"))
+            if u:                     # the store lowered its own count on this sale: mirror it so the push tops it up
+                try:
+                    from . import stock
+                    stock.ensure(db)
+                    db.x("UPDATE store_qty SET qty=MAX(0, qty-?) WHERE upc=? AND channel=? AND qty IS NOT NULL",
+                         (int(ln.get("qty") or 1), str(u), ch))
+                except Exception:  # noqa: BLE001
+                    pass
             if ch == "walmart" and ln.get("status_at_store") == "Created" and ln["order_id"] not in acked and hasattr(c, "acknowledge"):
                 try:
                     c.acknowledge(ln["order_id"])
@@ -501,9 +510,12 @@ def find_tracking(text, exclude=()):
     return None, None
 
 
-DECLINE = ("out of stock", "backorder", "back order", "back-order", "discontinued", "unable to fulfill", "unable to ship",
-           "cannot fulfill", "can't fulfill", "cannot ship", "can't ship", "no longer available", "not available",
-           "order cancelled", "order canceled", "we cancelled", "we canceled", "sold out")
+# A clear "we won't ship this": the line goes to the next distributor (after asking this one to cancel).
+DECLINE = ("out of stock", "discontinued", "unable to fulfill", "cannot fulfill", "can't fulfill", "unable to fill",
+           "no longer available", "no longer carry", "order cancelled", "order canceled", "we cancelled", "we canceled",
+           "sold out", "cannot accept this order", "can't accept this order")
+# "It's coming, later": never rerouted (that could ship twice); the owner is told once, with their words.
+DELAY = ("backorder", "back order", "back-order", "delayed", "will ship on", "ships on", "expected to ship", "eta ")
 
 
 def _reply_texts(res):
@@ -524,7 +536,7 @@ def _reply_texts(res):
             for v in x:
                 walk(v)
     walk(res)
-    return out or [_quoted_out(json.dumps(res))]
+    return out                                    # an answer in an unknown shape gives nothing, never a guess
 
 
 def _exclude_for(o):
@@ -533,9 +545,21 @@ def _exclude_for(o):
             "".join(ch for ch in str(ship.get("phone") or "") if ch.isdigit())]
 
 
-def _declined(db, o, why):
-    """The distributor said it can't ship this line: back to 'new' for the next distributor, their stock to 0."""
+def _declined(db, o, why, mail=None):
+    """The distributor said it can't ship this line: they're asked to cancel it (so it can never ship from two
+    places), then it goes back to 'new' for the next distributor, their stock to 0."""
     from . import stock
+    sup = {x["name"]: x for x in (db.get_setting("suppliers") or [])}.get(o.get("supplier") or "", {})
+    if sup.get("order_email"):
+        try:
+            from . import gmail_composio
+            send = mail or (lambda to, subj, body: gmail_composio.send(to, subj, body, verbatim=True))
+            send(sup["order_email"], f"CANCEL purchase order NV-{o['id']}",
+                 f"Thank you for letting us know. Please cancel purchase order NV-{o['id']} ({o['title']}, UPC {o['upc']}, "
+                 f"quantity {o['qty']}) and do not ship it; we're filling it elsewhere. Please reply to confirm.\n\n"
+                 f"Thank you,\n{SELLER}")
+        except Exception:  # noqa: BLE001
+            pass
     tried = [x for x in (o.get("tried") or "").split("|") if x] + [o["supplier"]]
     stock.out_of_stock(db, o["upc"], o["supplier"], why[:120])
     db.x("UPDATE orders SET status='new', supplier=NULL, supplier_order=NULL, cost=0, placed_ts=0, tried=?, next_try=0, note=?, "
@@ -546,7 +570,22 @@ def _declined(db, o, why):
     db.log("warn", "orders", f"{o['supplier']} declined NV-{o['id']} ({why[:60]}); rerouting")
 
 
-def track(db, http=None, search=None):
+def _mine(texts, oid):
+    """The parts of the distributor's emails that are about order NV-<oid> alone. An email about only this order:
+    all of it. An email listing several orders: only the lines naming this order and no other. Anything that can't be
+    tied to exactly one order is left out (a tracking number must never land on the wrong order)."""
+    ref = re.compile(r"\bNV-(\d+)\b")
+    out = []
+    for txt in texts:
+        refs = set(ref.findall(txt))
+        if refs == {str(oid)}:
+            out.append(txt)
+        elif str(oid) in refs:
+            out.extend(line for line in txt.splitlines() if set(ref.findall(line)) == {str(oid)})
+    return out
+
+
+def track(db, http=None, search=None, mail=None):
     """Ordered lines -> tracking from the supplier's API or its Gmail reply."""
     ensure(db)
     sups = {s["name"]: s for s in (db.get_setting("suppliers") or [])}
@@ -580,8 +619,13 @@ def track(db, http=None, search=None):
                 if not num:
                     carrier, num = find_tracking(json.dumps(r), _exclude_for(o))
                 st = str(r.get("status") or r.get("state") or "").lower()
-                if not num and st in ("cancelled", "canceled", "rejected", "backordered", "out_of_stock", "failed"):
-                    _declined(db, o, f"their system says {st}")
+                if not num and st in ("backordered", "back_ordered", "delayed"):
+                    _ask(db, o, f"NV-{o['id']} is on back order at {o['supplier']} (their system says {st}). It stays with them; "
+                                f"cancel it at the store if the buyer can't wait.")
+                    db.x("UPDATE orders SET next_try=? WHERE id=?", (time.time() + 6 * 3600, o["id"]))
+                    continue
+                if not num and st in ("cancelled", "canceled", "rejected", "out_of_stock", "failed"):
+                    _declined(db, o, f"their system says {st}", mail)
                     declined += 1
                     continue
             elif conf.get("order_email"):
@@ -593,6 +637,7 @@ def track(db, http=None, search=None):
                     ok, res = (search or gmail_composio.execute)("GMAIL_FETCH_EMAILS", {
                         "query": f'"NV-{o["id"]}" -from:me -in:sent newer_than:{TRACK_LOOKBACK_DAYS}d', "max_results": 10})
                     texts = _reply_texts(res) if ok else []
+                texts = _mine(texts, o["id"])
                 if ok:
                     for txt in texts:
                         carrier, num = find_tracking(txt, _exclude_for(o))
@@ -600,8 +645,14 @@ def track(db, http=None, search=None):
                             break
                     if not num:
                         said = next((w for txt in texts for w in DECLINE if w in txt.lower()), None)
+                        late = next((w for txt in texts for w in DELAY if w in txt.lower()), None)
+                        if late:                       # "back order / ships Thursday" is not a no: never sent elsewhere
+                            _ask(db, o, f"NV-{o['id']}: {o['supplier']} replied \"{late.strip()}\". It stays with them; "
+                                        f"cancel it at the store if the buyer can't wait.")
+                            db.x("UPDATE orders SET next_try=? WHERE id=?", (time.time() + 6 * 3600, o["id"]))
+                            continue
                         if said:
-                            _declined(db, o, f'they replied "{said}"')
+                            _declined(db, o, f'they replied "{said}"', mail)
                             declined += 1
                             continue
         except Exception as e:  # noqa: BLE001
@@ -613,6 +664,32 @@ def track(db, http=None, search=None):
         else:
             db.x("UPDATE orders SET next_try=? WHERE id=?", (time.time() + 1800, o["id"]))
     return {"tracking": got, "declined": declined}
+
+
+def owner_action(db, oid, act, tracking="", carrier=""):
+    """The owner's (or the assistant's) hand on one order. The one place these rules live, so the app and the
+    assistant can never differ: retry only re-sends a line that was never ordered (new / problem); anything ordered,
+    shipped, confirmed or cancelled is refused, so a line can never be bought twice."""
+    ensure(db)
+    o = db.one("SELECT * FROM orders WHERE id=?", (int(oid),))
+    if not o:
+        return {"error": "no such order"}
+    if act == "tracking":
+        num = str(tracking or "").strip()
+        if len(num) < 8:
+            return {"error": "that tracking number looks too short"}
+        return add_tracking(db, int(oid), carrier or find_tracking(num)[0] or "Other", num)
+    if act == "retry":
+        if o["status"] not in ("problem", "new"):
+            return {"error": f"NV-{oid} is {o['status']}: only a line that was never ordered can be retried"}
+        db.x("UPDATE orders SET status='new', next_try=0, attempts=0, note='' WHERE id=? AND status IN ('problem','new')", (int(oid),))
+        return {"ok": True}
+    if act == "handled":
+        if o["status"] == "placing":
+            return {"error": f"NV-{oid} is being sent to the distributor right now; try again in a minute"}
+        db.x("UPDATE orders SET status='confirmed', note='handled by the owner', updated=? WHERE id=?", (time.time(), int(oid)))
+        return {"ok": True}
+    return {"error": "action: tracking | retry | handled"}
 
 
 def add_tracking(db, order_row_id, carrier, number):
@@ -727,7 +804,7 @@ def _tick(db, stores=None, http=None, mail=None, search=None):
     ensure(db)
     out = {"intake": intake(db, stores)}
     out["place"] = place(db, http, mail, stores)
-    out["track"] = track(db, http, search)
+    out["track"] = track(db, http, search, mail)
     if out["track"].get("declined"):                  # a distributor said no: the next one is asked right away
         out["reroute"] = place(db, http, mail, stores)
     out["confirm"] = confirm(db, stores)

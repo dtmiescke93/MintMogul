@@ -375,7 +375,8 @@ def _saved(db, upc, ch, q, now, err):
 
 
 def check(db, stores=None, limit=200):
-    """Read each store's real count back (oldest-checked first). More than we set -> fixed now and logged."""
+    """Read each store's real count back (oldest-checked first). More than we set -> fixed now and logged.
+    Less than we set (it sold some) -> recorded, and the next push tops it back up."""
     ensure(db)
     stores = _stores(stores)
     readers = {"walmart": "get_inventory", "ebay": "get_quantity", "amazon": "get_quantity"}
@@ -394,6 +395,10 @@ def check(db, stores=None, limit=200):
             continue
         checked += 1
         db.x("UPDATE store_qty SET seen=?, seen_ts=? WHERE upc=? AND channel=?", (seen, now, r["upc"], r["channel"]))
+        if seen is not None and seen < r["qty"]:
+            # The store lowered its own count on sales (stores do). Record what it really shows, so the next push
+            # tops it back up to the planned share; otherwise a steady seller drains to 0 and stops selling.
+            db.x("UPDATE store_qty SET qty=? WHERE upc=? AND channel=?", (int(seen), r["upc"], r["channel"]))
         if seen is not None and seen > r["qty"]:
             try:
                 if r["channel"] == "walmart":

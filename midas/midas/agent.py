@@ -192,12 +192,8 @@ def t_orders(action="list", id=0, tracking="", carrier="", key="", value=None, *
     if action == "stock_sync":
         from . import stock
         return {"feeds": stock.refresh(db), "push": stock.push(db), "check": stock.check(db)}
-    if action == "tracking":
-        return fulfill.add_tracking(db, int(id), carrier or fulfill.find_tracking(tracking)[0] or "Other", tracking)
-    if action == "retry":
-        fulfill.ensure(db)
-        db.x("UPDATE orders SET status='new', next_try=0, attempts=0 WHERE id=?", (int(id),))
-        return {"ok": True}
+    if action in ("tracking", "retry", "handled"):
+        return fulfill.owner_action(db, int(id or 0), action, tracking, carrier)
     b = fulfill.board(db, 30)
     return {"counts": b["counts"], "orders": [{k: o[k] for k in ("id", "channel", "order_id", "title", "status", "supplier", "tracking", "note", "late")}
                                                for o in b["orders"]]}
