@@ -87,3 +87,28 @@ def test_backup_stays_idle_while_primary_is_healthy_then_takes_over():
     assert not s.should_work("cycle")  # primary back: hand over immediately
     assert Standby("", "").should_work("social")  # a primary always works
     assert Standby("backup", "http://insecure").should_work("cycle")  # misconfigured backup behaves as primary
+
+def test_pending_review_product_files_are_not_swept(make_company):
+    co = live_company(make_company)
+    db = co.db
+    slug = "pending-review-tool"
+    package_dir = Path(co.settings.data_dir) / "products" / slug / "0.1.0"
+    package_dir.mkdir(parents=True, exist_ok=True)
+    package = package_dir / "draft.zip"
+    package.write_bytes(b"owner-review-package")
+    db.x(
+        "INSERT INTO products (slug,version,name,category,status,manifest,package_path) VALUES (?,?,?,?,?,?,?)",
+        (slug, "0.1.0", "Pending Review Tool", "utility", "draft", "{}", str(package)),
+    )
+    generated = Path(co.settings.data_dir) / "generated" / slug
+    generated.mkdir(parents=True, exist_ok=True)
+    source = generated / "source.py"
+    source.write_text("# pending owner-review source")
+    old = time.time() - 5 * 86400
+    os.utime(generated, (old, old))
+    os.utime(source, (old, old))
+
+    Janitor(co).sweep_packages()
+
+    assert package.exists()
+    assert source.exists()
