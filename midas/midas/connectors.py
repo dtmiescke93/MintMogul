@@ -446,6 +446,10 @@ class CJDropship(Connector):
         return r.get("data", {}).get("list", [])
 
 
+# Carriers Walmart takes by name; any other goes as otherCarrier (with its tracking URL), or Walmart refuses it.
+WALMART_CARRIERS = ("UPS", "USPS", "FedEx", "DHL", "OnTrac")
+
+
 class Walmart(Connector):
     """Walmart Marketplace (seller account + API keys from Seller Center > Developer Portal). No monthly fee."""
     name, kind, keys = "walmart", "marketplace", ["WALMART_CLIENT_ID", "WALMART_CLIENT_SECRET"]
@@ -564,7 +568,8 @@ class Walmart(Connector):
         lines = [{"lineNumber": str(n), "orderLineStatuses": {"orderLineStatus": [{"status": "Shipped",
                   "statusQuantity": {"unitOfMeasurement": "EACH", "amount": str(int((qty_by_line or {}).get(n, 1)))},
                   "trackingInfo": {"shipDateTime": int(__import__("time").time() * 1000), "methodCode": method,
-                                   "carrierName": {"carrier": carrier}, "trackingNumber": tracking,
+                                   "carrierName": ({"carrier": carrier} if carrier in WALMART_CARRIERS
+                                                   else {"otherCarrier": carrier}), "trackingNumber": tracking,
                                    **({"trackingURL": url} if url else {})}}]}} for n in line_ids]
         return _req("POST", self.API + f"/orders/{urllib.parse.quote(str(po))}/shipping", self._h(),
                     {"orderShipment": {"orderLines": {"orderLine": lines}}})

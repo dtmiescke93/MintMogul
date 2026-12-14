@@ -339,8 +339,21 @@ CHECKS = [duplicate_items, item_fields, price_floor, orphan_stock, store_errors,
           revenue_books, stuck_orders, store_standards, repeated_tasks, failing_jobs]
 
 
+_RUNNING = __import__("threading").Lock()
+
+
 def tick(db, stores=None):
-    """Run every check; one failing check never stops the others. -> {check: {found, fixed, asked, detail}}"""
+    """Run every check; one failing check never stops the others. -> {check: {found, fixed, asked, detail}}
+    One run at a time: a run asked for while one is going (the sales thread vs. Settings > Self-check) -> {busy: True}."""
+    if not _RUNNING.acquire(blocking=False):
+        return {"busy": True}
+    try:
+        return _tick(db, stores)
+    finally:
+        _RUNNING.release()
+
+
+def _tick(db, stores=None):
     from . import fulfill, stock
     fulfill.ensure(db)
     stock.ensure(db)

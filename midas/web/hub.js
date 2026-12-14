@@ -584,7 +584,7 @@ function rulesPanel(r) {
 function wireRules() {
   const d = $("#dcrun"); if (d) d.onclick = async () => { d.disabled = true; d.textContent = "Checking…";
     const r = await api("api/hub/selfcheck", {}).catch(e => ({ error: e.message }));
-    if (r.error) toast(r.error); else { const v = Object.values(r.out); const f = v.reduce((a, x) => a + x.fixed, 0), q = v.reduce((a, x) => a + x.asked, 0);
+    if (r.error) toast(r.error); else if (r.out && r.out.busy) toast("A self-check is already running; its results show here in a moment"); else { const v = Object.values(r.out); const f = v.reduce((a, x) => a + x.fixed, 0), q = v.reduce((a, x) => a + x.asked, 0);
       toast(f || q ? `Self-check: ${f} fixed${q ? ", " + q + " for you" : ""}` : "Self-check: everything holds"); }
     CACHE.clear(); render({ quiet: true }); };
   const b = $("#rsave"); if (!b) return;

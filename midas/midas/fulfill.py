@@ -365,7 +365,7 @@ def _place_one(db, o, src, http=None, mail=None):
         return True, str(oid)
     if conf.get("order_email"):                                 # a purchase order by email from the owner's Gmail
         from . import gmail_composio
-        day0 = time.time() - (time.time() - time.timezone) % 86400
+        day0 = time.time() - 86400                          # Gmail's limit is a rolling 24 hours, not a calendar day
         sent_today = dict(db.one("SELECT COUNT(*) n FROM orders WHERE placed_ts>=? AND supplier_order LIKE 'NV-%'", (day0,)))["n"]
         if sent_today >= EMAIL_DAILY_MAX:
             return False, f"today's {EMAIL_DAILY_MAX} order emails are sent (Gmail's daily limit); it goes out tomorrow"

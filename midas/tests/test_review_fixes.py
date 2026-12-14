@@ -311,3 +311,59 @@ def test_the_order_window_reaches_back_to_the_oldest_open_order(tmp_path):
             return []
     fulfill.intake(db, stores={"walmart": W([])})
     assert seen and seen[0] <= time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(old))
+
+
+# ---- minor: Gmail's 500/day sending limit is a rolling 24 hours, not a calendar day
+def test_the_po_email_cap_counts_the_last_24_hours(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.remember_stock(db, {"A": [{"upc": UPC, "stock": 50, "cost": 5, "ship": 3}]})
+    fulfill.ensure(db)
+    now = time.time()
+    yesterday_evening = now - (now - time.timezone) % 86400 - 60   # 23:59 yesterday (server clock): within 24 h
+    with db.lock:
+        db.conn.executemany("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, supplier, "
+                            "supplier_order, placed_ts, created, updated) VALUES ('walmart', ?, '1', ?, 'x', 1, 20, 'shipped', "
+                            "'A', ?, ?, ?, ?)", [(f"X{i}", UPC, f"NV-{i}", yesterday_evening, yesterday_evening, yesterday_evening)
+                                                 for i in range(fulfill.EMAIL_DAILY_MAX)])
+        db.conn.commit()
+    mails = []
+    fulfill.tick(db, stores={"walmart": Store([line(1)])}, mail=lambda *a: (mails.append(a) or (True, "x")),
+                 search=lambda *a: (False, None))
+    assert mails == []
+
+
+# ---- minor: Walmart refuses carrier "Other" unless it's sent as otherCarrier
+def test_walmart_gets_an_unlisted_carrier_as_other_carrier(monkeypatch):
+    from midas import connectors
+    sent = []
+    monkeypatch.setattr(connectors, "_req", lambda m, u, h, body=None, *a, **k: sent.append(body) or {})
+    wm = connectors.Walmart.__new__(connectors.Walmart)
+    monkeypatch.setattr(wm, "_h", lambda: {}, raising=False)
+    wm.ship("PO1", ["1"], "Veho", "VH1234567890123", url="https://track.shipveho.com/VH1234567890123")
+    wm.ship("PO2", ["1"], "UPS", "1Z999AA10123456784")
+    cn = [b["orderShipment"]["orderLines"]["orderLine"][0]["orderLineStatuses"]["orderLineStatus"][0]["trackingInfo"]["carrierName"]
+          for b in sent]
+    assert cn == [{"otherCarrier": "Veho"}, {"carrier": "UPS"}]
+
+
+# ---- minor: the self-check now has its own thread too; a manual run at the same moment must not overlap it
+def test_the_self_check_never_runs_twice_at_once(tmp_path, monkeypatch):
+    import threading
+    from midas import doctor
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    inside, release = threading.Event(), threading.Event()
+    orig = doctor.CHECKS[0]
+
+    def slow(run, *a, **k):
+        inside.set()
+        release.wait(5)
+        return orig(run, *a, **k)
+    slow.__name__ = orig.__name__
+    monkeypatch.setattr(doctor, "CHECKS", [slow] + list(doctor.CHECKS[1:]))
+    t = threading.Thread(target=doctor.tick, args=(db,), kwargs={"stores": {}})
+    t.start()
+    inside.wait(5)
+    second = doctor.tick(db, stores={})
+    release.set()
+    t.join(10)
+    assert second.get("busy") is True
