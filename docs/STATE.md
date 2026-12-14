@@ -223,3 +223,30 @@ AI update); Amazon Associates Operating Agreement; CAN-SPAM; MAP practice.
   setting keeps only the last 500 for older readers). fulfill.track does one Gmail search per pass for replies newer
   than BATCH_DAYS (3) and per-order searches only for older orders. Walmart lines partly cancelled ship the open units.
   tests/e2e_cycle.py runs the whole selling cycle against fakes (test_e2e.py).
+
+## Independent code review + fixes (2026-12-13, Superpowers plugin)
+An independent reviewer (fresh agent, no session history) reviewed the selling code; each finding was checked
+against the code, then fixed test-first (midas/tests/test_review_fixes.py, one test per finding).
+- Store counts: stores lower their own count on a sale; intake mirrors that in store_qty and stock.check records a
+  lower read-back, so the next push tops the store back up (before: a steady seller drained to 0).
+- Distributor replies: DECLINE words are only clear refusals; DELAY words (back order, ships on, ETA) keep the order
+  with that distributor and ask the owner once. A real decline emails "CANCEL purchase order NV-x" to that
+  distributor before the line goes to the next one. API "backordered" asks the owner.
+- Tracking: fulfill._mine keeps only email text tied to exactly one NV-ref (a line naming one order inside a summary
+  email); no whole-result JSON fallback. A full Gmail batch (200) -> orders not in it get their own search.
+- fulfill.owner_action(db, id, tracking|retry|handled) is the one implementation for the app and the assistant.
+  Retry only from new/problem. Handled sets orders.handled=1 (self-check leaves it alone); refused while placing.
+- orders.sending = distributor a send is in flight to; a crash mid-send -> problem with that supplier, and a buyer
+  cancel then emails that distributor.
+- eBay cancelState: CANCELED = cancelled; any open request (IN_PROGRESS) = cancel_requested: not ordered for 6 h,
+  owner asked to accept it on eBay.
+- owner_price items: cost_guard and the loss guard tell the owner but never change or pause his price.
+- Revenue reversal: Walmart/eBay sales record per-line booked amounts (sales_sync.sales_lines); a cancelled line comes
+  out at its booked amount, and a line never booked takes nothing out. Amazon (order totals only) uses the line price.
+- PO ship-by date is the US Central day. Gmail PO cap counts the last 24 hours. Walmart gets carriers outside
+  connectors.WALMART_CARRIERS as otherCarrier.
+- Engine: orders + stock (5 min) and self-check (15 min) run on their own thread "midas-sales" (Engine.sales_pass),
+  never behind the long main cycle; watchdog restarts it. doctor.tick runs one at a time ({busy: true} otherwise).
+- Amazon intake passes known saved orders (no per-order address/items calls again; their cancellations still seen).
+  The intake window reaches back to the oldest open order (max 90 days).
+- Tests can't reach the internet through a loopback proxy (conftest drops proxy env vars).
