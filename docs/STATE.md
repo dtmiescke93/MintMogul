@@ -250,3 +250,14 @@ against the code, then fixed test-first (midas/tests/test_review_fixes.py, one t
 - Amazon intake passes known saved orders (no per-order address/items calls again; their cancellations still seen).
   The intake window reaches back to the oldest open order (max 90 days).
 - Tests can't reach the internet through a loopback proxy (conftest drops proxy env vars).
+- Second/third review rounds (same reviewer, then re-checked): replies count only from the current distributor
+  (same address or same non-freemail domain; unknown sender kept) and after placed_ts; a decline reroutes only if
+  the cancel email sent (else problem + ask, that distributor added to tried); DELAY only backorder/delayed words,
+  1 h recheck; handled refuses cancelled/placing atomically; Amazon intake passes every saved order with only its
+  open line ids (stubs come back for re-checks); stock.push runs one at a time (stock._PUSH) and never takes the
+  listing lock except a 5 s try for the shown qty; loss pauses go through stock.pause_for_loss (pending list
+  honored at once, stock.is_paused, owner un-pause calls stock.unpause); cost_guard/doctor price pass wait at most
+  5 s for restock._LOCK. Lock order: restock._LOCK -> stock._PUSH; _SALES non-blocking; db.lock holds SQL only.
+- Open (noted, fail-safe): per-supplier reply_domains (a distributor replying from another domain waits; tracking
+  late); API status "failed" reroutes without a cancel; Composio Gmail field names (sender, messageTimestamp)
+  unverified: check one live search result.
