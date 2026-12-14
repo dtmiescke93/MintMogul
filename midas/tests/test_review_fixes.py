@@ -293,7 +293,7 @@ def test_amazon_orders_already_saved_are_not_fetched_again(monkeypatch):
     monkeypatch.setattr(az, "_h", lambda: {}, raising=False)
     out = az.open_orders("2026-12-01T00:00:00Z", known={"A1": ["i1"], "A2": ["i2"]})
     assert len(calls) == 1                                    # just the list: nothing per saved order
-    assert [(o["order_id"], o["line_id"], o["cancelled"]) for o in out] == [("A2", "i2", True)]   # its cancel still seen
+    assert [(o["order_id"], o["line_id"], o["cancelled"]) for o in out] == [("A1", "i1", False), ("A2", "i2", True)]
 
 
 # ---- I13: an order still open after 14 days fell out of the window, so its cancellation was never seen
@@ -367,3 +367,139 @@ def test_the_self_check_never_runs_twice_at_once(tmp_path, monkeypatch):
     release.set()
     t.join(10)
     assert second.get("busy") is True
+
+
+# ======== second review (2026-12-13) ========
+def _rerouted(tmp_path):
+    """NV-1 went to A, A said out of stock, it's now with B."""
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}, {"name": "B", "order_email": "po@b.com"},
+                          {"name": "C", "order_email": "po@c.com"}])
+    fulfill.remember_stock(db, {"A": [{"upc": UPC, "stock": 50, "cost": 5, "ship": 3}],
+                                "B": [{"upc": UPC, "stock": 50, "cost": 6, "ship": 3}],
+                                "C": [{"upc": UPC, "stock": 50, "cost": 7, "ship": 3}]})
+    wm = Store([line(1)])
+    fulfill.tick(db, stores={"walmart": wm}, mail=lambda *a: (True, "x"), search=lambda *a: (False, None))
+    db.x("UPDATE orders SET next_try=0")
+    no = {"messages": [{"subject": "Re: Purchase order NV-1", "sender": "Sales <po@a.com>", "messageText": "Sorry, out of stock."}]}
+    fulfill.tick(db, stores={"walmart": wm}, mail=lambda *a: (True, "x"), search=lambda *a: (True, no))
+    assert db.one("SELECT supplier FROM orders")["supplier"] == "B"
+    db.x("UPDATE orders SET next_try=0")
+    return db, wm, no
+
+
+def test_an_old_decline_from_the_first_distributor_never_cancels_the_next_one(tmp_path):
+    db, wm, no = _rerouted(tmp_path)
+    mails = []
+    fulfill.tick(db, stores={"walmart": wm}, mail=lambda to, s, b: (mails.append((to, s)) or (True, "x")),
+                 search=lambda *a: (True, no))                 # Gmail still finds A's old reply
+    assert db.one("SELECT supplier FROM orders")["supplier"] == "B" and mails == []
+
+
+def test_a_reply_from_before_the_order_was_placed_is_ignored(tmp_path):
+    db, wm, _ = _rerouted(tmp_path)
+    old = {"messages": [{"subject": "Re: NV-1", "messageTimestamp": "2020-01-01T00:00:00Z", "messageText": "UPS 1Z999AA10123456784"}]}
+    fulfill.track(db, search=lambda *a: (True, old))
+    assert db.one("SELECT tracking FROM orders")["tracking"] is None
+
+
+def test_no_reroute_when_the_cancel_to_the_first_distributor_didnt_send(tmp_path):
+    db, wm = _placed(tmp_path)
+    reply = {"messages": [{"subject": "Re: Purchase order NV-1", "messageText": "Sorry, this item is out of stock."}]}
+    mails = []
+
+    def mail(to, subj, body):
+        mails.append(to)
+        return (False, "gmail down") if subj.startswith("CANCEL") else (True, "x")
+    fulfill.tick(db, stores={"walmart": wm}, mail=mail, search=lambda *a: (True, reply))
+    o = db.one("SELECT * FROM orders")
+    assert o["status"] == "problem" and o["supplier"] == "A" and "po@b.com" not in mails
+    assert any("cancel" in t["title"].lower() for t in db.get_setting("_human_tasks"))
+
+
+def test_a_normal_ships_on_reply_is_not_a_delay(tmp_path):
+    db, wm = _placed(tmp_path)
+    ack = {"messages": [{"subject": "Re: Purchase order NV-1", "messageText": "Got it, it ships on Monday. Our meta team says hi."}]}
+    fulfill.tick(db, stores={"walmart": wm}, mail=lambda *a: (True, "x"), search=lambda *a: (True, ack))
+    assert not db.get_setting("_human_tasks")
+    assert db.one("SELECT next_try FROM orders")["next_try"] - time.time() < 2 * 3600
+
+
+def test_handled_refuses_cancelled_lines_and_lines_being_placed(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.ensure(db)
+    for st in ("cancelled", "placing"):
+        db.x("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, created, updated) "
+             "VALUES ('walmart', ?, '1', ?, 'x', 1, 20, ?, ?, ?)", (st, UPC, st, time.time(), time.time()))
+    assert "error" in fulfill.owner_action(db, 1, "handled") and "error" in fulfill.owner_action(db, 2, "handled")
+    assert [r["status"] for r in db.q("SELECT status FROM orders ORDER BY id")] == ["cancelled", "placing"]
+
+
+def test_saved_amazon_orders_still_come_back_so_unshipped_ones_are_rechecked(monkeypatch):
+    from midas import connectors
+    monkeypatch.setattr(connectors, "_req", lambda m, url, *a, **k: {"payload": {"Orders": [
+        {"AmazonOrderId": "A1", "OrderStatus": "Unshipped"}]}} if "/orders/v0/orders?" in url else {"payload": {}})
+    az = connectors.AmazonSP.__new__(connectors.AmazonSP)
+    monkeypatch.setattr(az, "_h", lambda: {}, raising=False)
+    out = az.open_orders("2026-12-01T00:00:00Z", known={"A1": ["i1"]})
+    assert [(o["order_id"], o["line_id"], o["cancelled"]) for o in out] == [("A1", "i1", False)]
+
+
+def test_a_buyer_cancel_during_a_send_reaches_that_distributor(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.ensure(db)
+    db.x("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, sending, created, updated) "
+         "VALUES ('walmart', 'P1', '1', ?, 'x', 1, 20, 'placing', 'A', ?, ?)", (UPC, time.time(), time.time()))
+    sent = []
+    import midas.gmail_composio as g
+    orig = g.send
+    g.send = lambda to, subj, body="", **k: (sent.append(to) or (True, "x"))
+    try:
+        fulfill._store_cancelled(db, dict(db.one("SELECT * FROM orders")))
+    finally:
+        g.send = orig
+    assert sent == ["po@a.com"]
+
+
+def test_stock_reaches_the_stores_while_a_slow_listing_job_holds_the_lock(tmp_path):
+    import threading
+    from midas import restock
+    db, wm = _one_item(tmp_path), SellingStore()
+    held, done = threading.Event(), threading.Event()
+
+    def slow_job():
+        with restock._LOCK:
+            held.set()
+            done.wait(30)
+    threading.Thread(target=slow_job, daemon=True).start()
+    held.wait(5)
+    t0 = time.time()
+    try:
+        stock.push(db, stores={"walmart": wm})
+    finally:
+        done.set()
+    assert wm.qty.get(f"rs-{UPC}") == 10 and time.time() - t0 < 15
+
+
+def test_a_loss_pauses_the_item_even_while_the_lock_is_busy(tmp_path):
+    import threading
+    from midas import restock
+    db, wm = _one_item(tmp_path), SellingStore()
+    stock.push(db, stores={"walmart": wm})
+    held, done = threading.Event(), threading.Event()
+
+    def slow_job():
+        with restock._LOCK:
+            held.set()
+            done.wait(30)
+    threading.Thread(target=slow_job, daemon=True).start()
+    held.wait(5)
+    t0 = time.time()
+    try:
+        fulfill._guard_profit(db, {"id": 1, "channel": "walmart", "order_id": "P1", "upc": UPC, "price": 10.0, "title": "Mug"},
+                              11.0, stores={"walmart": wm})
+        stock.push(db, stores={"walmart": wm})
+        assert wm.qty[f"rs-{UPC}"] == 0 and time.time() - t0 < 15   # paused at once, before the flag reaches the list
+    finally:
+        done.set()
+    stock.push(db, stores={"walmart": wm})                    # lock free again: the pause is written into the list
+    assert db.get_setting("restock_targets")[0].get("loss_paused") and wm.qty[f"rs-{UPC}"] == 0

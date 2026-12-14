@@ -943,9 +943,8 @@ class AmazonSP(Connector):
                 if o.get("FulfillmentChannel") == "AFN":
                     continue                     # Amazon ships these itself
                 cancelled = o.get("OrderStatus") == "Canceled"
-                if oid in known:
-                    if cancelled:
-                        out += [{"channel": "amazon", "order_id": oid, "line_id": li, "cancelled": True} for li in known[oid]]
+                if oid in known:                 # saved already: just its lines (cancelled, or still unshipped)
+                    out += [{"channel": "amazon", "order_id": oid, "line_id": li, "cancelled": cancelled} for li in known[oid]]
                     continue
                 addr = {}
                 if not cancelled:

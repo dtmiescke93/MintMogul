@@ -106,6 +106,9 @@ class SkillContext:
         return llm.ask(prompt)
 
 
+_SALES = threading.Lock()   # orders/stock/self-check: one run at a time, whoever starts it
+
+
 class Engine:
     def __init__(self, db=None, lab=False, seed=None, overrides=None):
         self.db = db or get_db()
@@ -147,14 +150,19 @@ class Engine:
         and only this thread runs them, so they never run twice at once."""
         if self.lab or self.paused:
             return
-        db, g = self.db, (lambda name, fn, *a: selfheal.guard(self.db, name, fn, *a, lab=self.lab))
-        from . import doctor, fulfill, stock
-        if self._due("orders", 5 * 60):
-            g("orders", fulfill.tick, db)
-        if self._due("stock", 5 * 60):                       # due feeds (5 min when an item is sold out) -> every store
-            g("stock", stock.tick, db)
-        if self._due("doctor", 15 * 60):                     # self-check: every selling rule, safe fixes made
-            g("doctor", doctor.tick, db)
+        if not _SALES.acquire(blocking=False):               # already running (its thread, or a manual tick): skip
+            return
+        try:
+            db, g = self.db, (lambda name, fn, *a: selfheal.guard(self.db, name, fn, *a, lab=self.lab))
+            from . import doctor, fulfill, stock
+            if self._due("orders", 5 * 60):
+                g("orders", fulfill.tick, db)
+            if self._due("stock", 5 * 60):                   # due feeds (5 min when an item is sold out) -> every store
+                g("stock", stock.tick, db)
+            if self._due("doctor", 15 * 60):                 # self-check: every selling rule, safe fixes made
+                g("doctor", doctor.tick, db)
+        finally:
+            _SALES.release()
 
     def _sales_loop(self):
         while self.running:
@@ -226,9 +234,12 @@ class Engine:
         if not self.lock.acquire(blocking=False):
             return False   # a cycle is already running: never double-run
         try:
-            return self._tick()
+            out = self._tick()
         finally:
             self.lock.release()
+        if not (getattr(self, "_sales", None) and self._sales.is_alive()):
+            self.sales_pass()          # a manual run (run.py --cycles, Run now) with no sales thread still does orders
+        return out
 
     def _tick(self):
         db, g = self.db, (lambda name, fn, *a: selfheal.guard(self.db, name, fn, *a, lab=self.lab))

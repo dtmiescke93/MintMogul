@@ -277,6 +277,7 @@ def plan(db, targets=None, upcs=None, now=None):
     targets = targets if targets is not None else (db.get_setting("restock_targets") or [])
     upcs = {str(u) for u in upcs} if upcs is not None else None
     out = []
+    paused = set(db.get_setting(PENDING_PAUSE) or [])
     for t in targets:
         if upcs is not None and str(t.get("upc")) not in upcs:
             continue
@@ -284,7 +285,7 @@ def plan(db, targets=None, upcs=None, now=None):
         if not chans:
             continue
         want, d = shares(db, t["upc"], chans, cap_for(db, t["upc"]), now)
-        if t.get("loss_paused"):
+        if t.get("loss_paused") or str(t["upc"]) in paused:
             want, why = {c: 0 for c in chans}, "paused: last sale lost money"
         else:
             why = "" if any(want.values()) else ("no distributor stock" if not d["best"] else
@@ -307,12 +308,48 @@ def _stores(stores=None):
     return out
 
 
-def push(db, upcs=None, stores=None, force=False):
-    """Every store shows exactly what we planned. Only changes are sent, lowering first. -> {"lowered", "raised", "failed"}"""
+LOCK_WAIT = 5            # seconds the sales jobs wait for the target-list lock (listing jobs can hold it for minutes)
+PENDING_PAUSE = "_loss_pause_pending"   # UPCs paused for a loss, not yet written into the target list
+
+
+def pause_for_loss(db, upc):
+    """Stop selling an item now (its last sale lost money). Takes effect at once in every plan, even while a slow
+    listing job holds the target list; the flag goes into the list as soon as the lock is free."""
+    with db.lock:
+        p = db.get_setting(PENDING_PAUSE) or []
+        if str(upc) not in p:
+            db.set_setting(PENDING_PAUSE, p + [str(upc)])
+    with_targets(db, lambda t: None)
+
+
+def with_targets(db, fn, wait=LOCK_WAIT):
+    """Change the target list under its lock, waiting at most `wait` seconds (never minutes behind a listing job).
+    Pending loss pauses are written in on the way. -> True if done, False if the lock stayed busy."""
     from . import restock
+    if not restock._LOCK.acquire(timeout=wait):
+        return False
+    try:
+        targets = db.get_setting("restock_targets") or []
+        with db.lock:
+            pend = set(db.get_setting(PENDING_PAUSE) or [])
+            for t in targets:
+                if str(t.get("upc")) in pend:
+                    t["loss_paused"] = True
+            fn(targets)
+            db.set_setting("restock_targets", targets)
+            if pend:
+                db.set_setting(PENDING_PAUSE, [u for u in (db.get_setting(PENDING_PAUSE) or []) if u not in pend])
+        return True
+    finally:
+        restock._LOCK.release()
+
+
+def push(db, upcs=None, stores=None, force=False):
+    """Every store shows exactly what we planned. Only changes are sent, lowering first. -> {"lowered", "raised", "failed"}
+    Never waits behind a listing job: the stores are updated without the target-list lock; only the shown quantity is
+    written back to the list, and that is skipped (next push) if the lock is busy."""
     ensure(db)
-    with restock._LOCK:                       # one writer of the target list at a time
-        return _push(db, upcs, stores, force)
+    return _push(db, upcs, stores, force)
 
 
 def _push(db, upcs, stores, force):
@@ -321,7 +358,7 @@ def _push(db, upcs, stores, force):
     stores = _stores(stores)
     targets = db.get_setting("restock_targets") or []
     have = {(r["upc"], r["channel"]): dict(r) for r in db.q("SELECT * FROM store_qty")}
-    changes = []
+    changes, shown = [], {}
     for p in plan(db, targets, upcs):
         for ch, q in p["want"].items():
             if ch not in stores:
@@ -329,7 +366,7 @@ def _push(db, upcs, stores, force):
             cur = have.get((p["upc"], ch))
             if force or not cur or cur["qty"] != q or cur.get("err"):
                 changes.append((q >= ((cur or {}).get("qty") or 0), p, ch, q))
-        p["t"]["qty"] = p["want"].get("walmart", max(p["want"].values() or [0]))   # what restock shows
+        shown[p["upc"]] = p["want"].get("walmart", max(p["want"].values() or [0]))   # what restock shows
     changes.sort(key=lambda c: c[0])                   # lowering (False) before raising
     res, now = {"lowered": 0, "raised": 0, "failed": 0}, time.time()
     ebay_rows = []
@@ -361,7 +398,11 @@ def _push(db, upcs, stores, force):
             for _, p, q in ebay_rows:
                 _saved(db, p["upc"], "ebay", (have.get((p["upc"], "ebay")) or {}).get("qty"), now, str(e)[:150])
             res["failed"] += len(ebay_rows)
-    db.set_setting("restock_targets", targets)
+    def _shown(ts):
+        for t in ts:
+            if str(t.get("upc")) in shown:
+                t["qty"] = shown[str(t.get("upc"))]
+    with_targets(db, _shown)
     if res["failed"]:
         db.log("warn", "stock", f"{res['failed']} store stock updates failed; retrying next run")
     elif res["lowered"] or res["raised"]:
@@ -483,8 +524,13 @@ def tick(db, stores=None, feeds=None, now=None):
     now = now or time.time()
     out = {"feeds": refresh(db, feeds, due_only=True)}
     from . import restock
-    with restock._LOCK:
-        out["prices"] = cost_guard(db, stores)          # before stock goes up: never sell under the new cost
+    if restock._LOCK.acquire(timeout=LOCK_WAIT):
+        try:
+            out["prices"] = cost_guard(db, stores)      # before stock goes up: never sell under the new cost
+        finally:
+            restock._LOCK.release()
+    else:
+        out["prices"] = {"skipped": "a listing job is busy; next pass"}
     out["push"] = push(db, stores=stores)
     if now - float(db.get_setting("_stock_check_ts") or 0) >= CHECK_EVERY:
         out["check"] = check(db, stores)
