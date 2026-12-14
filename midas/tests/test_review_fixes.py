@@ -503,3 +503,75 @@ def test_a_loss_pauses_the_item_even_while_the_lock_is_busy(tmp_path):
         done.set()
     stock.push(db, stores={"walmart": wm})                    # lock free again: the pause is written into the list
     assert db.get_setting("restock_targets")[0].get("loss_paused") and wm.qty[f"rs-{UPC}"] == 0
+
+
+# ======== third review (2026-12-13) ========
+def test_a_slow_older_push_never_overwrites_a_newer_lowering(tmp_path):
+    import threading
+    db = _one_item(tmp_path)
+    go, inside = threading.Event(), threading.Event()
+
+    class Slow(SellingStore):
+        def set_inventory(self, sku, q):
+            if q > 0 and not inside.is_set():
+                inside.set()
+                go.wait(10)                        # the old push's raise is still on its way to the store
+            self.qty[sku] = q
+    wm = Slow()
+    a = threading.Thread(target=stock.push, args=(db,), kwargs={"stores": {"walmart": wm}})
+    a.start()
+    inside.wait(5)
+    stock.refresh(db, {"A": [{"upc": UPC, "stock": 0, "cost": 8, "ship": 3}]})   # distributor sold out meanwhile
+    b = threading.Thread(target=stock.push, args=(db,), kwargs={"stores": {"walmart": wm}})
+    b.start()
+    time.sleep(0.5)
+    go.set()
+    a.join(10)
+    b.join(10)
+    assert wm.qty[f"rs-{UPC}"] == 0
+
+
+def test_the_owner_putting_an_item_back_on_sale_clears_a_pending_loss_pause(tmp_path, monkeypatch):
+    import threading
+    from midas import agent, restock
+    db, wm = _one_item(tmp_path), SellingStore()
+    monkeypatch.setattr(agent, "get_db", lambda: db)
+    held, done = threading.Event(), threading.Event()
+
+    def slow_job():
+        with restock._LOCK:
+            held.set()
+            done.wait(30)
+    threading.Thread(target=slow_job, daemon=True).start()
+    held.wait(5)
+    stock.pause_for_loss(db, UPC)                  # the lock is busy: the pause waits in the pending list
+    done.set()
+    time.sleep(0.2)
+    agent.t_owner("listing", id=UPC)               # the owner: back on sale
+    stock.push(db, stores={"walmart": wm})
+    assert wm.qty[f"rs-{UPC}"] > 0 and not db.get_setting(stock.PENDING_PAUSE)
+    assert not db.get_setting("restock_targets")[0].get("loss_paused")
+
+
+def test_saved_amazon_lines_that_already_shipped_are_not_rechecked(tmp_path):
+    db = setup(tmp_path, [{"name": "A", "order_email": "po@a.com"}])
+    fulfill.ensure(db)
+    for ln, st in (("i1", "confirmed"), ("i2", "ordered")):
+        db.x("INSERT INTO orders(channel, order_id, line_id, upc, title, qty, price, status, created, updated) "
+             "VALUES ('amazon', 'A1', ?, ?, 'x', 1, 20, ?, ?, ?)", (ln, UPC, st, time.time(), time.time()))
+    got = []
+
+    class AZ:
+        def open_orders(self, since, known=None):
+            got.append(known)
+            return []
+    fulfill.intake(db, stores={"amazon": AZ()})
+    assert got == [{"A1": ["i2"]}]                 # A1 is known (not fetched again); only its open line comes back
+
+
+def test_try_again_after_a_failed_cancel_never_goes_back_to_the_same_distributor(tmp_path):
+    db, wm = _placed(tmp_path)
+    reply = {"messages": [{"subject": "Re: Purchase order NV-1", "messageText": "Sorry, this item is out of stock."}]}
+    fulfill.tick(db, stores={"walmart": wm}, mail=lambda to, s, b: (False, "down") if s.startswith("CANCEL") else (True, "x"),
+                 search=lambda *a: (True, reply))
+    assert "A" in (db.one("SELECT tried FROM orders")["tried"] or "").split("|")

@@ -151,9 +151,11 @@ def intake(db, stores=None, since_days=14):
         try:
             if ch == "amazon":                  # saved orders aren't fetched again (Amazon's tight per-order limits)
                 known = {}
-                for r in db.q("SELECT order_id, line_id FROM orders WHERE channel='amazon' AND created>?",
+                for r in db.q("SELECT order_id, line_id, status FROM orders WHERE channel='amazon' AND created>?",
                               (time.time() - 100 * 86400,)):
-                    known.setdefault(r["order_id"], []).append(r["line_id"])
+                    lines_ = known.setdefault(r["order_id"], [])      # known even when every line is done
+                    if r["status"] not in ("confirmed", "shipped", "cancelled"):
+                        lines_.append(r["line_id"])                   # only open lines come back for re-checks
                 lines = c.open_orders(since, known=known)
             else:
                 lines = c.open_orders(since)
@@ -666,8 +668,10 @@ def _declined(db, o, why, mail=None, cancel=True):
                 ok = False
         if not ok:
             stock.out_of_stock(db, o["upc"], o["supplier"], why[:120])
-            db.x("UPDATE orders SET status='problem', note=?, updated=? WHERE id=?",
-                 (f"{o['supplier']} can't ship it ({why[:60]}); the cancel to them didn't send", time.time(), o["id"]))
+            tried = [x for x in (o.get("tried") or "").split("|") if x] + [o["supplier"]]   # Try again skips them
+            db.x("UPDATE orders SET status='problem', tried=?, note=?, updated=? WHERE id=?",
+                 ("|".join(tried), f"{o['supplier']} can't ship it ({why[:60]}); the cancel to them didn't send",
+                  time.time(), o["id"]))
             _ask(db, o, f"{o['supplier']} can't ship NV-{o['id']} ({why[:50]}) and MIDAS couldn't send them a cancel. "
                         f"Cancel it with them, then press Try again on the order to send it to the next distributor.")
             return

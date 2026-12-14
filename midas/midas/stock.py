@@ -344,12 +344,27 @@ def with_targets(db, fn, wait=LOCK_WAIT):
         restock._LOCK.release()
 
 
+_PUSH = __import__("threading").RLock()   # one push at a time: an older plan's raise can never land after a newer lowering
+
+
+def is_paused(db, t):
+    """Kept at 0 for a loss: flagged in the list, or paused moments ago and not written in yet."""
+    return bool(t.get("loss_paused")) or str(t.get("upc")) in set(db.get_setting(PENDING_PAUSE) or [])
+
+
+def unpause(db, upc):
+    """The owner put it back on sale: drop a pending loss pause too (call while holding the target-list lock)."""
+    with db.lock:
+        db.set_setting(PENDING_PAUSE, [u for u in (db.get_setting(PENDING_PAUSE) or []) if u != str(upc)])
+
+
 def push(db, upcs=None, stores=None, force=False):
     """Every store shows exactly what we planned. Only changes are sent, lowering first. -> {"lowered", "raised", "failed"}
     Never waits behind a listing job: the stores are updated without the target-list lock; only the shown quantity is
     written back to the list, and that is skipped (next push) if the lock is busy."""
     ensure(db)
-    return _push(db, upcs, stores, force)
+    with _PUSH:                                # only store calls happen under it (no listing job ever holds it)
+        return _push(db, upcs, stores, force)
 
 
 def _push(db, upcs, stores, force):

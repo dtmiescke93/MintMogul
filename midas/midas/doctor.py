@@ -116,13 +116,17 @@ def item_fields(run):
 
 def price_floor(run, stores=None):
     from . import restock, stock
-    with restock._LOCK:
+    if not restock._LOCK.acquire(timeout=stock.LOCK_WAIT):     # a listing job holds it: next run (15 min)
+        return
+    try:
         r = stock.cost_guard(run.db, stores)
+    finally:
+        restock._LOCK.release()
     if r["raised"]:
         run.note("price_floor", fixed=r["raised"], detail=f"{r['raised']} raised to their minimum")
     low = [t for t in run.db.get_setting("restock_targets") or []
            if t.get("status") == "listed" and t.get("floor") and float(t.get("price") or 0) < float(t["floor"]) - 0.01
-           and not t.get("loss_paused") and not t.get("owner_price")]
+           and not stock.is_paused(run.db, t) and not t.get("owner_price")]
     for t in low:                                      # cost_guard only acts on cost changes: catch any other gap
         wm = (stores or {}).get("walmart") if stores is not None else stock._stores().get("walmart")
         try:
@@ -147,7 +151,7 @@ def orphan_stock(run, stores=None):
     stock.ensure(run.db)
     stores = stock._stores(stores)
     planned = {(p["upc"], ch) for p in stock.plan(run.db) for ch in p["want"]}
-    paused = {str(t["upc"]) for t in run.db.get_setting("restock_targets") or [] if t.get("loss_paused")}
+    paused = {str(t["upc"]) for t in run.db.get_setting("restock_targets") or [] if stock.is_paused(run.db, t)}
     for r in run.db.q("SELECT * FROM store_qty WHERE qty>0"):
         r = dict(r)
         key = (r["upc"], r["channel"])

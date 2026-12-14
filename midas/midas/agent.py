@@ -103,6 +103,8 @@ def t_owner(action="settings", id="", price=None, key="", value=None, **_):
                 if wm and wm.configured():
                     wm.set_price(t["sku"], t["price"])
             t.pop("loss_paused", None)
+            from . import stock
+            stock.unpause(db, t.get("upc"))
             t["owner_price"] = bool(t.get("floor") and t["price"] < t["floor"])   # the self-check won't undo it
             db.set_setting("restock_targets", q)
             restock._push_others(db, [t])
