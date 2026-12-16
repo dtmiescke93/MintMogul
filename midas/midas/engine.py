@@ -106,6 +106,11 @@ class SkillContext:
         return llm.ask(prompt)
 
 
+def _bg(g, name, fn, *a):
+    """Run a slow job on its own thread (each hunter has its own one-at-a-time lock)."""
+    threading.Thread(target=g, args=(name, fn) + a, daemon=True, name=f"midas-{name}").start()
+
+
 _SALES = threading.Lock()   # orders/stock/self-check: one run at a time, whoever starts it
 
 
@@ -320,10 +325,10 @@ class Engine:
                 g("scorecard", scorecard.send, db)
             if self._slot("ad_spy", (8,)):                 # 8 am: products competitors keep advertising -> demand proof
                 from . import ad_spy
-                g("ad_spy", ad_spy.tick, db)
+                _bg(g, "ad_spy", ad_spy.tick, db)           # own thread: long Apify runs never hold up this cycle
             if self._slot("reddit_hunter", (10, 20)):      # 10 am + 8 pm: people asking to buy what we carry
                 from . import reddit_hunter
-                g("reddit_hunter", reddit_hunter.tick, db)
+                _bg(g, "reddit_hunter", reddit_hunter.tick, db)
             if self._slot("market_intel", (4,)):           # 4 am: trends + competitors + analyst agent (feeds hunter & scouts)
                 from . import market_intel
                 g("market_intel", market_intel.run, db)

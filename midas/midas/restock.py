@@ -287,6 +287,9 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append("not on Walmart (a new page needs full item setup; skipped here)")
     kind, reason = "restock", "Walmart page out of stock; supplier has it"
     ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
+    hunted = _hunt_proof(item, db)
+    if not ok_d and hunted:
+        ok_d, d_why = True, PROOF[hunted]
     if not ok_d and _research_popular(item["title"], db):
         ok_d, d_why = True, PROOF.get(_proof(item["title"], db), "research: popular, high-demand product")
     scarce = wal.get("found") and (not wal.get("in_stock") or wal.get("low_stock"))
@@ -357,6 +360,16 @@ def _research_popular(title, db):
 PROOF = {"ad_spy": "competitors keep advertising it (ad spy: long-running ads, many versions)",
          "reddit_buyers": "people keep asking to buy it on Reddit",
          "walmart_oos": "out of stock on Walmart with many good reviews"}
+
+
+def _hunt_proof(item, db):
+    """'ad_spy' / 'reddit_buyers' when a hunter proved demand for this exact UPC (never by loose words)."""
+    try:
+        from . import ad_spy
+        p = ad_spy.proven(db, item.get("upc")) if db else None
+        return p if p in PROOF else None
+    except Exception:
+        return None
 
 
 def _proof(title, db):

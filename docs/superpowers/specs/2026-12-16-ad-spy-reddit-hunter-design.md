@@ -58,3 +58,11 @@ words: what they ask for, what they'd pay, what they hate about what they have.
 - Free Apify account and its token as GitHub secret APIFY_TOKEN (deploy passes it to Fly).
 - Optional: Meta developer app token (META_AD_LIBRARY_TOKEN) for the free EU-ads source.
 - Risk accepted by the owner: Meta's and Reddit's terms forbid scraping; the platform account risk is his.
+
+## Changes after review (2026-12-16)
+- Demand proof is by exact UPC (setting hunt_proven; restock._hunt_proof), never loose word groups.
+- Ad match: 80% of the product's words and half of the words beyond the search query; winner needs a proven ad
+  (30+ days, 3+ versions, active) plus a second advertiser or a 60+ day proven ad; one advertiser counts once.
+- Reddit: buyer list matches the product type loosely; demand proof needs 3 buyer posts from 2+ subreddits in 30 days.
+- Apify: maxTotalChargeUsd per run, token in a header, timeouts kept as spent, daily cap 2x the daily share.
+- Each hunter runs on its own thread with a one-at-a-time lock; queries use whole title words.

@@ -12,12 +12,15 @@ Rebuilt clean-room from what Reddit lead tools do (keyword + intent scoring, sub
 Collected through Apify from the Fly server (owner's rule: never through GitHub or a host that bans scraping).
 """
 import re
+import threading
 import time
 
-from .ad_spy import catalog, match
+from .ad_spy import catalog, match, query_for
 
 DAY = 86400
-BUYER = 40                    # intent score that makes a post a buyer
+BUYER = 45                    # intent score that makes a post a buyer
+PROOF_POSTS, PROOF_SUBS = 3, 2  # demand proof: buyer posts in 30 days, from at least this many subreddits
+_RUN = threading.Lock()       # one run at a time (engine slot vs. Run now)
 MAX_AGE = 14                  # days
 QUERIES = 3                   # searches per run (runs at 10:00 and 20:00 Central)
 SHARE = 0.45                  # share of the daily hunt budget
@@ -32,8 +35,8 @@ POS = [(r"where (can|do|should) i (buy|get|find)", 50), (r"where to (buy|get|fin
        (r"budget", 20), (r"\bgift\b", 15), (r"\?", 10)]
 NEG = [(r"\b(selling|for sale|wts|fs:|price drop)\b", -70), (r"\b(giveaway|win a|raffle|contest)\b", -70),
        (r"^\s*(lpt|psa|til|meme)\b", -60), (r"\b(i made|i built|diy|my build)\b", -30)]
-PAIN = re.compile(r"stopped working|broke|broken|waste of money|returned it|cheaply made|fell apart|leaks?|"
-                  r"died after|don'?t buy|disappointed|piece of junk|garbage", re.I)
+PAIN = re.compile(r"stopped working|\bbroke (?:after|down|in)|broken|waste of money|returned it|cheaply made|"
+                  r"fell apart|\bleaks\b|\bleaking\b|died after|don'?t buy|disappointed|piece of junk|garbage", re.I)
 
 
 def ensure(db):
@@ -44,8 +47,9 @@ def ensure(db):
 def intent(text):
     t = str(text or "").lower()
     s = sum(w for p, w in POS if re.search(p, t)) + sum(w for p, w in NEG if re.search(p, t))
-    m = re.search(r"\$\s?(\d{2,5})", t)
-    return {"score": int(max(0, min(100, s))), "budget": float(m.group(1)) if m else None, "gift": "gift" in t}
+    m = re.search(r"\$\s?(\d{1,3}(?:,\d{3})+|\d{2,6})(?!\d)", t)
+    return {"score": int(max(0, min(100, s))), "budget": float(m.group(1).replace(",", "")) if m else None,
+            "gift": "gift" in t}
 
 
 def _ts(v):
@@ -67,25 +71,37 @@ def draft(title, budget=None):
     """A short, honest reply the owner can post: helpful first, says we sell it, no link. Generic advice that fits
     any product (lots of recent reviews, easy returns, parts or warranty), never claims about other sellers."""
     from .ad_spy import STOP
-    name = " ".join(w for w in re.findall(r"[A-Za-z][A-Za-z-]+", title)[:5] if w.lower() not in STOP).lower()
+    name = " ".join(w for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}", title)
+                    if w.lower() not in STOP and not (w.isupper() and len(w) <= 4))
+    name = " ".join(name.split()[:4]).lower() or "good one"
     art = "an" if name[:1] in "aeiou" else "a"
     b = f" Around ${budget:.0f} should get you a solid one." if budget else ""
     return (f"I'd look for {art} {name} with plenty of recent reviews, an easy return policy and a real warranty.{b} "
             f"Full disclosure: I sell these, so weigh my take with that in mind. Happy to answer questions either way.")
 
 
-def _queries(db, n=QUERIES):
-    cat = catalog(db)
-    pool = [" ".join(sorted(w, key=lambda x: -len(x))[:3]) for _, _, w in cat] + list(db.get_setting("research_focus") or [])
+def _queries(db, n=QUERIES, advance=True):
+    pool = [query_for(t) for _, t, _ in catalog(db)] + list(db.get_setting("research_focus") or [])
+    pool = [q for q in pool if q]
     if not pool:
         return []
     i = int(db.get_setting("_reddit_cursor") or 0)
-    db.set_setting("_reddit_cursor", i + n)
+    if advance:
+        db.set_setting("_reddit_cursor", i + n)
     return [TEMPLATES[(i + k) % len(TEMPLATES)].format(q=pool[(i + k) % len(pool)]) for k in range(min(n, len(pool)))]
 
 
 def tick(db, run=None, now=None):
     """Search, score, match, store, feed the picker. -> {searched, posts, buyers, pains} | {skipped: why}"""
+    if not _RUN.acquire(blocking=False):
+        return {"skipped": "already running"}
+    try:
+        return _tick(db, run, now)
+    finally:
+        _RUN.release()
+
+
+def _tick(db, run=None, now=None):
     from . import apify
     ensure(db)
     now = now or time.time()
@@ -121,10 +137,10 @@ def tick(db, run=None, now=None):
             continue                                    # seen before: done/skip stays done/skip
         text = f"{p['title']}\n{p['body']}"
         it = intent(text)
-        upc, title = match(text, cat, share=0.5)
+        upc, title = match(text, cat, share=0.5, strict=False)   # buyers name the type; proof needs 3 posts / 2 subs
         kind = "buyer" if upc and it["score"] >= BUYER else None
         if PAIN.search(text):
-            pu, _ = match(text, cat, share=0.33)
+            pu, _ = match(text, cat, share=0.33, strict=False)
             if pu:
                 kind = kind or "pain"
                 lst = pains.setdefault(pu, [])
@@ -145,17 +161,22 @@ def tick(db, run=None, now=None):
 
 
 def _demand(db, now):
-    cat = {u: w for u, _, w in catalog(db)}
-    asks = {}
-    for r in db.q("SELECT upc FROM hunt_posts WHERE kind='buyer' AND ts>?", (now - 30 * DAY,)):
+    from .ad_spy import _prove
+    cat = {u for u, _, _ in catalog(db)}
+    asks, subs = {}, {}
+    for r in db.q("SELECT upc, sub FROM hunt_posts WHERE kind='buyer' AND ts>?", (now - 30 * DAY,)):
         asks[r["upc"]] = asks.get(r["upc"], 0) + 1
-    hot = [u for u, n in sorted(asks.items(), key=lambda x: -x[1]) if n >= 2 and u in cat]
-    prov = db.get_setting("research_popular") or {}
-    prov["reddit_buyers"] = [sorted(cat[u]) for u in hot][:60]            # restock demand proof
-    db.set_setting("research_popular", prov)
+        subs.setdefault(r["upc"], set()).add(r["sub"])
+    hot = [u for u, n in asks.items() if u in cat and n >= PROOF_POSTS and len(subs[u]) >= PROOF_SUBS]
+    _prove(db, "reddit_buyers", hot)                    # restock demand proof, by exact UPC
     db.set_setting("reddit_asks", asks)
     return {"buyers": sum(1 for _ in db.q("SELECT 1 FROM hunt_posts WHERE kind='buyer' AND status='new'")),
             "hot": len(hot)}
+
+
+def proven(db, upc):
+    from .ad_spy import proven as p
+    return p(db, upc) == "reddit_buyers"
 
 
 def mark(db, pid, status):

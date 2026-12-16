@@ -6,21 +6,25 @@ Works the way the paid spy tools (Minea, PiPiAds, BigSpy) rank ads, rebuilt clea
   - many advertisers on the same product means a crowded product (score goes down);
   - fresh ads next to old ones means it's rising;
   - advertisers with 2+ winners are watched; their new ads are "launches" worth a look.
-Winners matched to a product in our catalog go into research_popular["ad_spy"], which the restock picker already
-treats as demand proof. Ads are evidence only: their text, images and names never go into our listings.
+Winners matched (strictly) to a product in our catalog are saved by UPC in setting hunt_proven; the restock picker
+treats that exact UPC as demand proof. Ads are evidence only: their text, images and names never go into our listings.
 
 Collected through Apify from the Fly server (owner's rule: never through GitHub or a host that bans scraping).
 Sources: Meta Ad Library (on), TikTok and Google ads (wired; on when setting ad_spy_actors names an actor for them).
 """
+import hashlib
 import json
 import math
+import threading
 import re
 import time
 import urllib.parse
 
 DAY = 86400
 WIN = 60                     # score that makes a product an ad winner
-MATCH = 0.6                  # share of a catalog product's words an ad must contain
+MATCH = 0.8                  # share of a catalog product's words an ad must contain (brand/model words included)
+PROVEN_DAYS, PROVEN_VERSIONS = 30, 3     # a "proven" ad: running this long, in this many versions
+_RUN = threading.Lock()      # one ad-spy run at a time (engine slot vs. Run now)
 QUERIES = 3                  # searches per day
 KEEP_DAYS = 14               # ads seen within this many days count
 SHARE = 0.55                 # share of the daily hunt budget for the ad spy (the rest: Reddit hunter)
@@ -36,6 +40,9 @@ def ensure(db):
     db.x("""CREATE TABLE IF NOT EXISTS hunt_ads (id TEXT PRIMARY KEY, source TEXT, page TEXT, text TEXT, link TEXT,
             snapshot TEXT, start_ts REAL, days INTEGER, versions INTEGER, active INTEGER, platforms TEXT, shop INTEGER,
             upc TEXT, first_seen REAL, last_seen REAL)""")
+    cols = {r["name"] for r in db.q("PRAGMA table_info(hunt_ads)")}
+    if "grew" not in cols:
+        db.x("ALTER TABLE hunt_ads ADD COLUMN grew INTEGER DEFAULT 0")
 
 
 def words(t):
@@ -54,12 +61,24 @@ def catalog(db):
     return out
 
 
-def match(text, cat, share=MATCH):
-    """The catalog product this text is about (most of its words present), or None."""
+def query_for(title, n=4):
+    """Search words straight from the title (whole words, never trimmed), first n meaningful ones."""
+    ws = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]{2,}", str(title or "")) if w.lower() not in STOP]
+    return " ".join(ws[:n]).lower()
+
+
+def match(text, cat, share=MATCH, strict=True):
+    """The catalog product this text is about, or None. Strict: most of the product's words AND, beyond the words
+    we searched with, at least half of the rest (so a search never 'proves' itself)."""
     tw, best = words(text), None
     for u, title, w in cat:
         hits = len(w & tw)
-        if hits >= max(2, math.ceil(len(w) * share)) and (best is None or hits / len(w) > best[0]):
+        rest = w - words(query_for(title))
+        if hits < max(2, math.ceil(len(w) * share)):
+            continue
+        if strict and rest and len(rest & tw) < math.ceil(len(rest) / 2):
+            continue
+        if best is None or hits / len(w) > best[0]:
             best = (hits / len(w), u, title)
     return (best[1], best[2]) if best else (None, None)
 
@@ -108,7 +127,8 @@ def normalize(ad, source, now=None):
         _g(ad, "landingPageUrl", "link", "url", "adUrl", "adTransparencyUrl") or "")
     plats = _g(ad, "publisher_platform", "publisherPlatform", "platforms") or []
     plats = [str(p).lower() for p in (plats if isinstance(plats, list) else [plats])]
-    aid = _g(ad, "ad_archive_id", "adArchiveId", "adId", "ad_id", "creativeId", "id") or f"{source}:{hash(text)}"
+    aid = _g(ad, "ad_archive_id", "adArchiveId", "adId", "ad_id", "creativeId", "id") or \
+        hashlib.md5(f"{text}|{link}".encode()).hexdigest()[:16]
     return {"id": f"{source}:{aid}", "source": source, "page": str(_g(ad, "page_name", "pageName", "advertiserName",
                                                                        "advertiser", "page") or ""),
             "text": text[:600], "link": link[:400], "start": start, "days": days, "active": active,
@@ -118,22 +138,49 @@ def normalize(ad, source, now=None):
 
 
 # ------------------------------------------------------------------ scoring
+def proven_ad(a):
+    return a["days"] >= PROVEN_DAYS and a["versions"] >= PROVEN_VERSIONS and a["active"]
+
+
 def score(ads):
-    """0-100 for one product's ads: long-running, many versions, rising, shop button, platforms, minus crowding."""
+    """0-100 for one product's ads: long-running, many versions, rising, shop button, platforms, minus crowding.
+    A winner needs at least one proven ad (30+ days, 3+ versions, still running) and either a second advertiser
+    or a proven ad of 60+ days; otherwise it stays under WIN whatever else it has. One advertiser's many ads count
+    once (its best ad's versions), so 30 near-copies are one signal."""
     if not ads:
         return 0
     days = max(a["days"] for a in ads)
-    versions = sum(max(1, a["versions"]) for a in ads)
     pages = {a["page"] for a in ads if a["page"]}
+    best = {}
+    for a in ads:
+        best[a["page"]] = max(best.get(a["page"], 0), max(1, a["versions"]))
+    versions = sum(best.values())
     s = min(days, 90) / 90 * 40 + min(versions, 10) / 10 * 25
     s += 10 if any(a["active"] for a in ads) else 0
     s += 10 if any(a["shop_cta"] for a in ads) else 0
     s += 5 if len({p for a in ads for p in a["platforms"]}) >= 2 else 0
     if any(a["days"] <= 7 for a in ads) and days >= 30:
         s += 10                                                     # fresh ads next to old ones: rising
+    if any(a.get("grew") for a in ads):
+        s += 5                                                      # versions added since we last looked: scaling
     if len(pages) > 8:
         s -= min(30, (len(pages) - 8) * 2)                          # crowded
+    prov = [a for a in ads if proven_ad(a)]
+    if not prov or not (len(pages) >= 2 or any(a["days"] >= 60 for a in prov)):
+        s = min(s, WIN - 1)
     return int(max(0, min(100, round(s))))
+
+
+def proven(db, upc):
+    """'ad_spy' / 'reddit_buyers' when a hunter proved demand for this exact UPC, else None."""
+    return (db.get_setting("hunt_proven") or {}).get(str(upc))
+
+
+def _prove(db, source, upcs):
+    with db.lock:
+        p = {u: s for u, s in (db.get_setting("hunt_proven") or {}).items() if s != source}
+        p.update({str(u): source for u in upcs})
+        db.set_setting("hunt_proven", p)
 
 
 # ------------------------------------------------------------------ the daily run
@@ -147,15 +194,24 @@ def _actors(db):
     return {k: v for k, v in a.items() if v}
 
 
-def _queries(db, n=QUERIES):
-    cat = catalog(db)
-    focus = list(db.get_setting("research_focus") or [])
-    pool = [" ".join(sorted(w, key=lambda x: -len(x))[:3]) for _, _, w in cat] + focus
+def _queries(db, n=QUERIES, advance=True):
+    pool = [query_for(t) for _, t, _ in catalog(db)] + list(db.get_setting("research_focus") or [])
+    pool = [q for q in pool if q]
     if not pool:
         return []
     i = int(db.get_setting("_ad_spy_cursor") or 0)
-    db.set_setting("_ad_spy_cursor", i + n)
+    if advance:
+        db.set_setting("_ad_spy_cursor", i + n)
     return [pool[(i + k) % len(pool)] for k in range(min(n, len(pool)))]
+
+
+def _watch_batch(db, n=3):
+    w = watched(db)
+    if not w:
+        return []
+    i = int(db.get_setting("_ad_spy_watch_cursor") or 0)
+    db.set_setting("_ad_spy_watch_cursor", i + n)
+    return [w[(i + k) % len(w)] for k in range(min(n, len(w)))]
 
 
 def _input(source, q, n, page=False):
@@ -167,7 +223,17 @@ def _input(source, q, n, page=False):
 
 
 def tick(db, run=None, now=None):
-    """Search, store, score, match, feed the picker. -> {searched, ads, winners, launches} | {skipped: why}"""
+    """Search, store, score, match, feed the picker. -> {searched, ads, winners, launches} | {skipped: why}
+    One run at a time: a second call while one is going -> {skipped: already running}."""
+    if not _RUN.acquire(blocking=False):
+        return {"skipped": "already running"}
+    try:
+        return _tick(db, run, now)
+    finally:
+        _RUN.release()
+
+
+def _tick(db, run=None, now=None):
     from . import apify
     ensure(db)
     now = now or time.time()
@@ -175,7 +241,7 @@ def tick(db, run=None, now=None):
     if per_day <= 0:
         return {"skipped": "hunt budget is $0"}
     jobs = [(src, q, False) for src in _actors(db) for q in _queries(db)] + \
-           [("meta", p, True) for p in watched(db)[:3]]
+           [("meta", p, True) for p in _watch_batch(db)]
     if not jobs:
         return {"skipped": "no products to look for yet"}
     actors = _actors(db)
@@ -197,15 +263,16 @@ def tick(db, run=None, now=None):
     new_ids = []
     for a in {a["id"]: a for a in got}.values():
         upc, _ = match(a["text"], cat)
-        old = db.one("SELECT first_seen FROM hunt_ads WHERE id=?", (a["id"],))
+        old = db.one("SELECT first_seen, versions FROM hunt_ads WHERE id=?", (a["id"],))
         if not old:
             new_ids.append(a["id"])
+        grew = int(bool(old and a["versions"] > (old["versions"] or 0)))
         db.x("""INSERT INTO hunt_ads(id, source, page, text, link, snapshot, start_ts, days, versions, active, platforms,
-                shop, upc, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                shop, upc, first_seen, last_seen, grew) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET days=excluded.days, versions=excluded.versions, active=excluded.active,
-                upc=excluded.upc, last_seen=excluded.last_seen""",
+                upc=excluded.upc, last_seen=excluded.last_seen, grew=excluded.grew""",
              (a["id"], a["source"], a["page"], a["text"], a["link"], a["snapshot"], a["start"], a["days"], a["versions"],
-              int(a["active"]), json.dumps(a["platforms"]), int(a["shop_cta"]), upc, now, now))
+              int(a["active"]), json.dumps(a["platforms"]), int(a["shop_cta"]), upc, now, now, grew))
     return _rescore(db, now, new_ids)
 
 
@@ -213,7 +280,8 @@ def _rows(db, now):
     out = []
     for r in db.q("SELECT * FROM hunt_ads WHERE last_seen>? AND upc IS NOT NULL", (now - KEEP_DAYS * DAY,)):
         r = dict(r)
-        out.append(dict(r, active=bool(r["active"]), shop_cta=bool(r["shop"]), platforms=json.loads(r["platforms"] or "[]")))
+        out.append(dict(r, active=bool(r["active"]), shop_cta=bool(r["shop"]), grew=bool(r.get("grew")),
+                        platforms=json.loads(r["platforms"] or "[]")))
     return out
 
 
@@ -233,9 +301,12 @@ def _rescore(db, now, new_ids=()):
                             "advertisers": len({a["page"] for a in ads}),
                             "links": [a["snapshot"] or a["link"] for a in ads if a["snapshot"] or a["link"]][:5]})
             for a in ads:
-                page_wins[a["page"]] = page_wins.get(a["page"], 0) + 1
+                if proven_ad(a):
+                    page_wins[a["page"]] = page_wins.get(a["page"], 0) + 1
     winners.sort(key=lambda w: -w["score"])
-    watch = sorted(set(watched(db)) | {p for p, n in page_wins.items() if p and n >= 2})[:30]
+    old_watch = watched(db)                              # newest first; searched in rotation (_watch_batch)
+    add = [p for p, n in sorted(page_wins.items(), key=lambda x: -x[1]) if p and n >= 2 and p not in old_watch]
+    watch = (add + old_watch)[:30]
     db.set_setting("ad_spy_watch", watch)
     launches = list(db.get_setting("ad_spy_launches") or [])
     for i in new_ids:
@@ -245,9 +316,7 @@ def _rescore(db, now, new_ids=()):
                              "link": a["snapshot"] or a["link"]})
     db.set_setting("ad_spy_launches", launches[-50:])
     db.set_setting("ad_spy_winners", winners[:100])
-    prov = db.get_setting("research_popular") or {}
-    prov["ad_spy"] = [sorted(cat[w["upc"]][1]) for w in winners][:60]       # restock demand proof
-    db.set_setting("research_popular", prov)
+    _prove(db, "ad_spy", [w["upc"] for w in winners])    # restock demand proof, by exact UPC
     return {"searched": True, "ads": len(_rows(db, now)), "winners": len(winners), "launches": len(launches)}
 
 

@@ -746,6 +746,7 @@ function wireStock() {
 }
 
 /* ---------- hunters: ad spy + Reddit buyers -> demand proof for the picker */
+const safeUrl = u => /^https:\/\//i.test(String(u || "")) ? u : "#";   /* scraped links: https only */
 async function huntersPage() {
   const d = await api("api/hub/hunters"), a = d.ads, r = d.reddit;
   const hc = $("#hcount"); if (hc) { hc.hidden = !r.buyers.length; hc.textContent = r.buyers.length; }
@@ -754,14 +755,14 @@ async function huntersPage() {
     ${a.connected ? "" : `<div class="banner"><span><b>Not connected yet.</b> Make a free account at apify.com, copy the API token (Settings &gt; Integrations) and add it as the GitHub secret APIFY_TOKEN. Everything here then runs by itself.</span></div>`}</section>`;
   const win = w => `<div class="li"><span><b>${esc(w.title)}</b> <span class="chip live">Score ${w.score}</span><br>
       <span class="muted" style="font-size:13px">Ads running up to ${num(w.days)} days · ${num(w.versions)} versions · ${num(w.advertisers)} advertiser${w.advertisers === 1 ? "" : "s"}</span>
-      ${w.links.length ? `<br>${w.links.slice(0, 3).map((l, i) => `<a href="${esc(l)}" target="_blank" rel="noopener" style="font-size:13px;margin-right:10px">See ad ${i + 1}</a>`).join("")}` : ""}</span></div>`;
+      ${w.links.length ? `<br>${w.links.slice(0, 3).map((l, i) => `<a href="${esc(safeUrl(l))}" target="_blank" rel="noopener" style="font-size:13px;margin-right:10px">See ad ${i + 1}</a>`).join("")}` : ""}</span></div>`;
   const ads = `<section class="card panel"><h2>Ad winners you can sell</h2><div class="sub">Long-running ads in many versions mean someone is making money; crowded products score lower.</div>
     ${a.winners.length ? `<div class="list">${a.winners.slice(0, 20).map(win).join("")}</div>` : `<div class="empty">${a.connected ? "No winners matched to your distributors' products yet." : "Shows here once connected."}</div>`}
-    ${a.launches.length ? `<h3 style="margin-top:14px">New launches from advertisers with winners</h3><div class="list">${a.launches.slice(0, 8).map(x => `<div class="li"><span><b>${esc(x.title)}</b> <span class="muted">by an advertiser you're watching, ${ago(x.seen)}</span>${x.link ? ` <a href="${esc(x.link)}" target="_blank" rel="noopener">See ad</a>` : ""}</span></div>`).join("")}</div>` : ""}</section>`;
-  const buyer = b => `<div class="card scard2"><div class="sk-h"><span class="sk-t"><b><a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a></b><span class="muted">${esc(b.sub)} · ${ago(b.ts)}${b.budget ? " · budget $" + num(b.budget) : ""}</span></span><span class="st good">Intent ${b.score}</span></div>
+    ${a.launches.length ? `<h3 style="margin-top:14px">New launches from advertisers with winners</h3><div class="list">${a.launches.slice(0, 8).map(x => `<div class="li"><span><b>${esc(x.title)}</b> <span class="muted">by an advertiser you're watching, ${ago(x.seen)}</span>${x.link ? ` <a href="${esc(safeUrl(x.link))}" target="_blank" rel="noopener">See ad</a>` : ""}</span></div>`).join("")}</div>` : ""}</section>`;
+  const buyer = b => `<div class="card scard2"><div class="sk-h"><span class="sk-t"><b><a href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener">${esc(b.title)}</a></b><span class="muted">${esc(b.sub)} · ${ago(b.ts)}${b.budget ? " · budget $" + num(b.budget) : ""}</span></span><span class="st good">Intent ${b.score}</span></div>
       ${b.product ? `<div class="sub">You carry: ${esc(b.product)}</div>` : ""}
       <div class="o-note soft">${esc(b.draft)}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-hcopy="${esc(b.id)}">Copy reply</button><a class="btn sm ghost" href="${esc(b.url)}" target="_blank" rel="noopener">Open post</a><button class="btn sm ghost" data-hmark="${esc(b.id)}" data-hs="done">Done</button><button class="btn sm ghost" data-hmark="${esc(b.id)}" data-hs="skip">Skip</button></div></div>`;
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-hcopy="${esc(b.id)}">Copy reply</button><a class="btn sm ghost" href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener">Open post</a><button class="btn sm ghost" data-hmark="${esc(b.id)}" data-hstatus="done">Done</button><button class="btn sm ghost" data-hmark="${esc(b.id)}" data-hstatus="skip">Skip</button></div></div>`;
   S.hdrafts = Object.fromEntries(r.buyers.map(b => [b.id, b.draft]));
   const buyers = `<section class="card panel"><h2>People on Reddit asking to buy what you carry</h2><div class="sub">MIDAS never posts or messages on Reddit. Reply yourself if it helps them; the draft says you sell it and has no link.</div></section>
     ${r.buyers.length ? `<div class="orders">${r.buyers.map(buyer).join("")}</div>` : `<section class="card panel"><div class="empty">No open buyer posts right now.</div></section>`}`;
@@ -774,7 +775,7 @@ function wireHunters() {
   const n = $("#huntnow"); if (n) n.onclick = async () => { n.disabled = true; n.textContent = "Running…"; const x = await api("api/hub/hunters", { run: true }).catch(e => ({ error: e.message }));
     toast(x.error || "Running both hunters; results show here in a few minutes"); };
   $$("[data-hcopy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(S.hdrafts[b.dataset.hcopy] || ""); toast("Reply copied"); } catch (e) { toast("Couldn't copy; select the text instead"); } });
-  $$("[data-hmark]").forEach(b => b.onclick = async () => { b.disabled = true; const x = await api("api/hub/hunters", { id: b.dataset.hmark, status: b.dataset.hs }).catch(e => ({ error: e.message }));
+  $$("[data-hmark]").forEach(b => b.onclick = async () => { b.disabled = true; const x = await api("api/hub/hunters", { id: b.dataset.hmark, status: b.dataset.hstatus }).catch(e => ({ error: e.message }));
     if (x.error) toast(x.error); CACHE.clear(); render({ quiet: true }); });
 }
 
