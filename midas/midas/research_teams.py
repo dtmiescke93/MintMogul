@@ -608,16 +608,21 @@ def keywords(db):
     return words
 
 
-def popular(title, db):
-    """True when research proved this product popular / high demand on any store (most of a proven product's
-    words, at least two, appear in the title)."""
+def proof(title, db):
+    """Which source proved this product popular / high demand (a store team, walmart_oos, ad_spy, reddit_buyers),
+    or None: most of a proven product's words, at least two, appear in the title."""
     t = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", (title or "").lower())}
-    for groups in (db.get_setting("research_popular") or {}).values():
+    for src, groups in (db.get_setting("research_popular") or {}).items():
         for g in groups:
             g = {w.rstrip("s") for w in g}
             if len(g) >= 2 and len(g & t) >= max(2, -(-len(g) * 2 // 3)):
-                return True
-    return False
+                return src
+    return None
+
+
+def popular(title, db):
+    """True when research proved this product popular / high demand on any store, in ads or among Reddit buyers."""
+    return proof(title, db) is not None
 
 
 def matches(title, db=None, words=None):

@@ -167,6 +167,22 @@ def t_act(action="find", platform="", text="", image_url="", link="", to="", sub
     return {"error": "action: post | email | find | run"}
 
 
+def t_hunters(action="view", id="", **_):
+    """Ad spy + Reddit buyer hunter: view | run (both now) | done / skip (a Reddit buyer, by id)."""
+    from . import ad_spy, reddit_hunter
+    db = get_db()
+    if action == "view":
+        return {"ads": ad_spy.view(db), "reddit": reddit_hunter.view(db)}
+    if action == "run":
+        return {"ads": ad_spy.tick(db), "reddit": reddit_hunter.tick(db)}
+    if action in ("done", "skip"):
+        reddit_hunter.ensure(db)
+        if not db.one("SELECT 1 FROM hunt_posts WHERE id=?", (str(id),)):
+            return {"error": f"no Reddit buyer {id}"}
+        return reddit_hunter.mark(db, id, action)
+    return {"error": "action: view | run | done | skip"}
+
+
 def t_orders(action="list", id=0, tracking="", carrier="", key="", value=None, **_):
     """Orders on Walmart/eBay/Amazon and where each one is: list (counts + latest) | tracking (id, tracking[, carrier])
     | retry (id) | run (do a full pass now: new orders in, place with suppliers, tracking, confirm to stores)."""
@@ -1167,6 +1183,9 @@ TOOLS = {
     "owner": (t_owner, "the owner's controls (only when he asks): settings | set any setting | price (set a product's price exactly, no clamp) | pause | resume",
               {"action": "settings|set|price|listing|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),
     "hunt": (t_hunt, "run a product hunt now", {}),
+    "hunters": (t_hunters, "ad spy (products competitors keep advertising, matched to our distributors) and Reddit buyer hunter "
+                "(people asking to buy what we carry, with reply drafts the owner posts himself): view | run | done / skip (buyer id)",
+                {"action": "view|run|done|skip", "id": "Reddit buyer id"}),
     "launch": (t_launch, "launch an opportunity as a product test", {"opportunity_id": "int"}),
     "add_opportunity": (t_add_opportunity, "add a product idea to the pipeline",
                         {"title": "str", "avenue": "str", "niche": "str", "price": "float"}),

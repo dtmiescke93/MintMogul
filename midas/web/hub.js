@@ -42,6 +42,7 @@ const PAGES = {
   stock: ["Stock", "What your distributors have, and what each store is allowed to sell"],
   toplists: ["Top lists", "Top 10 lists of other brands' products on eBay, Amazon and Walmart; you earn the commission"],
   programs: ["Programs", "Every seller, affiliate and fulfillment program you can join, and which are worth it now"],
+  hunters: ["Hunters", "Products competitors keep advertising, and people on Reddit asking to buy what you carry"],
   research: ["Research", "What sells on Walmart, Amazon, eBay and Etsy, who the top sellers are, and our edge"],
   brain: ["Brain", "Everything MIDAS knows, as one map: stores, what sells, next winners, products, distributors"],
   distributors: ["Distributors", "US suppliers the scout teams found and checked for dropshipping to your buyers"], needs: ["Needs you", "Only what MIDAS can't or shouldn't do alone"],
@@ -744,6 +745,39 @@ function wireStock() {
     toast(r.error || `Checked ${r.checked} store counts${r.fixed ? ", fixed " + r.fixed : ", all match"}`); CACHE.clear(); render({ quiet: true }); };
 }
 
+/* ---------- hunters: ad spy + Reddit buyers -> demand proof for the picker */
+async function huntersPage() {
+  const d = await api("api/hub/hunters"), a = d.ads, r = d.reddit;
+  const hc = $("#hcount"); if (hc) { hc.hidden = !r.buyers.length; hc.textContent = r.buyers.length; }
+  const top = `<section class="card panel"><div class="panel-h"><div><h2>What competitors pay to push, and what buyers ask for</h2><div class="sub">Ads checked daily at 8 am, Reddit at 10 am and 8 pm. A match with a product your distributors carry counts as demand proof, so the picker lists it sooner. Spent $${a.spent.toFixed(2)} of $${a.budget.toFixed(2)} this month.</div></div>
+    <button class="btn sm" id="huntnow" ${a.connected ? "" : "disabled"}>Run now</button></div>
+    ${a.connected ? "" : `<div class="banner"><span><b>Not connected yet.</b> Make a free account at apify.com, copy the API token (Settings &gt; Integrations) and add it as the GitHub secret APIFY_TOKEN. Everything here then runs by itself.</span></div>`}</section>`;
+  const win = w => `<div class="li"><span><b>${esc(w.title)}</b> <span class="chip live">Score ${w.score}</span><br>
+      <span class="muted" style="font-size:13px">Ads running up to ${num(w.days)} days · ${num(w.versions)} versions · ${num(w.advertisers)} advertiser${w.advertisers === 1 ? "" : "s"}</span>
+      ${w.links.length ? `<br>${w.links.slice(0, 3).map((l, i) => `<a href="${esc(l)}" target="_blank" rel="noopener" style="font-size:13px;margin-right:10px">See ad ${i + 1}</a>`).join("")}` : ""}</span></div>`;
+  const ads = `<section class="card panel"><h2>Ad winners you can sell</h2><div class="sub">Long-running ads in many versions mean someone is making money; crowded products score lower.</div>
+    ${a.winners.length ? `<div class="list">${a.winners.slice(0, 20).map(win).join("")}</div>` : `<div class="empty">${a.connected ? "No winners matched to your distributors' products yet." : "Shows here once connected."}</div>`}
+    ${a.launches.length ? `<h3 style="margin-top:14px">New launches from advertisers with winners</h3><div class="list">${a.launches.slice(0, 8).map(x => `<div class="li"><span><b>${esc(x.title)}</b> <span class="muted">by an advertiser you're watching, ${ago(x.seen)}</span>${x.link ? ` <a href="${esc(x.link)}" target="_blank" rel="noopener">See ad</a>` : ""}</span></div>`).join("")}</div>` : ""}</section>`;
+  const buyer = b => `<div class="card scard2"><div class="sk-h"><span class="sk-t"><b><a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a></b><span class="muted">${esc(b.sub)} · ${ago(b.ts)}${b.budget ? " · budget $" + num(b.budget) : ""}</span></span><span class="st good">Intent ${b.score}</span></div>
+      ${b.product ? `<div class="sub">You carry: ${esc(b.product)}</div>` : ""}
+      <div class="o-note soft">${esc(b.draft)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-hcopy="${esc(b.id)}">Copy reply</button><a class="btn sm ghost" href="${esc(b.url)}" target="_blank" rel="noopener">Open post</a><button class="btn sm ghost" data-hmark="${esc(b.id)}" data-hs="done">Done</button><button class="btn sm ghost" data-hmark="${esc(b.id)}" data-hs="skip">Skip</button></div></div>`;
+  S.hdrafts = Object.fromEntries(r.buyers.map(b => [b.id, b.draft]));
+  const buyers = `<section class="card panel"><h2>People on Reddit asking to buy what you carry</h2><div class="sub">MIDAS never posts or messages on Reddit. Reply yourself if it helps them; the draft says you sell it and has no link.</div></section>
+    ${r.buyers.length ? `<div class="orders">${r.buyers.map(buyer).join("")}</div>` : `<section class="card panel"><div class="empty">No open buyer posts right now.</div></section>`}`;
+  const side = `<div class="two" style="margin-top:22px"><section class="card panel"><h2>Most asked for</h2>${r.demand.length ? `<div class="list">${r.demand.map(x => `<div class="li"><span>${esc(x.title)}</span><span class="muted">${num(x.asks)} asks in 30 days</span></div>`).join("")}</div>` : `<div class="empty">Nothing yet.</div>`}
+      ${r.subs.length ? `<div class="sub" style="margin-top:8px">Where buyers ask: ${r.subs.map(x => `${esc(x.sub)} (${num(x.buyers)})`).join(", ")}</div>` : ""}</section>
+    <section class="card panel"><h2>What people hate about what they have</h2><div class="sub">Exact quotes with links, fed to the Replica scout: complaints that keep coming up become product ideas that fix them.</div>${Object.keys(r.pains).length ? `<div class="list">${Object.entries(r.pains).slice(0, 8).map(([t, ps]) => `<div class="li"><span><b>${esc(t)}</b><br>${ps.map(p => `<span class="muted" style="font-size:13px">“${esc(p.text)}”</span>`).join("<br>")}</span></div>`).join("")}</div>` : `<div class="empty">Nothing yet.</div>`}</section></div>`;
+  return top + ads + buyers + side;
+}
+function wireHunters() {
+  const n = $("#huntnow"); if (n) n.onclick = async () => { n.disabled = true; n.textContent = "Running…"; const x = await api("api/hub/hunters", { run: true }).catch(e => ({ error: e.message }));
+    toast(x.error || "Running both hunters; results show here in a few minutes"); };
+  $$("[data-hcopy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(S.hdrafts[b.dataset.hcopy] || ""); toast("Reply copied"); } catch (e) { toast("Couldn't copy; select the text instead"); } });
+  $$("[data-hmark]").forEach(b => b.onclick = async () => { b.disabled = true; const x = await api("api/hub/hunters", { id: b.dataset.hmark, status: b.dataset.hs }).catch(e => ({ error: e.message }));
+    if (x.error) toast(x.error); CACHE.clear(); render({ quiet: true }); });
+}
+
 async function distributorsPage() {
   const [d, sp] = await Promise.all([api("api/hub/distributors"), api("api/hub/suppliers")]);
   const head = `<section class="card panel"><div class="panel-h"><div><h2>Dropship rules every supplier must meet</h2><div class="sub">US warehouse · ships blind (your name on the slip, never theirs) · written reseller agreement · product feed for live stock and prices · genuine products only</div></div><button class="btn sm" id="scoutnow">Run scouts now</button></div>
@@ -850,7 +884,7 @@ function wireBrain() {
   bs.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); S._bapi && S._bapi.find(bs.value); } };
   $("#breset").onclick = () => { bs.value = ""; S._bapi && S._bapi.reset(); };
 }
-const RENDER = { orders: ordersPage, stock: stockPage, brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
+const RENDER = { hunters: huntersPage, orders: ordersPage, stock: stockPage, brain: brainPage, overview, products, stores, traffic: trafficPage, sales, toplists: toplistsPage, programs: programsPage, distributors: distributorsPage, research: researchPage, needs, settings };
 async function render(opts) {
   opts = opts || {};
   const el = $("#page");
@@ -890,7 +924,7 @@ async function render(opts) {
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
   S._loadedAt = Date.now();
   const su = $("#setup"); if (su) su.ontoggle = () => { try { localStorage.setItem("hub_setup_closed", su.open ? "0" : "1"); } catch (e) {} };
-  wireOrders(); wireSuppliers(); wireStock(); wireRules();
+  wireOrders(); wireSuppliers(); wireStock(); wireRules(); wireHunters();
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";

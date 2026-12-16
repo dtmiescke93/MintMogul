@@ -92,6 +92,25 @@ def collect_reviews(subject, search=None):
     return rows
 
 
+MIN_ROWS = 6                  # review snippets a category needs before its complaints are trusted
+
+
+def reddit_rows(db, subject):
+    """Complaints the Reddit buyer hunter saved (exact sentence + link) about products matching this category."""
+    from .ad_spy import catalog, words
+    want = words(subject)
+    titles = {u: w for u, _, w in catalog(db)}
+    out = []
+    for upc, pains in (db.get_setting("reddit_pains") or {}).items():
+        w = titles.get(upc, set())
+        if len(want & w) < max(2, -(-len(want) * 2 // 3)):
+            continue
+        for p in pains:
+            out.append({"line": 0, "source": "reddit", "url": p.get("url", ""), "date": None, "rating": None,
+                        "text": p.get("text", "")})
+    return [r for r in out if r["url"].startswith("https://") and len(r["text"]) >= 20]
+
+
 def analyse(rows):
     from .replica_tools import reviews as R
     themes, req = R.load_themes()
@@ -133,7 +152,8 @@ def scout(db, per_run=3, search=None):
     made = []
     for line, cat in batch:
         rows = collect_reviews(cat, search)
-        if len(rows) < 6:
+        rows += [dict(r, line=len(rows) + i + 2) for i, r in enumerate(reddit_rows(db, cat))]   # buyer hunter's finds
+        if len(rows) < MIN_ROWS:
             continue
         b = _brief(line, cat, analyse(rows))
         if not b:

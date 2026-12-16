@@ -288,7 +288,7 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     kind, reason = "restock", "Walmart page out of stock; supplier has it"
     ok_d, d_why = high_demand(dict(wal, upc=item["upc"]), hot)
     if not ok_d and _research_popular(item["title"], db):
-        ok_d, d_why = True, "research: popular, high-demand product"
+        ok_d, d_why = True, PROOF.get(_proof(item["title"], db), "research: popular, high-demand product")
     scarce = wal.get("found") and (not wal.get("in_stock") or wal.get("low_stock"))
     min_profit = MIN_PROFIT_SCARCE if (ok_d and scarce and item["stock"] >= LARGE_STOCK) else MIN_PROFIT
     if wal.get("found") and not ok_d:                    # owner: only popular, high-demand products, everywhere
@@ -352,6 +352,19 @@ def _research_popular(title, db):
         return research_teams.popular(title, db) if db else False
     except Exception:
         return False
+
+
+PROOF = {"ad_spy": "competitors keep advertising it (ad spy: long-running ads, many versions)",
+         "reddit_buyers": "people keep asking to buy it on Reddit",
+         "walmart_oos": "out of stock on Walmart with many good reviews"}
+
+
+def _proof(title, db):
+    try:
+        from . import research_teams
+        return research_teams.proof(title, db) if db else None
+    except Exception:
+        return None
 
 
 def _research_hit(title, db):

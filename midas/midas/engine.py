@@ -318,6 +318,12 @@ class Engine:
             if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
                 from . import scorecard
                 g("scorecard", scorecard.send, db)
+            if self._slot("ad_spy", (8,)):                 # 8 am: products competitors keep advertising -> demand proof
+                from . import ad_spy
+                g("ad_spy", ad_spy.tick, db)
+            if self._slot("reddit_hunter", (10, 20)):      # 10 am + 8 pm: people asking to buy what we carry
+                from . import reddit_hunter
+                g("reddit_hunter", reddit_hunter.tick, db)
             if self._slot("market_intel", (4,)):           # 4 am: trends + competitors + analyst agent (feeds hunter & scouts)
                 from . import market_intel
                 g("market_intel", market_intel.run, db)

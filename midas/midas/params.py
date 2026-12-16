@@ -48,6 +48,10 @@ REG = {
     "default_ship_by": ("fulfill", "DEFAULT_SHIP_BY", "seconds", "Orders", "Ship-by assumed when a store gives none", True, 12 * H, 7 * 86400),
     "email_daily_max": ("fulfill", "EMAIL_DAILY_MAX", "emails", "Orders", "Purchase orders sent by email per day (Gmail allows 500, Workspace 2,000)", True, 10, 2000),
     "retry_after": ("fulfill", "RETRY", "seconds", "Orders", "Waits between tries when an order can't be placed", False, None, None),
+    # ---- hunters: ad spy + Reddit buyers (collected through Apify, never from GitHub)
+    "hunt_budget_usd": ("apify", "BUDGET_USD", "$ a month", "Hunters", "Most the ad spy and the Reddit buyer hunter spend on Apify a month ($5 is Apify's free monthly credit)", True, 0, 500),
+    "ad_spy_min_score": ("ad_spy", "WIN", "score", "Hunters", "Score (0-100) an advertised product needs to count as an ad winner (long-running, many versions, rising, not crowded)", True, 30, 100),
+    "reddit_min_intent": ("reddit_hunter", "BUYER", "score", "Hunters", "Buy-intent score (0-100) a Reddit post needs to count as a buyer", True, 10, 100),
 }
 
 # Fixed facts the agents need, read-only (job times in Central time).
@@ -257,6 +261,9 @@ def setup_checks(db):
             add("warn", "Alerts", "Phone alerts are off: you won't hear about late orders or broken feeds", "Add an NTFY_TOPIC GitHub secret and subscribe to that topic in the free ntfy phone app")
     except Exception:  # noqa: BLE001
         pass
+    if not config.secret("APIFY_TOKEN"):
+        add("warn", "Hunters", "The ad spy and the Reddit buyer hunter are idle: no Apify account connected",
+            "Make a free account at apify.com, copy the API token (Settings > Integrations) and add it as the GitHub secret APIFY_TOKEN")
     if config.get(db, "mode") != "live":
         add("warn", "Mode", "Practice mode: orders and listings are simulated", "Switch to Real when stores and a supplier are set up")
     for p in relations({k: value(k) for k in REG}):
