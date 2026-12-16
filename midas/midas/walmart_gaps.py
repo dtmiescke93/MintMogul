@@ -90,8 +90,8 @@ def find_sources(gap, search=None, cj=None):
             for p in cj.search(q)[:5]:
                 price = float(str(p.get("sellPrice") or "0").split("-")[0] or 0)
                 if price > 0:
-                    out.append({"source": "CJ Dropshipping", "url": f"cj:{p.get('pid')}", "cost": price,
-                                "ship": 6.0, "kind": "dropship"})
+                    out.append({"source": "CJ Dropshipping (US warehouse)", "url": f"cj:{p.get('pid')}", "cost": price,
+                                "ship": 6.0, "kind": "dropship", "us_based": True})
         except Exception:
             pass
     if search is not None:
@@ -101,9 +101,14 @@ def find_sources(gap, search=None, cj=None):
                 txt = (r.get("title", "") + " " + r.get("snippet", "") + " " + url).lower()
                 if _is_retailer(url) or not any(h in txt for h in WHOLESALE_HINTS):
                     continue
+                from .distributor_scouts import us_evidence
+                level, overseas = us_evidence(r.get("title", "") + " " + r.get("snippet", ""), url)
+                if not level or (overseas and level != "address"):
+                    continue                                   # US suppliers only
                 m = re.search(r"\$\s?(\d+(?:\.\d{2})?)", r.get("snippet", ""))
                 out.append({"source": r.get("title", url)[:80], "url": url, "cost": float(m.group(1)) if m else None,
-                            "ship": 6.0, "kind": "dropship" if "dropship" in txt else "wholesale"})
+                            "ship": 6.0, "kind": "dropship" if "dropship" in txt else "wholesale",
+                            "us_based": level == "address"})
         except Exception:
             pass
     return out

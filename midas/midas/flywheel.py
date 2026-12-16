@@ -25,7 +25,7 @@ def spawn_sequels(db):
     made = 0
     for p in db.q("""SELECT p.id, p.name, p.avenue, p.price, p.data, COALESCE(SUM(l.amount),0) real
                      FROM products p JOIN ledger l ON l.product_id=p.id AND l.kind='revenue' AND l.simulated=0
-                     WHERE p.avenue IN ('kdp_books','digital_products','print_on_demand') GROUP BY p.id HAVING real >= ?""", (trigger,)):
+                     WHERE p.avenue IN ('digital_products','print_on_demand') GROUP BY p.id HAVING real >= ?""", (trigger,)):
         base, vol = base_title(p["name"]), volume_of(p["name"])
         nxt = f"{base} Vol. {vol + 1}"
         if db.one("SELECT id FROM opportunities WHERE lower(title)=lower(?)", (nxt,)) or \

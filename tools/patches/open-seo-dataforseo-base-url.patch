@@ -1,0 +1,51 @@
+diff -ru a/deploy/standalone/compose.yaml b/deploy/standalone/compose.yaml
+--- a/deploy/standalone/compose.yaml	2026-12-05 11:08:43.791180700 -0600
++++ b/deploy/standalone/compose.yaml	2026-12-05 11:08:43.804797366 -0600
+@@ -62,6 +62,7 @@
+       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3001}
+       CONTEXT_API_KEY: ${CONTEXT_API_KEY:-}
+       DATAFORSEO_API_KEY: ${DATAFORSEO_API_KEY:-}
++      DATAFORSEO_BASE_URL: ${DATAFORSEO_BASE_URL:-}
+       TREG_API_TOKEN: ${TREG_API_TOKEN:-}
+       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+diff -ru a/scripts/celld/runtime/configure.mjs b/scripts/celld/runtime/configure.mjs
+--- a/scripts/celld/runtime/configure.mjs	2026-12-05 11:08:43.783984559 -0600
++++ b/scripts/celld/runtime/configure.mjs	2026-12-05 11:08:43.804702550 -0600
+@@ -50,6 +50,7 @@
+ const allowed = [
+   "DATAFORSEO_API_KEY",
+   "TREG_API_TOKEN",
++  "DATAFORSEO_BASE_URL",
+   "CONTEXT_API_KEY",
+   "OPENROUTER_API_KEY",
+   "OPENROUTER_BASE_URL",
+diff -ru a/src/server/lib/provider-access.ts b/src/server/lib/provider-access.ts
+--- a/src/server/lib/provider-access.ts	2026-12-05 11:08:22.795507809 -0600
++++ b/src/server/lib/provider-access.ts	2026-12-05 11:08:22.811637823 -0600
+@@ -114,7 +114,24 @@
+     }
+   }
+   const apiKey = await getRequiredEnvValue("DATAFORSEO_API_KEY");
+-  return withHeader("Authorization", `Basic ${apiKey}`);
++  const authed = withHeader("Authorization", `Basic ${apiKey}`);
++  // MintMogul: DATAFORSEO_BASE_URL points OpenSEO at a DataForSEO-compatible
++  // server (MintMogul's SEOData) instead of api.dataforseo.com.
++  const base = await getOptionalEnvValue("DATAFORSEO_BASE_URL");
++  if (!base) return authed;
++  const target = base.replace(/\/+$/, "");
++  return (input, init) => {
++    const url =
++      typeof input === "string"
++        ? input
++        : input instanceof URL
++          ? input.href
++          : input.url;
++    return authed(
++      url.replace(/^https:\/\/api\.dataforseo\.com/, target),
++      init,
++    );
++  };
+ }
+ 
+ /** A fetch that reaches Context.dev authenticated, or null without a key. */

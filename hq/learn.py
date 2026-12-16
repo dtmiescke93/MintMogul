@@ -38,7 +38,7 @@ KB = Path(os.environ.get("GOLDLOOP_KNOWLEDGE", ROOT / "knowledge"))
 TOPICS = ["ads", "marketing", "social", "video", "art", "books", "store", "seo", "email", "agents", "automation",
           "sales", "pricing", "customer", "analytics", "mcp", "tools", "general"]
 PROJECTS = {
-    "midas": "MIDAS: an autonomous store that sells anything legal online across 19 product lines (white-label goods, digital products, "
+    "midas": "MIDAS: an autonomous store that sells anything legal online across 19 product lines (digital products, "
              "print on demand, books incl. the Wigglebee Books kids' coloring books, affiliate, dropshipping, micro-SaaS, "
              "AI services, courses, stock assets, prompts, newsletters, lead gen...), free marketing first, pooled ads only "
              "after real sales, n8n stacks",
@@ -228,8 +228,13 @@ def all_lessons(include_live=True):
     """Lessons in the repo plus newer ones pulled from GitHub by the live app (same id: the newest wins)."""
     rows = {r.get("id"): r for r in _read(KB / "lessons.jsonl")}
     if include_live:
-        for r in _read(LIVE):
+        for r in _read(LIVE) + _read(LIVE.parent / "research.jsonl"):   # + MIDAS research teams' market lessons
             rows[r.get("id")] = r
+    # Notes without a step-by-step tool are still real advice: keep them visible to agents, just labelled.
+    # (Marking them "pending" hid every summary-only lesson, including fresh ones pulled from the live learner.)
+    for row in rows.values():
+        if not (row.get("tool") or {}).get("steps"):
+            row.setdefault("summary_only", True)
     return list(rows.values())
 
 

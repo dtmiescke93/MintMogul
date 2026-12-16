@@ -24,10 +24,10 @@ REDDIT_SUBS = ["Entrepreneur", "sidehustle", "BuyItForLife", "shutupandtakemymon
 # how each avenue forms a product title
 NICHE_MODE = {"digital_products": "niche", "print_on_demand": "niche", "ai_services": "niche", "lead_gen": "city",
               "dropshipping": "variant", "affiliate": "audience", "content_monetization": "audience",
-              "saas_micro_tools": "audience", "kdp_books": "niche", "stock_assets": "variant",
+              "saas_micro_tools": "audience", "stock_assets": "variant",
               "prompts_and_ai_tools": "audience", "online_courses": "audience", "memberships_newsletters": "audience",
               "freelance_gigs": "niche", "service_arbitrage": "niche", "b2b_brokerage": "city",
-              "social_commerce_affiliate": "variant", "printables_3d_audio": "niche", "white_label": "variant"}
+              "social_commerce_affiliate": "variant", "printables_3d_audio": "niche"}
 STOP = {"for", "the", "a", "an", "and", "of", "in", "to", "with", "pack", "kit", "bundle", "set"}
 
 
@@ -219,6 +219,12 @@ def hunt(db, n=None, offline=False, rng=None):
         return 0
     n = n or int(8 + 22 * s["aggression"])
     signals = [] if offline else gather_signals()
+    if not offline:                                   # multi-source, de-faded trends + analyst concepts
+        try:
+            from . import market_intel
+            signals += market_intel.signals_for_hunter(db)
+        except Exception:
+            pass
     if not offline:
         db.log("info", "hunter", f"gathered {len(signals)} live demand signals",
                sources=sorted({x['source'] for x in signals}))
@@ -227,7 +233,15 @@ def hunt(db, n=None, offline=False, rng=None):
         top = brain.summary(db).get("ptype", [])[:5]
         hint = ("Products like these have been WINNING for us, find more in this vein: " +
                 ", ".join(t["key"] for t in top if t["lift"] > 1.1)) if top else ""
-        ideas = ideate_llm(signals, enabled, n, hint)
+        ideas = []
+        try:                                          # the council: several models, grounded, judged, critiqued
+            from . import council
+            if council.available():
+                ideas = council.ideate(db, signals, enabled, n, hint)
+        except Exception:
+            ideas = []
+        if len(ideas) < n // 2:
+            ideas += ideate_llm(signals, enabled, n - len(ideas), hint)
     if len(ideas) < n // 2:
         ideas += ideate_generator(db, signals, enabled, n - len(ideas), rng)
     seen = {fingerprint(r["title"]) for r in db.q("SELECT title FROM opportunities ORDER BY id DESC LIMIT 4000")}
@@ -241,6 +255,11 @@ def hunt(db, n=None, offline=False, rng=None):
             continue
         seen.add(fp)
         ok, why = guardrails.check_product(idea["title"], idea.get("niche", ""), avenue=idea["avenue"])
+        # Branded resale may be lawful, but a raw LLM idea is not proof of genuine,
+        # authorized stock. Do not queue it until supplier evidence is verified.
+        if ok and "brand goods:" in why:
+            ok = False
+            why = "brand resale held until genuine stock and an authorized/legitimate supplier are verified"
         lf = brain.lift(db, {"avenue": idea["avenue"], "niche": idea.get("niche"), "title": idea["title"],
                              "est_price": idea.get("price")})
         sc, margin, price, cost = score(idea, avg_sig, s["aggression"], lf, rng)

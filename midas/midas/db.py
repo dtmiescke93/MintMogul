@@ -224,6 +224,11 @@ class DB:
                 self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.commit()
 
+    def close(self):
+        """Close the underlying SQLite connection."""
+        with self.lock:
+            self.conn.close()
+
     # ---- generic helpers -------------------------------------------------
     def q(self, sql, params=()):
         with self.lock:

@@ -1,6 +1,8 @@
-"""Goldloop free brain: one LLM router for the whole system (MIDAS, MintMogul, the video learner).
+"""Goldloop free-first brain: one LLM router for the whole system (MIDAS, MintMogul, the video learner).
 
-$0 by construction: only providers with a standing free tier, only their free models.
+Default routes prioritize free tiers and self-hosted models. Optional metered providers are
+strictly opt-in and must never be described as free. DeepSeek API is metered; local DeepSeek
+models can instead be served through the existing Ollama provider without API token charges.
   gemini      Google AI Studio free tier (Flash / Flash-Lite / Gemma). Also reads video, images, audio.
   groq        free plan (gpt-oss-120b, llama...), plus free Whisper speech-to-text
   cerebras    free tier (~1M tokens/day)
@@ -40,10 +42,14 @@ P = {
     "sambanova":   ("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 400,
                     {"smart": ["DeepSeek-V3.1", "Meta-Llama-3.3-70B-Instruct"], "fast": ["Meta-Llama-3.1-8B-Instruct"]}),
     "nvidia":      ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 400,
-                    {"smart": ["openai/gpt-oss-120b", "deepseek-ai/deepseek-v3.1", "meta/llama-3.3-70b-instruct"],
+                    {"smart": ["openai/gpt-oss-120b", "deepseek-ai/deepseek-v3.1", "meta/llama-3.3-70b-instruct",
+                               "thinkingmachines/inkling-2-small"],
                      "fast": ["meta/llama-3.1-8b-instruct"]}),
     "mistral":     ("https://api.mistral.ai/v1", "MISTRAL_API_KEY", 400,
                     {"smart": ["mistral-medium-latest", "mistral-small-latest"], "fast": ["mistral-small-latest"]}),
+    # Optional metered DeepSeek API. Disabled unless DEEPSEEK_ENABLED=true; 5 requests/day by default.
+    "deepseek":    ("https://api.deepseek.com", "DEEPSEEK_API_KEY", 5,
+                    {"smart": ["deepseek-flash"], "fast": ["deepseek-flash"], "long": ["deepseek-v4-pro"]}),
     # OpenRouter ':free' models: 20/min and 50/day (1,000/day once $10 of credits was ever bought: set OPENROUTER_DAILY=950)
     "openrouter":  ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY FREE_LLM_API_KEY", int(os.environ.get("OPENROUTER_DAILY", "45")),
                     {"smart": ["openrouter/free"], "fast": ["openrouter/free"]}),   # live list of $0 models + the free router
@@ -55,7 +61,7 @@ P = {
     "cohere":      ("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30,
                     {"smart": ["command-a-03-2025"], "fast": ["command-r7b-12-2024"]}),
     "cloudflare":  ("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", "CLOUDFLARE_API_TOKEN", 300,
-                    {"smart": ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"], "fast": ["@cf/meta/llama-3.1-8b-instruct"]}),
+                    {"smart": ["@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"], "fast": ["@cf/openai/gpt-oss-20b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]}),
     "huggingface": ("https://router.huggingface.co/v1", "HF_TOKEN HUGGINGFACE_API_KEY", 100,
                     {"smart": ["openai/gpt-oss-120b", "deepseek-ai/DeepSeek-V3.1"], "fast": ["meta-llama/Llama-3.1-8B-Instruct"]}),
     "ollamacloud": ("https://ollama.com/v1", "OLLAMA_API_KEY", 200, {"smart": ["gpt-oss:120b", "deepseek-v3.1:671b"], "fast": ["gpt-oss:20b"]}),
@@ -72,11 +78,11 @@ DAILY = {n: v[2] for n, v in P.items()}
 _KEYED = [n for n in P if n not in NO_KEY]
 # provider preference per task (best free quality first, then the most generous quotas, no-key last)
 ROUTES = {
-    "smart": ["gemini", "omniroute", "groq", "cerebras", "sambanova", "nvidia", "openrouter", "mistral", "zai", "huggingface",
+    "smart": ["gemini", "omniroute", "groq", "cerebras", "sambanova", "nvidia", "openrouter", "mistral", "zai", "huggingface", "deepseek",
               "ollamacloud", "longcat", "cloudflare", "cohere", "ollama", "llm7", "ovh", "pollinations"],
-    "fast": ["groq", "omniroute", "cerebras", "sambanova", "gemini", "longcat", "zai", "cloudflare", "nvidia", "mistral",
+    "fast": ["groq", "omniroute", "cerebras", "sambanova", "gemini", "longcat", "zai", "cloudflare", "nvidia", "mistral", "deepseek",
              "openrouter", "ollamacloud", "huggingface", "cohere", "ollama", "llm7", "pollinations", "ovh"],
-    "long": ["gemini", "omniroute", "mistral", "nvidia", "groq", "openrouter", "zai", "longcat", "huggingface", "ollamacloud", "ollama", "llm7"],
+    "long": ["gemini", "omniroute", "mistral", "nvidia", "groq", "openrouter", "zai", "longcat", "huggingface", "ollamacloud", "ollama", "llm7", "deepseek"],
     "vision": ["gemini"],
 }
 
@@ -100,8 +106,20 @@ def _base(p):
     return url
 
 
+def _skipped():
+    """Providers turned off on purpose (BRAIN_SKIP, comma list). Default: ollamacloud (free tier gone, HTTP 402) and
+    mistral and sambanova (they now want a card: never run up paid usage; owner turns them on).
+    BRAIN_SKIP=none to use all."""
+    v = _env("BRAIN_SKIP", "ollamacloud,mistral,sambanova").lower()
+    return set() if v in ("none", "off", "") else {x.strip() for x in v.split(",") if x.strip()}
+
+
 def _key(p):
     """The key for p, 'nokey' for keyless providers (unless switched off), '' when not set up."""
+    if p in _skipped():
+        return ""
+    if p == "deepseek" and _env("DEEPSEEK_ENABLED", "false").lower() not in ("1", "true", "yes", "on"):
+        return ""
     if p in NO_KEY:
         return "nokey" if _env("BRAIN_NO_KEY_PROVIDERS", "on").lower() not in ("0", "off", "false") else ""
     if p == "cloudflare" and not _env("CLOUDFLARE_ACCOUNT_ID"):
@@ -141,7 +159,7 @@ def _day():
 
 
 def _http(method, url, key=None, body=None, timeout=120, headers=None):
-    h = {"Content-Type": "application/json", **(headers or {})}
+    h = {"Content-Type": "application/json", "User-Agent": "goldloop-brain/1.0", **(headers or {})}  # Groq's firewall rejects Python's default name (error 1010)
     if key and key not in ("local", "nokey"):
         h["Authorization"] = f"Bearer {key}"
     data = json.dumps(body).encode() if body is not None else None
@@ -161,7 +179,57 @@ def _rank(p, ids, task):
             ver = float(v.group(1)) if v else 0
             return (("lite" in i) == lite, "preview" not in i and "exp" not in i, ver)
         return sorted(ids, key=score, reverse=True)
-    return ids
+    if p == "nvidia":                                   # NVIDIA hosts hundreds of models: keep the chat ones only
+        ids = [i for i in ids if not NOT_CHAT.search(i)]
+    return _learned_order(p, ids)
+
+
+NOT_CHAT = re.compile(r"embed|rerank|retriev|guard|safety|reward|vision|vila|clip|parse|ocr|asr|tts|whisper|riva|"
+                      r"fastpitch|cosmos|flux|sdxl|stable-diffusion|diffusion|bio|esm|molmim|diffdock|fold|genmol|evo2|"
+                      r"proteinmpnn|deplot|kosmos|paligemma|neva|fuyu|grounding|segment|detect|cuopt|usdcode|nv-embed|"
+                      r"bge|e5-|audio|speech|image|video|vlm|-vl\b|cosmos|trellis|bevformer|sparsedrive|maisi|vista|calibration|ising",
+                      re.I)
+
+
+def _learned_order(p, ids):
+    """Models this provider answered well with first (success rate, then speed); untried ones get a fair chance."""
+    st = _load().get("model_stats", {}).get(p, {})
+
+    def score(i):
+        m = st.get(i)
+        if not m:
+            return (0.5, 0.0)
+        rate = (m.get("ok", 0) + 1) / (m.get("ok", 0) + m.get("fail", 0) + 2)
+        return (round(rate - min(m.get("ms", 0) / 120000, .4), 3), -m.get("ms", 0))   # slow answers cost points
+    return sorted(ids, key=score, reverse=True)
+
+
+PER_MODEL_QUOTA = {"gemini", "groq", "openrouter", "cloudflare", "nvidia", "huggingface"}
+
+
+def _rest_model(p, m, seconds):
+    try:
+        s = _load()
+        r = s.setdefault("model_rest", {})
+        r[f"{p}/{m}"] = time.time() + seconds
+        s["model_rest"] = {k: v for k, v in r.items() if v > time.time()}
+        _save(s)
+    except Exception:
+        pass
+
+
+def _model_stat(p, m, ok, ms=0.0, gone=False):
+    try:
+        s = _load()
+        d = s.setdefault("model_stats", {}).setdefault(p, {}).setdefault(m, {"ok": 0, "fail": 0, "ms": 0.0})
+        if gone:                                                  # retired by the provider: out for good
+            d["fail"], d["ok"] = max(d["fail"], 5), 0
+        d["ok" if ok else "fail"] += 1
+        if ok and ms:
+            d["ms"] = round(0.8 * d.get("ms", 0) + 0.2 * ms, 1) if d.get("ms") else round(ms, 1)
+        _save(s)
+    except Exception:
+        pass
 
 
 def models(p, task="smart", refresh=False):
@@ -195,7 +263,10 @@ def models(p, task="smart", refresh=False):
         return want
     ranked = _rank(p, live, task)
     first = [m for m in want if m in ranked or p in ("omniroute", "openrouter")]   # gateways: our pick (combo/router) first
-    return (first + [m for m in ranked if m not in first])[:4]
+    bad = {m for m, d in _load().get("model_stats", {}).get(p, {}).items() if d.get("fail", 0) >= 5 and not d.get("ok")}
+    first = [m for m in first if m not in bad]                                    # a pick that never works steps aside
+    cap = int(_env(f"BRAIN_MODELS_{p.upper()}", "8" if p == "nvidia" else "4"))
+    return (first + [m for m in ranked if m not in first and m not in bad])[:cap]
 
 
 # ----------------------------------------------------------------------------------------------- chat
@@ -228,16 +299,32 @@ def _order(route):
     single free tier becomes the bottleneck (and every tier still has room left late in the day)."""
     s = _load()
     used = s.get("usage", {}).get(_day(), {})
+    slow_ms = float(_env("BRAIN_SLOW_MS", "25000"))
+    stats = s.get("model_stats", {})
+
+    def slow(p):        # every proven model of this provider takes 25 s+: ask it after the quick ones
+        proven = [d.get("ms", 0) for d in stats.get(p, {}).values() if d.get("ok", 0) >= 3]
+        return bool(proven) and min(proven) > slow_ms
     fresh = [p for p in route if used.get(p, 0) < DAILY[p] * .75]
-    return fresh + [p for p in route if p not in fresh]
+    ordered = fresh + [p for p in route if p not in fresh]
+    return [p for p in ordered if not slow(p)] + [p for p in ordered if slow(p)]
+
+
+_CALL_TIMEOUT = {"s": None}     # set for one interactive call (chat with the owner): give up on a slow model sooner
 
 
 def _one(p, m, messages, temperature, max_tokens, json_mode):
     """One call. Returns (text, finish_reason) or raises."""
     body = {"model": m, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
-    if json_mode and p in ("gemini", "groq", "cerebras", "mistral", "openrouter", "sambanova", "nvidia"):
+    if p == "deepseek":
+        # DeepSeek thinking mode ignores temperature; omit it rather than sending a misleading setting.
+        body.pop("temperature", None)
+        body["thinking"] = {"type": "enabled"}
+        body["reasoning_effort"] = "high"
+    if json_mode and p in ("gemini", "groq", "cerebras", "mistral", "openrouter", "sambanova", "nvidia", "deepseek"):
         body["response_format"] = {"type": "json_object"}
-    out = _http("POST", _base(p) + "/chat/completions", _key(p), body,
+    kw = {"timeout": _CALL_TIMEOUT["s"]} if _CALL_TIMEOUT["s"] else {}
+    out = _http("POST", _base(p) + "/chat/completions", _key(p), body, **kw,
                 headers={"HTTP-Referer": "https://github.com/dtmiescke93/MintMogul", "X-Title": "Goldloop"}
                 if p == "openrouter" else None)
     ch = (out.get("choices") or [{}])[0]
@@ -248,8 +335,10 @@ def _candidates(task, providers, private):
     for p in _order(providers or ROUTES.get(task, ROUTES["smart"])):
         if (private and p in NO_KEY) or not _key(p) or not _gate(p):
             continue
+        rest = _load().get("model_rest", {})
         for m in models(p, task):
-            yield p, m
+            if rest.get(f"{p}/{m}", 0) <= time.time():
+                yield p, m
 
 
 def _attempt(cands, messages, temperature, max_tokens, json_mode, skip=()):
@@ -258,22 +347,32 @@ def _attempt(cands, messages, temperature, max_tokens, json_mode, skip=()):
     for p, m in cands:
         if p in dead:
             continue
+        t0 = time.time()
         try:
             txt, fin = _one(p, m, messages, temperature, max_tokens, json_mode)
             if txt:
                 _mark(p, True)
+                _model_stat(p, m, True, (time.time() - t0) * 1000)
                 return txt, fin, p, m
+            _model_stat(p, m, False)
         except urllib.error.HTTPError as e:
-            if e.code == 429:                                     # free quota hit: rest this provider, next one
+            if e.code == 429:                                     # free quota hit
                 ra = e.headers.get("retry-after")
-                _mark(p, False, float(ra) if ra and ra.replace(".", "").isdigit() else 900)
-                dead.add(p)
+                wait = float(ra) if ra and ra.replace(".", "").isdigit() else 900
+                if p in PER_MODEL_QUOTA:                          # quota is per model here: rest only this model
+                    _rest_model(p, m, wait)
+                else:                                             # quota is per account: rest the provider
+                    _mark(p, False, wait)
+                    dead.add(p)
+            elif e.code in (404, 410):                            # model retired: never pick it again
+                _model_stat(p, m, False, gone=True)
             elif e.code in (401, 403, 402):                       # bad key, or the model is not free: skip provider
                 _mark(p, False, 3600)
                 dead.add(p)
-            # 404/400/5xx: that model is gone or busy, try the next model
+            else:                                                 # 404/400/5xx: that model is gone or busy
+                _model_stat(p, m, False)
         except Exception:
-            pass
+            _model_stat(p, m, False)
     return None
 
 
@@ -282,8 +381,8 @@ CONTINUE = ("Your previous answer was cut off. Continue EXACTLY where it stopped
 
 
 def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=False, providers=None, private=False,
-         max_handoffs=6, race=False):
-    """Returns (text, 'provider/model[+...]') or (None, None) when every free tier is busy. Never raises.
+         max_handoffs=6, race=False, timeout=None):
+    """Returns (text, 'provider/model[+...]') or (None, None) when no eligible provider answers. Never raises.
 
     Seamless handoff: if an answer is cut off (token limit) or its provider dies mid-task, the partial answer is
     handed to the next free model, which continues from the exact spot. The pieces are joined into one answer.
@@ -291,15 +390,42 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
     private=True keeps the request off the no-key public services (customer data, sales, anything personal)."""
     if isinstance(messages, str):
         messages = [{"role": "user", "content": messages}]
+    try:                                    # project-wide: every call gets its skills + the learned brief
+        from hq import skillmesh
+        messages = skillmesh.enrich(messages, json_mode=json_mode)
+    except Exception:
+        pass
+    _t0 = time.time()
+    _ck = None
+    try:                                    # tokensaver answer cache: same request recently -> no model call
+        from hq import tokensaver
+        if tokensaver.cacheable(messages, temperature, private):
+            _ck = tokensaver.cache_key(messages, task=task, json_mode=json_mode, max_tokens=max_tokens,
+                                        providers=sorted(providers) if providers else None)
+            hit = tokensaver.cached(_ck)
+            if hit:
+                return hit
+    except Exception:
+        _ck = None
     budget = int(_env("BRAIN_MAX_INPUT_CHARS", "60000"))
     if sum(len(m["content"]) for m in messages if isinstance(m.get("content"), str)) > budget:
         messages = [dict(m, content=compact(m["content"], budget // max(1, len(messages))))
                     if isinstance(m.get("content"), str) else m for m in messages]
-    if race:
-        r = _race(messages, task, temperature, max_tokens, json_mode, providers, private)
-        if r:
-            return r
-    got = _attempt(_candidates(task, providers, private), messages, temperature, max_tokens, json_mode)
+    _CALL_TIMEOUT["s"] = timeout
+    try:
+        if race:
+            r = _race(messages, task, temperature, max_tokens, json_mode, providers, private, timeout or 120)
+            if r:
+                return r
+        got = _attempt(_candidates(task, providers, private), messages, temperature, max_tokens, json_mode)
+    finally:
+        _CALL_TIMEOUT["s"] = None
+    try:
+        from hq import skillmesh
+        skillmesh.observe("model", f"{got[2]}/{got[3]}" if got else "none", bool(got), (time.time() - _t0) * 1000,
+                          variant=task)
+    except Exception:
+        pass
     if not got:
         return None, None
     text, fin, p, m = got
@@ -317,6 +443,12 @@ def chat(messages, task="smart", temperature=0.6, max_tokens=1500, json_mode=Fal
         text = _join(text, more)
         if f"{p}/{m}" != used[-1]:
             used.append(f"{p}/{m}")
+    if _ck:
+        try:
+            from hq import tokensaver
+            tokensaver.remember(_ck, text, "+".join(used))
+        except Exception:
+            pass
     return text, "+".join(used)
 
 
@@ -335,7 +467,7 @@ def _join(a, b):
     return a + sep + b
 
 
-def _race(messages, task, temperature, max_tokens, json_mode, providers, private):
+def _race(messages, task, temperature, max_tokens, json_mode, providers, private, wait=120):
     import concurrent.futures as cf
     picks, seen = [], set()
     for p, m in _candidates(task, providers, private):
@@ -349,7 +481,7 @@ def _race(messages, task, temperature, max_tokens, json_mode, providers, private
     ex = cf.ThreadPoolExecutor(2)
     futs = {ex.submit(_attempt, iter([pm]), messages, temperature, max_tokens, json_mode): pm for pm in picks}
     try:
-        for f in cf.as_completed(futs, timeout=120):
+        for f in cf.as_completed(futs, timeout=wait):
             r = f.result()
             if r and r[1] != "length":
                 return r[0], f"{r[2]}/{r[3]}"

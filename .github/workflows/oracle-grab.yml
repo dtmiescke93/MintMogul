@@ -9,7 +9,7 @@ name: oracle-grab
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "7 */12 * * *"   # twice a day: every-30-min retries used up the free Actions minutes
   workflow_dispatch:
 
 permissions:
@@ -112,6 +112,9 @@ jobs:
               fi
               if echo "$out" | grep -qi "capacity"; then
                 echo "  no capacity there"
+              elif echo "$out" | grep -qi "TooManyRequests"; then
+                echo "Oracle says too many requests right now; stopping this round, will retry next time."
+                exit 0
               else
                 echo "$out" | grep -iE '"(code|message)"' | head -4
                 echo "::error::Oracle refused for a reason other than capacity (above)."

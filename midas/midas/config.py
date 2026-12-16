@@ -12,8 +12,10 @@ DEFAULTS = {
     "mode": "simulation",            # simulation | live   (live requires connected accounts)
     # --- funding: start with $0 for ads; ads are paid only from money the business has earned ---
     "funding_mode": "bootstrap",     # bootstrap = ad wallet funded by sales | fixed = owner-funded daily cap
+    "max_discount": 0.15,            # biggest price cut MIDAS makes on its own in one step (owner can change it)
+    "price_floor_on": True,          # MIDAS never prices below cost + fees + margin on its own (owner can turn off)
     "reinvest_pct": 0.2,             # ADS GET 20% of gross profit from real sales; you keep 80%. Your manual dial (0-100%).
-    "ads_structure": "team",         # team = marketing agents run ONE pooled campaign for all books | per_product (old)
+    "ads_structure": "team",         # team = no per-product paid ads (the book ad team was removed) | per_product
     "ads_objective": "traffic",      # traffic (Amazon/Etsy links) | sales (needs META_PIXEL_ID on your own shop)
     "starter_ad_usd": 0.0,           # optional owner-paid test money BEFORE the first sale (total, one time; e.g. 10)
     "starter_daily_max": 3.0,        # starter money is spent at most this fast, on the ONE most promising book             # share of gross profit from sales that goes into the ad wallet (tuned in the Lab)
@@ -21,8 +23,7 @@ DEFAULTS = {
     "organic_actions_per_cycle": 40, # listings / posts / articles / videos / emails it produces per cycle
     "dormant_after": 30,
     # --- studio: makes the actual products and video ads ---
-    "factory_enabled": True,         # build real files (books, journals) for products it launches
-    "video_ads": True,               # render MP4 ad videos (needs ffmpeg)
+    "factory_enabled": True,         # build real files (digital products) for products it launches
     "ai_art": True,                  # Open Higgsfield line art for themes it can't draw itself (paid from the ad wallet)
     "ai_video_clips": False,         # Open Higgsfield animated clip inside each ad (paid from the ad wallet)
     "pen_name": "Wigglebee Books",
@@ -32,16 +33,15 @@ DEFAULTS = {
     "first_dollar_sprint": True,     # until real traction, launch the fastest-to-cash products first
     "sprint_until_usd": 100,         # sprint ends after this much real revenue
     "ai_reinvest_pct": 0.2,          # share of real revenue paid AI engines may spend (AIART_ALLOW_PAID=1 = no cap)
-    "series_trigger_usd": 20,        # real revenue that makes a book start a series (Vol. 2, 3...)
-    "multiplier_enabled": True,      # every finished book -> printable, classroom pack, merch, bundle, pins
-    "demand_every_cycles": 12,       # mine Amazon/Google/YouTube/eBay autocomplete this often
+    "series_trigger_usd": 20,        # real revenue that makes a winner start a series of variations
+    "demand_every_cycles": 72,       # mine Amazon/Google/YouTube/eBay autocomplete every 6 h
     "demand_budget": 160,            # max autocomplete calls per mining run
     "etsy_auto_activate": False,     # Etsy charges $0.20 per active listing: drafts until you allow it
     "art_engine": "hybrid",          # procedural | hybrid (free AI pages that pass the spacing check, MIDAS art otherwise) | ai
     "ai_pages_ratio": 1.0,           # share of story pages to try with AI (0.5 = every other page)        # refresh the kids trend radar this often             # cycles without traction before a product goes dormant (listings stay up)
     "aggression": 0.85,              # 0..1  how hard it pushes: scan breadth, test count, scale speed
-    "cycle_seconds": 60,             # engine heartbeat (simulation compresses a 'day' into one cycle)
-    "scan_every_cycles": 3,          # hunt for new products every N cycles, forever
+    "cycle_seconds": 300,            # engine heartbeat: every 5 min (was 1 min; owner: minimize CPU)
+    "scan_every_cycles": 12,         # hunt for new products every N cycles (12 x 5 min = hourly)
     "max_active_tests": 20,          # products actively worked at once (dormant listings don't count)
     "launch_per_cycle": 4,
     # --- money: the owner is always in control of spend ---
@@ -89,7 +89,7 @@ SECRET_KEYS = {
                "PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID", "LEMONSQUEEZY_KEY", "STRIPE_KEY"],
     "ads": ["META_ACCESS_TOKEN", "META_AD_ACCOUNT", "META_PAGE_ID", "TIKTOK_ACCESS_TOKEN",
             "TIKTOK_ADVERTISER_ID", "GOOGLE_ADS_DEV_TOKEN", "PINTEREST_TOKEN"],
-    "affiliate": ["AMAZON_ASSOC_TAG", "CLICKBANK_KEY", "IMPACT_SID", "IMPACT_TOKEN", "CJ_TOKEN"],
+    "affiliate": ["AMAZON_ASSOC_TAG", "EBAY_CAMPAIGN_ID", "CLICKBANK_KEY", "IMPACT_SID", "IMPACT_TOKEN", "CJ_TOKEN"],
     "supply": ["CJ_DROPSHIP_KEY", "DSERS_KEY"],
     "research": ["TAVILY_API_KEY", "SERPER_API_KEY"],
     "security": ["DASHBOARD_PASSWORD"],
@@ -172,7 +172,7 @@ def coerce(key, val):
         return d
 
 
-BOUNDS = {"aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests": (1, 200),
+BOUNDS = {"max_discount": (0, 0.95), "aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests": (1, 200),
           "launch_per_cycle": (0, 50), "total_daily_ad_cap": (0, 1e6), "default_test_budget": (0, 1e5),
           "kill_confidence": (0.5, 0.99), "win_confidence": (0.5, 0.99), "explore_share": (0, 1),
           "max_product_share": (0.05, 1), "defensive_cap_pct": (0, 1), "scale_step": (0.01, 2),
@@ -181,6 +181,8 @@ BOUNDS = {"aggression": (0, 1), "cycle_seconds": (5, 86400), "max_active_tests":
 
 def clean(key, val):
     v = coerce(key, val)
+    if key == "avenues" and isinstance(v, dict):       # lines that were removed (books, white label) drop out
+        v = {k: x for k, x in v.items() if k in AVENUES}
     if key in BOUNDS and isinstance(v, (int, float)) and not isinstance(v, bool):
         lo, hi = BOUNDS[key]
         v = type(v)(min(hi, max(lo, v)))

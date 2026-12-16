@@ -10,6 +10,7 @@ daily quota, or fails; the last link is always local (no network), so a video ne
   stock   pexels (free key) > pixabay (free key) > openverse (no key, CC licences) > nasa (public domain, no key)
   sounds  freesound (free key, CC0 only) > openverse audio (CC0/CC-BY) > local synth
   video   pexels / pixabay stock clips (free) > pollinations video (only with your free key, if its tier allows)
+  free GPU gpu_kaggle (Kaggle's free weekly GPU: FLUX.1-schnell pictures, Wan2.1 clips, real-product composites)
   premium flashloop (connected in your Claude app; needs credits bought from real revenue: docs/flashloop.md)
 
 Rules: family-safe, never real named people, brands or copyrighted characters; every stock item keeps its
@@ -24,7 +25,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from .aiart import setting, _get
+from .media import setting, _get
 
 DATA = Path(os.environ.get("MIDAS_DATA", Path(__file__).resolve().parents[2] / "data"))
 QUOTA_FILE = DATA / "freemedia_quota.json"
