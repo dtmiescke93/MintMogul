@@ -4,7 +4,8 @@ Rebuilt clean-room from what Reddit lead tools do (keyword + intent scoring, sub
   - searches Reddit (past week) with buy-intent phrasings of products our distributors carry;
   - scores each post's buy intent (where to buy / looking for / recommend / budget $X / gift), minus sellers,
     giveaways, tips and memes; reads the budget;
-  - a product asked for 2+ times in 30 days goes into research_popular["reddit_buyers"] (restock demand proof);
+  - a product named exactly in 3+ buyer posts from 2+ subreddits in 30 days is saved by UPC in hunt_proven
+    (restock demand proof); looser asks for the product type are listed for the owner but prove nothing;
   - complaints about a product ("stopped working", "waste of money") go to setting reddit_pains for the Replica
     fix briefs;
   - each buyer gets a short, honest reply draft (answers the question, says we sell it, no link) that the owner
@@ -42,6 +43,8 @@ PAIN = re.compile(r"stopped working|\bbroke (?:after|down|in)|broken|waste of mo
 def ensure(db):
     db.x("""CREATE TABLE IF NOT EXISTS hunt_posts (id TEXT PRIMARY KEY, sub TEXT, title TEXT, excerpt TEXT, url TEXT,
             ts REAL, upc TEXT, score INTEGER, budget REAL, kind TEXT, status TEXT DEFAULT 'new', draft TEXT, seen REAL)""")
+    if "exact" not in {r["name"] for r in db.q("PRAGMA table_info(hunt_posts)")}:
+        db.x("ALTER TABLE hunt_posts ADD COLUMN exact INTEGER DEFAULT 0")   # names this exact product, not just its type
 
 
 def intent(text):
@@ -151,10 +154,11 @@ def _tick(db, run=None, now=None):
                 upc = upc or pu
         if not kind:
             continue
-        db.x("""INSERT OR IGNORE INTO hunt_posts(id, sub, title, excerpt, url, ts, upc, score, budget, kind, draft, seen)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        exact = int(kind == "buyer" and match(text, cat)[0] == upc)          # strict match: counts toward proof
+        db.x("""INSERT OR IGNORE INTO hunt_posts(id, sub, title, excerpt, url, ts, upc, score, budget, kind, draft, seen, exact)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
              (p["id"], p["sub"], p["title"], p["body"][:280], p["url"], p["ts"] or now, upc, it["score"], it["budget"],
-              kind, draft(title or p["title"], it["budget"]) if kind == "buyer" else "", now))
+              kind, draft(title or p["title"], it["budget"]) if kind == "buyer" else "", now, exact))
         added += 1
     db.set_setting("reddit_pains", pains)
     return dict(_demand(db, now), searched=searched, posts=len(got), added=added)
@@ -164,10 +168,13 @@ def _demand(db, now):
     from .ad_spy import _prove
     cat = {u for u, _, _ in catalog(db)}
     asks, subs = {}, {}
-    for r in db.q("SELECT upc, sub FROM hunt_posts WHERE kind='buyer' AND ts>?", (now - 30 * DAY,)):
-        asks[r["upc"]] = asks.get(r["upc"], 0) + 1
-        subs.setdefault(r["upc"], set()).add(r["sub"])
-    hot = [u for u, n in asks.items() if u in cat and n >= PROOF_POSTS and len(subs[u]) >= PROOF_SUBS]
+    exact = {}
+    for r in db.q("SELECT upc, sub, exact FROM hunt_posts WHERE kind='buyer' AND ts>?", (now - 30 * DAY,)):
+        asks[r["upc"]] = asks.get(r["upc"], 0) + 1                     # shown: every ask for the type
+        if r["exact"]:                                                  # proof: only asks naming this exact product
+            exact[r["upc"]] = exact.get(r["upc"], 0) + 1
+            subs.setdefault(r["upc"], set()).add(r["sub"])
+    hot = [u for u, n in exact.items() if u in cat and n >= PROOF_POSTS and len(subs[u]) >= PROOF_SUBS]
     _prove(db, "reddit_buyers", hot)                    # restock demand proof, by exact UPC
     db.set_setting("reddit_asks", asks)
     return {"buyers": sum(1 for _ in db.q("SELECT 1 FROM hunt_posts WHERE kind='buyer' AND status='new'")),

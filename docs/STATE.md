@@ -271,10 +271,10 @@ code never evades blocks. Owner accepted that Meta's and Reddit's terms forbid s
 - ad_spy.py (8 am Central): Meta Ad Library via actor curious_coder/facebook-ads-library-scraper; TikTok/Google
   actors wired, off until setting ad_spy_actors names them. Score: days running, versions, active, shop button,
   platforms, rising, minus crowding (>8 advertisers). Winners (rule ad_spy_min_score, 60) matched to restock_targets
-  -> research_popular["ad_spy"]. Advertisers with 2+ winning ads watched (ad_spy_watch); their new ads = launches.
+  -> hunt_proven (by UPC). Advertisers with 2+ winning ads watched (ad_spy_watch); their new ads = launches.
 - reddit_hunter.py (10 am + 8 pm): actor trudax/reddit-scraper-lite; buy-intent score (rule reddit_min_intent, 40),
-  budget read; products asked 2+ times in 30 days -> research_popular["reddit_buyers"]; complaints -> reddit_pains ->
-  replica.reddit_rows -> replica.scout. Reply drafts for the owner (no link, says we sell it). No usernames kept,
+  budget read; products asked 2+ times in 30 days -> hunt_proven (by UPC, exact asks only); complaints -> reddit_pains ->
+  replica.reddit_rows -> replica.scout. Demand proof by exact UPC (hunt_proven): ads need a proven ad (30d, 3 versions) + 2nd advertiser or 60d; Reddit needs 3 exact-product buyer posts from 2+ subs. Reply drafts for the owner (no link, says we sell it). No usernames kept,
   never posts.
 - restock reason names the proof (restock.PROOF via research_teams.proof). App page Hunters; assistant tool hunters;
   POST /api/hub/hunters {id,status} | {run:true}.

@@ -172,15 +172,26 @@ def score(ads):
 
 
 def proven(db, upc):
-    """'ad_spy' / 'reddit_buyers' when a hunter proved demand for this exact UPC, else None."""
-    return (db.get_setting("hunt_proven") or {}).get(str(upc))
+    """'ad_spy' / 'reddit_buyers' when a hunter proved demand for this exact UPC (ads first), else None."""
+    v = (db.get_setting("hunt_proven") or {}).get(str(upc)) or []
+    v = [v] if isinstance(v, str) else v
+    return next((s for s in ("ad_spy", "reddit_buyers") if s in v), None)
 
 
 def _prove(db, source, upcs):
+    """Replace this source's proven UPCs; the other hunter's proofs stay. Old loose word-group proofs are dropped."""
     with db.lock:
-        p = {u: s for u, s in (db.get_setting("hunt_proven") or {}).items() if s != source}
-        p.update({str(u): source for u in upcs})
+        p = {}
+        for u, v in (db.get_setting("hunt_proven") or {}).items():
+            keep = [x for x in ([v] if isinstance(v, str) else v) if x != source]
+            if keep:
+                p[u] = keep
+        for u in upcs:
+            p.setdefault(str(u), []).append(source)
         db.set_setting("hunt_proven", p)
+        rp = db.get_setting("research_popular") or {}
+        if "ad_spy" in rp or "reddit_buyers" in rp:
+            db.set_setting("research_popular", {k: v for k, v in rp.items() if k not in ("ad_spy", "reddit_buyers")})
 
 
 # ------------------------------------------------------------------ the daily run

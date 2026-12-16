@@ -145,8 +145,10 @@ def test_buyers_asking_for_a_product_we_carry_become_demand_and_a_reply_draft(tm
              post(4, "Selling garlic press", sub="Flipping")]
     out = reddit_hunter.tick(db, run=lambda a, i, n: posts, now=NOW)
     assert out["buyers"] == 3
-    assert reddit_hunter.proven(db, "111")
-    assert not reddit_hunter.proven(db, "222")
+    assert not reddit_hunter.proven(db, "111")      # only 2 exact-product asks, both in r/cats: a category isn't proof
+    more = [post(6, "Anyone tried an ultra quiet automatic pet water fountain? where to buy", sub="CatAdvice")]
+    reddit_hunter.tick(db, run=lambda a, i, n: more, now=NOW)
+    assert reddit_hunter.proven(db, "111") and not reddit_hunter.proven(db, "222")
     v = reddit_hunter.view(db)
     b = v["buyers"][0]
     assert b["upc"] == "111" and b["url"].startswith("https://www.reddit.com/") and b["draft"]
@@ -281,3 +283,11 @@ def test_hunters_run_off_the_main_cycle():
     from midas import engine
     src = inspect.getsource(engine.Engine._tick)
     assert "_bg(" in src and "ad_spy.tick" in src and "reddit_hunter.tick" in src
+
+
+def test_both_hunters_can_prove_the_same_upc_independently(tmp_path):
+    db = _db(tmp_path)
+    ad_spy._prove(db, "ad_spy", ["111"])
+    ad_spy._prove(db, "reddit_buyers", ["111"])
+    ad_spy._prove(db, "reddit_buyers", [])                    # Reddit drops it; the ad proof stays
+    assert ad_spy.proven(db, "111") == "ad_spy"
