@@ -261,3 +261,21 @@ against the code, then fixed test-first (midas/tests/test_review_fixes.py, one t
 - Open (noted, fail-safe): per-supplier reply_domains (a distributor replying from another domain waits; tracking
   late); API status "failed" reroutes without a cancel; Composio Gmail field names (sender, messageTimestamp)
   unverified: check one live search result.
+
+## Ad spy + Reddit buyer hunter (2026-12-16)
+Design: docs/superpowers/specs/2026-12-16-ad-spy-reddit-hunter-design.md. Owner rule (new): scraping is allowed,
+never through GitHub or any host that bans it. Collected through Apify (apify.py) from the Fly server; MIDAS's own
+code never evades blocks. Owner accepted that Meta's and Reddit's terms forbid scraping.
+- Needs: GitHub secret APIFY_TOKEN (free Apify account). Optional META_AD_LIBRARY_TOKEN (not used yet). Idle until set
+  (Setup check warns). Monthly cap hunt_budget_usd (rule, default $4.50, inside Apify's free $5); ad spy 55%, Reddit 45%.
+- ad_spy.py (8 am Central): Meta Ad Library via actor curious_coder/facebook-ads-library-scraper; TikTok/Google
+  actors wired, off until setting ad_spy_actors names them. Score: days running, versions, active, shop button,
+  platforms, rising, minus crowding (>8 advertisers). Winners (rule ad_spy_min_score, 60) matched to restock_targets
+  -> research_popular["ad_spy"]. Advertisers with 2+ winning ads watched (ad_spy_watch); their new ads = launches.
+- reddit_hunter.py (10 am + 8 pm): actor trudax/reddit-scraper-lite; buy-intent score (rule reddit_min_intent, 40),
+  budget read; products asked 2+ times in 30 days -> research_popular["reddit_buyers"]; complaints -> reddit_pains ->
+  replica.reddit_rows -> replica.scout. Reply drafts for the owner (no link, says we sell it). No usernames kept,
+  never posts.
+- restock reason names the proof (restock.PROOF via research_teams.proof). App page Hunters; assistant tool hunters;
+  POST /api/hub/hunters {id,status} | {run:true}.
+- Actor field names unconfirmed: first real run logs them (setting apify_fields); check after the token is added.
