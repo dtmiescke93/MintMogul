@@ -972,7 +972,9 @@ class AmazonSP(Connector):
     def ship(self, order_id, line_ids, carrier, tracking, qty_by_line=None, **_):
         import time as _t
         return _req("POST", self.API + f"/orders/v0/orders/{order_id}/shipmentConfirmation", self._h(), {
-            "marketplaceId": self.MKT, "packageDetail": {"packageReferenceId": "1", "carrierCode": carrier, "trackingNumber": tracking,
+            "marketplaceId": self.MKT, "packageDetail": {
+                "packageReferenceId": str(int(__import__("hashlib").md5(str(tracking).encode()).hexdigest()[:8], 16) % 10**8 + 1),
+                "carrierCode": carrier, "trackingNumber": tracking,
             "shipDate": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime()),
             "orderItems": [{"orderItemId": l, "quantity": int((qty_by_line or {}).get(l, 1))} for l in line_ids]}})
 

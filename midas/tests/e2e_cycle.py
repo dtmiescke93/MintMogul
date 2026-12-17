@@ -182,7 +182,7 @@ def run():
     check(sum(v or 0 for v in after.values()) <= 60 - 3 - 3, f"stores didn't drop after 3 units sold: {before} -> {after}")
     check(am.lead.get(f"rs-{lamp}") != "RESET", "Amazon lead time reset by a stock update")
     cogs = db.one("SELECT SUM(amount) s FROM ledger WHERE kind='cogs'")["s"]
-    check(round(cogs or 0, 2) == round((6 + 4) * 3, 2), f"cogs {cogs}, expected 30")
+    check(round(cogs or 0, 2) == -round((6 * 2 + 4) + (6 + 4), 2), f"cogs {cogs}, expected -26 (money out; shipping once per package)")
 
     print("4. tracking reply for PO1; Amazon buyer cancels")
     replies[f"NV-{o['PO1']['id']}"] = "Shipped today via UPS 1Z999AA10123456784. UPC " + lamp

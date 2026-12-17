@@ -55,7 +55,7 @@ def test_an_order_ships_by_itself_through_the_cheapest_supplier_and_tracking_rea
     assert wm.shipped == [("PO1", ("1",), "UPS", "1Z999AA10123456784")]           # same run: ordered, tracked, confirmed
     o = dict(db.one("SELECT * FROM orders"))
     assert o["status"] == "confirmed" and o["supplier"] == "Cheap" and o["cost"] == 14.0
-    assert db.one("SELECT amount FROM ledger WHERE kind='cogs'")["amount"] == 14.0     # real profit on the dashboard
+    assert db.one("SELECT amount FROM ledger WHERE kind='cogs'")["amount"] == -14.0    # money out: real profit on the dashboard
     from midas import restock
     assert wm.qty["rs-012345678905"] == min(restock.MAX_OFFER_QTY, 39 - restock.BUFFER)   # what's left, on every store
     fulfill.tick(db, stores={"walmart": wm}, http=http)

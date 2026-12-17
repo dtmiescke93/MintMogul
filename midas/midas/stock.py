@@ -213,14 +213,14 @@ def detail(db, upc, now=None, channel=None):
     sups, health = _suppliers(db), db.get_setting("_feed_health") or {}
     upc = str(upc)
     rows = []
-    for r in db.q("SELECT supplier, stock, ts FROM supplier_stock WHERE upc=?", (upc,)):
+    for r in db.q("SELECT supplier, stock, ts, data_ts FROM supplier_stock WHERE upc=?", (upc,)):
         r = dict(r)
         conf = sups.get(r["supplier"])
         ok_ts = (health.get(r["supplier"]) or {}).get("ok_ts") or r["ts"] or 0
         fresh = bool(conf) and not conf.get("paused") and now - ok_ts <= FEED_STALE
         # placed after this feed was read: the distributor's number doesn't include it yet
         after = db.one("SELECT COALESCE(SUM(qty),0) n FROM orders WHERE upc=? AND supplier=? AND status IN "
-                       "('ordered','shipped','confirmed') AND placed_ts>?", (upc, r["supplier"], r["ts"] or 0))
+                       "('ordered','shipped','confirmed') AND placed_ts>?", (upc, r["supplier"], r.get("data_ts") or r["ts"] or 0))
         usable = max(0, int(r["stock"] or 0) - int(dict(after)["n"])) if fresh else 0
         why = "" if fresh else ("paused" if conf and conf.get("paused") else "removed" if not conf else "feed not updating")
         if fresh and not allows(conf, channel):
@@ -460,7 +460,9 @@ def check(db, stores=None, limit=200):
                 if r["channel"] == "walmart":
                     c.set_inventory(f"rs-{r['upc']}", r["qty"])
                 elif r["channel"] == "amazon":
-                    c.set_quantity(f"rs-{r['upc']}", r["qty"])
+                    from . import restock
+                    t = {str(x["upc"]): x for x in db.get_setting("restock_targets") or []}.get(r["upc"], {})
+                    c.set_quantity(f"rs-{r['upc']}", r["qty"], lead_days=restock.handling(db, t))
                 else:
                     t = {str(x["upc"]): x for x in db.get_setting("restock_targets") or []}.get(r["upc"], {})
                     c.set_quantities([{"sku": f"rs-{r['upc']}", "offer_id": t.get("ebay_offer"), "quantity": r["qty"]}])

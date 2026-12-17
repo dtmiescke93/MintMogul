@@ -152,8 +152,9 @@ class Engine:
     def sales_pass(self):
         """The jobs a sale depends on, on their own clock: orders (in -> distributor -> tracking -> store) and stock
         every 5 minutes, the self-check every 15. Never waits for the main cycle (research and scans can run long),
-        and only this thread runs them, so they never run twice at once."""
-        if self.lab or self.paused:
+        and only this thread runs them, so they never run twice at once. Runs while paused too: a pause stops ads and
+        launches, never fulfilling orders people already paid for or keeping store counts true."""
+        if self.lab:
             return
         if not _SALES.acquire(blocking=False):               # already running (its thread, or a manual tick): skip
             return

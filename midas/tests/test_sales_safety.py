@@ -95,7 +95,7 @@ def test_numbers_that_arent_tracking_are_never_sent_and_a_no_reroutes(tmp_path):
     o = dict(db.one("SELECT * FROM orders"))
     assert o["supplier"] == "B" and o["tried"] == "A" and mails == ["po@a.com", "po@b.com"]   # A told to cancel, then B
     cogs = db.one("SELECT SUM(amount) s FROM ledger WHERE kind='cogs'")["s"]
-    assert round(cogs, 2) == 12.0                                # A's cost taken back out, B's booked
+    assert round(cogs, 2) == -12.0                               # A's cost taken back out, B's booked
     assert fulfill.find_tracking("Shipped USPS 9400111899223397650018", [UPC]) == ("USPS", "9400111899223397650018")
     assert fulfill.find_tracking("ref 9400111899223397650011 order", []) == (None, None)   # bad check digit, no context
 

@@ -54,13 +54,18 @@ class Run:
 
 # ------------------------------------------------------------------ items and stock
 def _targets_with_lock(db, fn):
-    from . import restock
-    with restock._LOCK:
+    """Never waits minutes behind a listing job (the self-check runs on the sales thread): 5 s, else next run."""
+    from . import restock, stock
+    if not restock._LOCK.acquire(timeout=stock.LOCK_WAIT):
+        return None
+    try:
         q = db.get_setting("restock_targets") or []
         changed = fn(q)
         if changed:
             db.set_setting("restock_targets", q)
         return q
+    finally:
+        restock._LOCK.release()
 
 
 def duplicate_items(run):
@@ -165,7 +170,9 @@ def orphan_stock(run, stores=None):
             if r["channel"] == "walmart":
                 c.set_inventory(sku, 0)
             elif r["channel"] == "amazon":
-                c.set_quantity(sku, 0)
+                from . import restock
+                t = {str(x["upc"]): x for x in run.db.get_setting("restock_targets") or []}.get(r["upc"], {})
+                c.set_quantity(sku, 0, lead_days=restock.handling(run.db, t))
             else:
                 c.set_quantities([{"sku": sku, "quantity": 0}])
             run.db.x("UPDATE store_qty SET qty=0, pushed=?, err='' WHERE upc=? AND channel=?", (time.time(), r["upc"], r["channel"]))
@@ -207,7 +214,7 @@ def order_states(run):
                   "AND supplier!='' AND note NOT LIKE 'not confirmed%' AND COALESCE(handled, 0)=0"):
         r = db.one("SELECT cost, ship FROM supplier_stock WHERE upc=? AND supplier=?", (o["upc"], o["supplier"]))
         if r:
-            cost = round((float(r["cost"] or 0) + float(r["ship"] or 0)) * int(o["qty"] or 1), 2)
+            cost = round(float(r["cost"] or 0) * int(o["qty"] or 1) + float(r["ship"] or 0), 2)
             db.x("UPDATE orders SET cost=? WHERE id=?", (cost, o["id"]))
             run.note("order_states", fixed=1, detail=f"NV-{o['id']}: cost ${cost:.2f} filled in")
 
@@ -224,7 +231,7 @@ def cogs_books(run):
         key = f"NV-{o['id']}"
         placed = o["status"] in ("ordered", "shipped", "confirmed") or (o["status"] in ("cancelled", "problem") and o.get("supplier_order"))
         want = round(float(o["cost"] or 0), 2) if placed else 0.0
-        have = booked.get(key, 0.0)
+        have = -booked.get(key, 0.0)                     # costs are booked as money out (negative)
         if abs(want - have) >= 0.01 and not (o["status"] == "ordered" and str(o.get("note") or "").startswith("not confirmed")):
             fulfill._book_cost(db, o, round(want - have, 2), o.get("supplier") or "books fix")
             run.note("cogs_books", fixed=1, detail=f"{key}: books had ${have:.2f}, order says ${want:.2f}")
@@ -296,6 +303,10 @@ def store_standards(run):
         shipped = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND shipped_ts>0", (ch, since)))["n"]
         late = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND shipped_ts>ship_by AND ship_by>0",
                            (ch, since)))["n"]
+        overdue = dict(db.one("SELECT COUNT(*) n FROM orders WHERE channel=? AND created>? AND ship_by>0 AND ship_by<? "
+                              "AND COALESCE(shipped_ts,0)=0 AND status IN ('new','placing','ordered','problem')",
+                              (ch, since, time.time())))["n"]      # still unshipped past the deadline: late already
+        late, shipped = late + overdue, shipped + overdue
         rc, rl = canc / n, (late / shipped if shipped else 0)
         worst = max(rc / lim["cancel"], rl / lim["late"])
         if worst >= 0.75 and ch not in hold:

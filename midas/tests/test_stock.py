@@ -11,7 +11,7 @@ class Store:
     def __init__(self, fail=False):
         self.qty, self.calls, self.fail = {}, [], fail
 
-    def set_inventory(self, sku, q):
+    def set_inventory(self, sku, q, **k):           # Amazon's also takes lead_days
         if self.fail:
             raise RuntimeError("503 store down")
         self.calls.append((sku, q))

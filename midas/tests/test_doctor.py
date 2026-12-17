@@ -90,7 +90,7 @@ def test_books_follow_the_orders_exactly_once(tmp_path):
     _order(db, "ordered")                                          # placed, but its cost never reached the books
     doctor.tick(db, stores={})
     doctor.tick(db, stores={})
-    assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='cogs'")["s"] == 8.0
+    assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='cogs'")["s"] == -8.0   # money out
     assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 20.0   # sale missed by the feed
     doctor.tick(db, stores={})
     assert db.one("SELECT SUM(amount) s FROM ledger WHERE kind='revenue'")["s"] == 20.0   # never twice

@@ -67,6 +67,11 @@ def ensure(db):
         scols = {dict(r)["name"] for r in db.q("PRAGMA table_info(supplier_stock)")}
         if "map" not in scols:                      # brand's minimum advertised price, from the feed
             db.x("ALTER TABLE supplier_stock ADD COLUMN map REAL DEFAULT 0")
+        if not db.get_setting("_cogs_sign_fixed"):  # once: order costs were booked as + (profit went up); now money out
+            db.x("UPDATE ledger SET amount=-amount WHERE kind='cogs' AND note LIKE 'NV-%'")
+            db.set_setting("_cogs_sign_fixed", True)
+        if "data_ts" not in {r["name"] for r in db.q("PRAGMA table_info(supplier_stock)")}:
+            db.x("ALTER TABLE supplier_stock ADD COLUMN data_ts REAL DEFAULT 0")
         if "handled" not in cols:                   # the owner dealt with it by hand: the self-check leaves it alone
             db.x("ALTER TABLE orders ADD COLUMN handled INTEGER DEFAULT 0")
         if "sending" not in cols:                   # the distributor a send is in flight to (survives a crash)
@@ -115,8 +120,14 @@ def remember_stock(db, feeds):
              float(i.get("cost") or 0), float(i.get("ship") or 0), now, float(i.get("map") or 0))
             for name, items in feeds.items() for i in items if i.get("upc")]
     with db.lock:
-        db.conn.executemany("INSERT OR REPLACE INTO supplier_stock(upc, supplier, sku, stock, cost, ship, ts, map) "
-                            "VALUES (?,?,?,?,?,?,?,?)", rows)
+        # ts = when we read it (freshness); data_ts = when their number last changed. Orders placed after data_ts are
+        # held back from the count, so re-reading an unchanged file never brings back units we already sold.
+        db.conn.executemany("""INSERT INTO supplier_stock(upc, supplier, sku, stock, cost, ship, ts, map, data_ts)
+                               VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(upc, supplier) DO UPDATE SET sku=excluded.sku,
+                               cost=excluded.cost, ship=excluded.ship, ts=excluded.ts, map=excluded.map,
+                               data_ts=CASE WHEN supplier_stock.stock=excluded.stock AND supplier_stock.data_ts>0
+                                            THEN supplier_stock.data_ts ELSE excluded.ts END,
+                               stock=excluded.stock""", [r + (r[6],) for r in rows])
         db.conn.commit()
     return len(rows)
 
@@ -192,6 +203,13 @@ def intake(db, stores=None, since_days=14):
                 continue
             if have:
                 h = dict(have)
+                nq = int(ln.get("qty") or h["qty"] or 1)
+                if 0 < nq < int(h["qty"] or 1) and h["status"] not in ("cancelled", "shipped", "confirmed"):
+                    db.x("UPDATE orders SET qty=?, updated=? WHERE id=?", (nq, time.time(), h["id"]))
+                    if h["status"] in ("ordered", "placing", "problem"):
+                        _ask(db, h, f"{ch} lowered order {ln['order_id']} ({h['title'][:40]}) from quantity {h['qty']} to {nq}. "
+                                    f"Tell {h.get('supplier') or 'the distributor'} to ship {nq} on NV-{h['id']}.")
+                    h["qty"] = nq
                 rt = db.get_setting("_retrack") or {}
                 if h["status"] == "confirmed" and h["tracking"] and time.time() - (h["updated"] or 0) > 2 * 3600 \
                         and rt.get(str(h["id"]), 0) >= 3:
@@ -310,10 +328,11 @@ SELLER = "Northvale Supply Co"
 
 
 def _central_day(ts):
-    """A deadline as the US Central calendar day (stores' ship-by times are US times; the server runs on UTC)."""
+    """A deadline as a calendar day that is never later than the store's: the day of (deadline - 1 s) in US Pacific,
+    the latest US zone (Amazon's 07:59:59Z = 11:59:59 pm Pacific the day before)."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    return datetime.fromtimestamp(float(ts), ZoneInfo("America/Chicago")).strftime("%b %d")
+    return datetime.fromtimestamp(float(ts) - 1, ZoneInfo("America/Los_Angeles")).strftime("%b %d")
 
 
 def _po_text(o, sup, ref, ship):
@@ -427,7 +446,7 @@ def place(db, http=None, mail=None, stores=None):
             except Exception as e:  # noqa: BLE001
                 ok, res = False, f"{type(e).__name__}: {str(e)[:120]}"
             if ok:
-                cost = round((src["cost"] + src["ship"]) * o["qty"], 2)
+                cost = round(src["cost"] * o["qty"] + src["ship"], 2)        # their shipping: once per package
                 db.x("UPDATE orders SET status='ordered', supplier=?, supplier_order=?, cost=?, upc=?, note='', updated=?, "
                      "placed_ts=?, sending='' WHERE id=?", (src["supplier"], res, cost, o["upc"], now, now, o["id"]))
                 _book_cost(db, o, cost, src["supplier"])
@@ -501,7 +520,7 @@ def _book_cost(db, o, cost, supplier):
         pid = None
         if str(o["sku"] or "").startswith("ml-") and o["sku"][3:].isdigit():
             pid = int(o["sku"][3:])
-        db.insert("ledger", ts=time.time(), product_id=pid, kind="cogs", amount=cost, simulated=0,
+        db.insert("ledger", ts=time.time(), product_id=pid, kind="cogs", amount=-cost, simulated=0,   # money out
                   note=f"NV-{o['id']} {supplier} for {o['channel']} order {o['order_id']} ({o['title'][:40]})")
 
 
@@ -894,7 +913,8 @@ def set_everywhere(db, upc, qty, stores=None, tmap=None):
             elif ch == "ebay" and t.get("ebay_offer") and hasattr(c, "set_quantities"):
                 c.set_quantities([{"sku": sku, "offer_id": t["ebay_offer"], "quantity": qty}]); n += 1
             elif ch == "amazon" and t.get("amazon_sku") and hasattr(c, "set_quantity"):
-                c.set_quantity(sku, qty); n += 1
+                from . import restock
+                c.set_quantity(sku, qty, lead_days=restock.handling(db, t)); n += 1
         except Exception as e:  # noqa: BLE001
             db.log("warn", "orders", f"stock update on {ch} for {upc} failed: {str(e)[:100]}")
     return n
