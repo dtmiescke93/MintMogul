@@ -55,7 +55,7 @@ def _locked(fn):
 REFERRAL = 0.15             # Walmart's referral fee is 6-15% by category: plan with the top
 MIN_PROFIT = 5.00           # every sale clears at least $5 after Walmart's fee, the item and shipping...
 MIN_PROFIT_SCARCE = 2.50    # ...or $2.50 when demand is high, the supplier has plenty, and Walmart is out or nearly out
-PET_RESTRICTED = ("flea", "tick", "pesticide", "dewormer", "medication", "prescription", " rx", "antibiotic")
+RX_ONLY = ("prescription", " rx", "antibiotic")      # illegal to sell without a pharmacy license
 LARGE_STOCK = 100           # supplier units that count as "large inventory"
 MIN_MARGIN = 0.0
 SWEET_LO, SWEET_HI = 15.0, 50.0   # price band listed first
@@ -96,7 +96,7 @@ def gated_brand(item):
 
 
 def blocked(db, item):
-    """Regulated / hazmat / children's item the owner hasn't approved by UPC -> why, else None."""
+    """Tobacco or firearm the owner hasn't approved by UPC -> why, else None."""
     from . import guardrails
     if str(item.get("upc")) in {str(u) for u in ((db.get_setting("restricted_approved") if db else None) or [])}:
         return None
@@ -343,8 +343,8 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     stop = blocked(db, dict(item, walmart_title=wal.get("title")))
     if stop:
         why.append(stop)
-    if any(w in item["title"].lower() for w in PET_RESTRICTED):
-        why.append("restricted pet item (flea/tick pesticide or medication: needs Walmart approval)")
+    if any(w in item["title"].lower() for w in RX_ONLY):
+        why.append("restricted (prescription medicine: needs a pharmacy license)")
     ok_g, g_why = guardrails.check_product(item["title"], "", avenue="walmart_gap")
     if not ok_g:
         why.append(f"not allowed: {g_why}")
@@ -366,6 +366,9 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     margin = round(profit / price, 3) if price else 0
     if profit < min_profit or margin < MIN_MARGIN:
         why.append(f"profit ${profit:.2f} under the ${min_profit:.2f} minimum")
+    note = guardrails.resale_note(item["title"])
+    if note:
+        reason += f"; heads-up: {note}"
     qty = max(0, min(MAX_OFFER_QTY, item["stock"] - BUFFER))
     floor = floor_for(item["cost"], item["ship"], min_profit, item.get("map"))
     plan = {"price": price, "qty": qty, "profit": profit, "margin": margin, "ceiling": round(ceiling, 2),

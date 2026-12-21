@@ -283,7 +283,10 @@ code never evades blocks. Owner accepted that Meta's and Reddit's terms forbid s
 ## Full-loop simulation + audit fixes (2026-12-21)
 Real engine on a fast clock for 3 simulated days with fake stores, distributor, Gmail and ad data; every job's reads and
 writes traced. Selling loop works end to end (72 orders, 72 purchase orders, nothing oversold). Fixed what it showed:
-- Restricted, hazmat and children's items never list (guardrails.resale_block, restock.blocked); already listed -> 0 stock.
+- Owner rule 2026-12-21: "do not block anything that isn't tobacco and firearms". Only those are auto-blocked
+  (guardrails.resale_block, restock.blocked; already listed -> 0 stock). Hazmat, knives, vitamins, children's items etc.
+  list normally with a heads-up in the listing's reason (guardrails.resale_note). Still refused: plainly illegal goods
+  (BLOCKED_CATEGORIES, prescription medicine) and gated brands without approval (stores reject those).
   Owner override by UPC: assistant `owner approve_item` (setting restricted_approved); brands: `approve_brand`.
 - Cost <= 0 never lists; gated brands caught however written (restock.gated_brand); word-only research proof also needs
   25+ reviews and 4.0+ rating.

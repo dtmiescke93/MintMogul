@@ -45,33 +45,42 @@ REGULATED = {
     "pharmaceutical": "licensed pharmacy", "weight loss pill": "FDA rules; no claims", "diet pill": "FDA rules; no claims",
 }
 
-# Dangerous goods: distributors can't blind-ship them like ordinary parcels and marketplaces need hazmat review.
+# Owner 2026-12-21: resale items are blocked only when they're tobacco or firearms; everything else lists, and what it
+# may need (hazmat shipping, a certificate, a category approval) is noted on the listing for him.
+_CARRY = r"(?! (?:can|cans|box|boxes|case|cases|bag|bags|sling|rest|rack|safe|storage|cleaning|grip|holster|mic|microphone|paper)\b)"
+FIREARM_RE = re.compile(rf"\b(?:firearms?|ammo|ammunition|shotguns?|(?<!air )(?<!airsoft )(?<!nerf )rifles?|handguns?|"
+                        rf"(?<!water )(?<!airsoft )(?<!nerf )pistols?|revolvers?|gun magazines?|gunpowder|gun silencers?)\b{_CARRY}")
+TOBACCO_RE = re.compile(r"\b(?:tobacco|cigarettes?|cigars?|cigarillos?|nicotine|vap(?:e|es|ing)|juul|e-cigs?|hookahs?|shisha)\b"
+                        r"(?! (?:lighter|detector|outlet|plug|socket|cutter|humidor|ashtray|case|smoke|odor)s?\b)"
+                        r"(?!.*\b(?:candle|scented|scent|fragrance|cologne|perfume|detector)\b)")
 HAZMAT = ["propane", "butane", "aerosol", "lighter fluid", "pesticide", "insecticide", "herbicide", "rodenticide",
           "insect killer", "bug spray", "roach spray", "wasp spray", "weed killer", "rat poison", "mouse poison", "gasoline",
           "kerosene", "paint thinner", "spray paint", "lithium battery", "lithium ion battery", "bleach", "ammonia",
-          "gunpowder", "flammable", "pool chlorine", "drain opener", "camping fuel"]
-RESALE_RESTRICTED = ["shotgun", "rifle", "handgun", "gun magazine", "juul", "e-cigarette", "e cigarette", "hookah", "knives",
-                     "machete", "sword", "stun gun", "vaping"]
+          "flammable", "pool chlorine", "drain opener", "camping fuel", "flea", "tick collar", "dewormer"]
 
 
 def resale_block(title):
-    """Why a distributor item can't be listed automatically (regulated, hazmat or a children's product), or None.
-    The owner can approve one by UPC (setting restricted_approved) once the paperwork exists."""
+    """Why a distributor item can't be listed automatically (tobacco or a firearm), or None. The owner can approve one
+    by UPC (setting restricted_approved)."""
     t = str(title or "").lower()
-    hit = lambda term: re.search(rf"\b{re.escape(term)}(?:s|es)?\b(?![ -]free\b)", t)          # noqa: E731
-    for term, rule in REGULATED.items():
-        if hit(term):
-            return f"restricted ({term}: {rule})"
-    for term in RESALE_RESTRICTED:
-        if hit(term):
-            return f"restricted ({term}: license, state or marketplace limits)"
-    for term in HAZMAT:
-        if hit(term) or re.search(rf"\b{re.escape(term[:-1])}ies\b", t):
-            return f"restricted (hazmat: {term})"
-    for term in CHILD_TERMS:
-        if re.search(rf"\b{re.escape(term)}s?\b", t):
-            return "restricted (children's product: needs the supplier's Children's Product Certificate)"
+    if FIREARM_RE.search(t):
+        return "restricted (firearm or ammunition: dealer license, marketplaces forbid it)"
+    if TOBACCO_RE.search(t):
+        return "restricted (tobacco / nicotine: age checks, marketplaces forbid it)"
     return None
+
+
+def resale_note(title):
+    """What an item that lists normally may still need, or None."""
+    t = re.sub(r"\bknives\b", "knife", str(title or "").lower())
+    def hit(term):
+        stem = rf"{re.escape(term)}(?:s|es)?" + (rf"|{re.escape(term[:-1])}ies" if term.endswith("y") else "")
+        return re.search(rf"\b(?:{stem})\b(?![ -]free\b)", t)
+    need = [f"hazmat ({term}): distributor must be able to ship it, stores may ask for a safety sheet" for term in HAZMAT if hit(term)][:1]
+    need += [f"{term}: {rule}" for term, rule in REGULATED.items() if hit(term)][:2]
+    if any(hit(term) for term in CHILD_TERMS):
+        need.append("children's product: stores may ask for the Children's Product Certificate")
+    return "; ".join(need) or None
 
 
 # Lines where WE sell another company's genuine goods (resale, dropship, affiliate, sourcing): real brands are legal

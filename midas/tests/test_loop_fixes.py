@@ -15,12 +15,28 @@ def item(title, **k):
 
 
 @pytest.mark.parametrize("title", [
-    "Remington 12 Gauge Shotgun Ammo 25 Rounds", "Coleman Propane Camping Fuel 16 oz", "Ortho Home Defense Insect Killer",
-    "Graco Infant Car Seat", "Juul Compatible Vape Pods", "Nature Made Vitamins D3", "Hunting Knives Set", "Butane Refill Can",
-    "Raid Aerosol Bug Spray", "Kids Night Light"])
-def test_restricted_and_hazmat_items_never_list_by_themselves(title):
+    "Remington 12 Gauge Shotgun Ammo 25 Rounds", "Juul Compatible Vape Pods", "Marlboro Red Cigarettes Carton", "Swisher Cigars 5ct",
+    "Copenhagen Chewing Tobacco", "Glock 19 Pistol", "Hookah Set", "9mm Ammunition 50ct", "Hunting Rifle 30-06"])
+def test_tobacco_and_firearms_never_list_by_themselves(title):
     ok, why, _ = restock.evaluate(item(title), WAL, None, SUP)
     assert not ok and any("restricted" in w for w in why)
+
+
+# Owner 2026-12-21: "do not block anything that isn't tobacco and firearms": the rest lists, with a heads-up in the reason
+@pytest.mark.parametrize("title,note", [
+    ("Coleman Propane Camping Fuel 16 oz", "hazmat"), ("Raid Aerosol Bug Spray", "hazmat"), ("Kids Night Light", "children"),
+    ("Hunting Knives Set", "knife"), ("Nature Made Vitamins D3", "vitamin"), ("Graco Infant Car Seat", "car seat"),
+    ("Flea and Tick Collar", "hazmat"), ("DeWalt 20V Lithium Ion Battery", "hazmat")])
+def test_everything_else_lists_with_a_heads_up(title, note):
+    ok, why, plan = restock.evaluate(item(title), WAL, None, SUP)
+    assert ok, why
+    assert "heads-up" in plan["why"] and note in plan["why"].lower()
+
+
+@pytest.mark.parametrize("title", ["Ammo Can Storage Box", "Rifle Paper Co Notebook", "Pistol Grip Hose Nozzle", "Shotgun Microphone",
+                                   "Cigarette Lighter USB Adapter", "Vape Detector", "Tobacco Vanilla Candle", "Hot Glue Gun"])
+def test_a_word_in_the_name_doesnt_make_it_tobacco_or_a_gun(title):
+    assert guardrails.resale_block(title) is None
 
 
 @pytest.mark.parametrize("title", ["Mainstays LED Desk Lamp", "Rubbermaid Food Storage Set 10pc", "Hamilton Beach Electric Kettle",
@@ -32,14 +48,14 @@ def test_ordinary_items_still_pass(title):
 def test_the_owner_can_approve_one_restricted_item(tmp_path):
     db = dbm.DB(str(tmp_path / "a.db"))
     db.set_setting("restricted_approved", ["012345678905"])
-    assert restock.evaluate(item("Chef Knife 8 inch"), WAL, db, SUP)[0]
+    assert restock.evaluate(item("Hookah Set"), WAL, db, SUP)[0]
 
 
 def test_a_restricted_item_already_listed_is_taken_to_zero(tmp_path):
     db = dbm.DB(str(tmp_path / "a.db"))
     db.set_setting("suppliers", [SUP])
-    db.set_setting("restock_targets", [dict(item("Coleman Propane Fuel"), sku="rs-012345678905", status="listed", price=20)])
-    stock.refresh(db, {"K": [item("Coleman Propane Fuel")]})
+    db.set_setting("restock_targets", [dict(item("Swisher Cigars"), sku="rs-012345678905", status="listed", price=20)])
+    stock.refresh(db, {"K": [item("Swisher Cigars")]})
     assert all(q == 0 for p in stock.plan(db, db.get_setting("restock_targets")) for q in p["want"].values())
 
 
@@ -213,8 +229,7 @@ def test_the_owner_can_approve_an_item_or_brand_in_chat(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("title", ["Bleach-Free Laundry Detergent", "Ammonia Free Glass Cleaner"])
 def test_free_of_a_hazard_isnt_the_hazard(title):
-    from midas import guardrails
-    assert guardrails.resale_block(title) is None
+    assert guardrails.resale_note(title) is None
 
 
 def test_an_apple_slicer_isnt_an_apple_product():
