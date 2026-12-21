@@ -286,7 +286,7 @@ writes traced. Selling loop works end to end (72 orders, 72 purchase orders, not
 - Owner rule 2026-12-21: "do not block anything that isn't tobacco and firearms". Only those are auto-blocked
   (guardrails.resale_block, restock.blocked; already listed -> 0 stock). Hazmat, knives, vitamins, children's items etc.
   list normally with a heads-up in the listing's reason (guardrails.resale_note). Still refused: plainly illegal goods
-  (BLOCKED_CATEGORIES, prescription medicine) and gated brands without approval (stores reject those).
+  (BLOCKED_CATEGORIES, prescription medicine). Gated brands go through store approvals (below).
   Owner override by UPC: assistant `owner approve_item` (setting restricted_approved); brands: `approve_brand`.
 - Cost <= 0 never lists; gated brands caught however written (restock.gated_brand); word-only research proof also needs
   25+ reviews and 4.0+ rating.
@@ -306,3 +306,16 @@ writes traced. Selling loop works end to end (72 orders, 72 purchase orders, not
   unsubscribes not processed, CAN-SPAM footer not verified, real-estate opt-out rechecks, affiliate disclosure can be
   cut from captions, Polar refunds not reversed, commission re-import double-books, refunds after shipping.
   Engine/infrastructure review never finished (rate limit).
+
+## Store approvals (2026-12-21)
+Owner: "an approval process that I get notified about for Nike etc; follow all store rules, but have no block on what it can
+sell based off store rules". approvals.py (table approvals: waiting | applied | approved | skipped | refused):
+- Sources: gated brands (Walmart, eBay; restock.GATED), Amazon's Listings Restrictions check before every new offer, and any
+  Walmart/eBay/Amazon refusal that reads like an approval rule (approvals.NEEDS_RE; store error bodies are now read).
+- The item waits off that store only (target status "approval"); the other stores still list it. Never re-sent while waiting.
+- One alert for everything new (ntfy + one Needs-you task), reminder after 7 days. Approved -> queued and listed by itself;
+  a store that still refuses reopens it. Amazon is re-asked daily and closes its own request when it opens up.
+- UI: Stores page > Store approvals; POST /api/hub/approvals {id, action}; assistant tool `approvals`.
+- Amazon offers answered INVALID were being counted as listed; fixed.
+- deploy-fly.yml never forwarded WALMART_IO_* (the picker lists nothing without them); fixed, and Setup check now asks for them.
+- NOT DEPLOYED: owner said wait until the keys are in (2026-12-21). Live app is still 6c6a481.

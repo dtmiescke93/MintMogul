@@ -907,6 +907,14 @@ class AmazonSP(Connector):
                  f"?marketplaceIds={self.MKT}", self._h(), body)
         return {"external_id": sku, "status": r.get("status"), "issues": r.get("issues", [])}
 
+    def restrictions(self, asin):
+        """Amazon's own check before listing: [] = we may sell it, else [{code, message, link}] (Listings Restrictions API)."""
+        r = _req("GET", self.API + f"/listings/2021-08-01/restrictions?asin={urllib.parse.quote(str(asin))}&conditionType=new_new"
+                 f"&sellerId={config.secret('AMAZON_SELLER_ID')}&marketplaceIds={self.MKT}&reasonLocale=en_US", self._h()) or {}
+        return [{"code": x.get("reasonCode") or "", "message": x.get("message") or "",
+                 "link": next((k.get("resource") for k in x.get("links") or [] if k.get("resource")), "")}
+                for d in r.get("restrictions") or [] for x in d.get("reasons") or [{}]]
+
     def asin_for_upc(self, upc):
         r = _req("GET", self.API + f"/catalog/2022-04-01/items?identifiers={urllib.parse.quote(str(upc))}&identifiersType=UPC"
                  f"&marketplaceIds={self.MKT}", self._h())

@@ -93,6 +93,11 @@ def t_owner(action="settings", id="", price=None, key="", value=None, **_):
         cur = db.get_setting(name) or []
         db.set_setting(name, cur + [val] * (val not in cur))
         db.set_setting("restock_rejects", {})                 # turned-down items get looked at again with the new approval
+        if action == "approve_brand":
+            from . import approvals
+            for r in approvals.view(db)["items"]:
+                if r["kind"] == "brand" and r["name"] == val:
+                    approvals.decide(db, r["id"], "approved")
         db.log("info", "owner", f"{action.replace('_', ' ')}: {val} approved by the owner")
         return {"ok": True, name: db.get_setting(name)}
     if action == "settings":
@@ -185,6 +190,22 @@ def t_act(action="find", platform="", text="", image_url="", link="", to="", sub
         db.log("info" if ok else "warn", "owner", f"{slug} asked by owner -> {str(data)[:200]}")
         return {"ok": ok, "result": data}
     return {"error": "action: post | email | find | run"}
+
+
+def t_approvals(action="view", id=0, brand="", store="", **_):
+    """Items and brands a store must approve before we list them: view | applied | approved | skip | reopen
+    (by id, or brand + optional store: walmart | ebay | amazon; no store = every store). Only on the owner's word."""
+    from . import approvals
+    db = get_db()
+    v = approvals.view(db)
+    if action in ("view", "", "list"):
+        return v
+    ids = [r["id"] for r in v["items"] if (str(r["id"]) == str(id) if id else brand and r["name"].lower() == str(brand).lower().strip()
+                                           and (not store or r["store"] == str(store).lower()))]
+    if not ids:
+        return {"error": f"no approval request for {brand or id}", "open": [f"{r['name']} on {r['store_name']}" for r in v["items"]][:20]}
+    out = [approvals.decide(db, i, action) for i in ids]
+    return next((x for x in out if "error" in x), {"ok": True, "changed": len(out), "status": out[0].get("status")})
 
 
 def t_hunters(action="view", id="", **_):
@@ -1246,6 +1267,9 @@ TOOLS = {
     "owner": (t_owner, "the owner's controls (only when he asks): settings | set any setting | price (set a product's price exactly, no clamp) | approve_item (restricted item, by UPC) | approve_brand | pause | resume",
               {"action": "settings|set|price|listing|approve_item|approve_brand|pause|resume", "id": "product id", "price": "number", "key": "setting", "value": "any"}),
     "hunt": (t_hunt, "run a product hunt now", {}),
+    "approvals": (t_approvals, "store approvals: brands/items a store must approve before we may list them (Nike, LEGO...): view | applied | "
+                  "approved | skip | reopen, by id or brand + store. Only mark one when the owner says so",
+                  {"action": "view|applied|approved|skip|reopen", "id": "request id", "brand": "e.g. nike", "store": "walmart|ebay|amazon"}),
     "hunters": (t_hunters, "ad spy (products competitors keep advertising, matched to our distributors) and Reddit buyer hunter "
                 "(people asking to buy what we carry, with reply drafts the owner posts himself): view | run | done / skip (buyer id)",
                 {"action": "view|run|done|skip", "id": "Reddit buyer id"}),
@@ -1315,12 +1339,12 @@ def _tool_doc():
 INTERNAL = {"status", "products", "board", "health", "list_files", "earnings", "commissions", "storage", "toolsense",
             "skills", "avenues", "compliance", "programs", "store_stats", "marketplaces", "markets", "lessons"}
 OWN_ACTIONS = {"set_status", "set_budget", "setting", "owner", "act", "task_done", "record_sale", "marketplace_sale",
-               "write_file", "launch", "add_opportunity", "tune", "lab", "compliance_done", "supplier_linked"}
+               "write_file", "launch", "add_opportunity", "tune", "lab", "compliance_done", "supplier_linked", "approvals"}
 READS = INTERNAL | {"pipeline", "sql", "logs", "learnings", "alerts", "sectors", "find_tools", "apps_tools",
                     "apps_pending", "organic", "web_read", "web_search", "web_scan", "web_pages", "browse", "fetch_url", "read_file", "seo_data",
                     "market_intel", "intel_extras", "store_research", "bestsellers", "toplists", "next_winners",
                     "distributor_fit", "distributors", "printify_catalog"}
-READ_ACTIONS = {"orders": {"list", "stock", "rules", ""}, "hunters": {"view", ""}, "owner": {"settings", ""}, "act": {"find"}}
+READ_ACTIONS = {"approvals": {"view", "list", ""}, "orders": {"list", "stock", "rules", ""}, "hunters": {"view", ""}, "owner": {"settings", ""}, "act": {"find"}}
 
 
 def only_reads(name, args):

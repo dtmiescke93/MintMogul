@@ -51,7 +51,8 @@ def test_feed_parses_and_only_profitable_ungated_out_of_stock_items_list(tmp_pat
     assert [i["upc"] for i in feed] == ["012345678905", "036000291452", "099999999990"]   # bad UPC dropped
     wm = FakeWM()
     r = restock.tick(db, wm=wm, feeds={"Kole": feed}, wio=FakeIO())
-    assert r["added"] == 1 and r["listed"] == 1
+    assert r["added"] == 2 and r["listed"] == 1                 # the gated brand is kept, waiting for approval (2026-12-21)
+    assert [t["status"] for t in db.get_setting("restock_targets")].count("approval") == 1
     sku, upc, price, qty = wm.offers[0]
     assert upc == "012345678905" and price == 30.99 and qty == 10 and wm.inv[sku] == 10   # $2 under Walmart's price
     t = db.get_setting("restock_targets")[0]

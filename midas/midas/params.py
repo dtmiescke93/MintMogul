@@ -261,6 +261,9 @@ def setup_checks(db):
             add("warn", "Alerts", "Phone alerts are off: you won't hear about late orders or broken feeds", "Add an NTFY_TOPIC GitHub secret and subscribe to that topic in the free ntfy phone app")
     except Exception:  # noqa: BLE001
         pass
+    if not (config.secret("WALMART_IO_CONSUMER_ID") and config.secret("WALMART_IO_PRIVATE_KEY")):
+        add("stop", "Stores", "The product picker can't read Walmart's prices, stock and reviews, so it picks nothing to list",
+            "Make a free walmart.io developer account and add WALMART_IO_CONSUMER_ID and WALMART_IO_PRIVATE_KEY as GitHub secrets")
     if not config.secret("APIFY_TOKEN"):
         add("warn", "Hunters", "The ad spy and the Reddit buyer hunter are idle: no Apify account connected",
             "Make a free account at apify.com, copy the API token (Settings > Integrations) and add it as the GitHub secret APIFY_TOKEN")

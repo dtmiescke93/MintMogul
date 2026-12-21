@@ -495,6 +495,8 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
                 continue
             ok, why, plan = evaluate(it, wal, db, sups.get(name, {}), hot)
             seen.add(it["upc"])
+            if not ok and plan and len(why) == 1 and why[0].startswith("gated brand"):
+                ok = True                       # everything else passed: it goes through store approval (approvals.py)
             if ok:
                 q.append({**it, "walmart_item_id": wal.get("item_id"), "walmart_title": wal.get("title") or "",
                           "walmart_description": wal.get("description") or "",
@@ -519,7 +521,7 @@ def tick(db, wm=None, batch=None, **kw):
     """Scan, then list every queued target on Walmart, best profit first (offer by match + stock).
 
     No daily cap: everything that passed the checks goes up. Owner setting `restock_batch` (> 0) caps a run."""
-    from . import connectors, sellsites
+    from . import approvals, connectors, sellsites
     if not sellsites.on("walmart", db):
         return {"skipped": "Walmart is on hold"}
     wm = wm or connectors.get("walmart")
@@ -538,6 +540,12 @@ def tick(db, wm=None, batch=None, **kw):
         if blocked(db, t):                       # queued before the rule existed
             t["status"], t["why"] = "blocked", blocked(db, t)
             continue
+        if approvals.hold(db, t, "walmart"):     # waits for Walmart's approval; the other stores aren't held up
+            t["status"] = "approval"
+            eb = connectors.get("ebay")
+            if eb and eb.configured() and sellsites.on("ebay", db):
+                approvals.hold(db, t, "ebay")    # asked together, so the owner gets one alert per brand
+            continue
         try:
             r = wm.offer_match(sku, t["upc"], t["price"], t["qty"])
             if hasattr(wm, "set_inventory"):
@@ -552,11 +560,16 @@ def tick(db, wm=None, batch=None, **kw):
             t.update(status="listed", sku=sku, feed_id=(r or {}).get("feed_id"), listed_ts=time.time())
             listed.append(t["title"][:40])
         except Exception as e:  # noqa: BLE001
-            t.update(status="error", error=str(e)[:200])
+            msg = approvals.text_of(e)
+            t.update(status="error", error=msg[:200])
+            if approvals.is_needed(msg, getattr(e, "code", None)) and "429" not in str(e):
+                approvals.request(db, "walmart", t, msg)
+                t["status"] = "approval"
             if "429" in str(e):  # Walmart says slow down: the rest stay queued for the next run
                 t.update(status="queued")
                 break
     db.set_setting("restock_targets", q)
+    approvals.flush(db)
     if listed:
         db.log("info", "restock", f"listed {len(listed)} on Walmart: {'; '.join(listed)}")
     return {**(res if isinstance(res, dict) else {}), "listed": len(listed)}
@@ -645,7 +658,7 @@ def _push_others(db, targets):
 def verify(db, wm=None):
     """Walmart takes offers through a feed that can still fail after we sent it (wrong UPC, brand rules...).
     Each new offer's feed is checked: it stays listed only once Walmart accepted it; a rejection says why."""
-    from . import connectors
+    from . import approvals, connectors
     wm = wm or connectors.get("walmart")
     q = db.get_setting("restock_targets") or []
     todo = [t for t in q if t.get("status") == "listed" and t.get("feed_id") and not t.get("feed_ok")][:50]
@@ -667,9 +680,14 @@ def verify(db, wm=None):
             t["feed_ok"] = True
             ok += 1
         else:
-            t.update(status="error", error="Walmart rejected the offer: " + ("; ".join(str(e.get("description") or e)[:120] for e in errs[:2]) or st))
+            msg = "; ".join(str(e.get("description") or e)[:200] for e in errs[:3]) or st
+            t.update(status="error", error="Walmart rejected the offer: " + msg[:240])
+            if approvals.is_needed(msg):          # a rule he can get approval for, not a mistake in the offer
+                approvals.request(db, "walmart", t, msg)
+                t["status"] = "approval"
             bad += 1
     db.set_setting("restock_targets", q)
+    approvals.flush(db)
     if ok or bad:
         db.log("info" if not bad else "warn", "restock", f"Walmart accepted {ok} offer{'s' if ok != 1 else ''}" + (f", rejected {bad}" if bad else ""))
     return {"accepted": ok, "rejected": bad}
@@ -684,8 +702,9 @@ def _share(db, t, new):
 
 @_locked
 def cross_list(db, limit=50, eb=None, am=None):
-    """Accepted Walmart matches also go on eBay and Amazon (same SKU rs-<UPC>, same price, same stock)."""
-    from . import connectors, sellsites
+    """Accepted Walmart matches also go on eBay and Amazon (same SKU rs-<UPC>, same price, same stock).
+    So do items waiting for Walmart's approval: one store's rule never holds up the others."""
+    from . import approvals, connectors, sellsites
     eb = eb or connectors.get("ebay")
     am = am or connectors.get("amazon_sp")
     q = db.get_setting("restock_targets") or []
@@ -696,14 +715,29 @@ def cross_list(db, limit=50, eb=None, am=None):
         return not t.get(f"{ch}_error") or (t.get(f"{ch}_tries", 0) < 5 and now - t.get(f"{ch}_err_ts", 0) > 6 * 3600)
 
     def _fail(t, ch, msg):
+        text = approvals.text_of(msg)
+        if isinstance(msg, Exception) and approvals.is_needed(text, getattr(msg, "code", None)):
+            approvals.request(db, ch, t, text)
+        msg = text
         t.update({f"{ch}_error": str(msg)[:160], f"{ch}_err_ts": now, f"{ch}_tries": t.get(f"{ch}_tries", 0) + 1})
 
-    for t in [t for t in q if t.get("status") == "listed" and t.get("feed_ok") and t.get("qty", 0) > 0][:limit]:
+    def _amazon_limits(t, asin):
+        """Amazon's own answer on whether we may list this item (its restrictions check). -> True when it may not."""
+        lim = am.restrictions(asin) if hasattr(am, "restrictions") else []
+        if lim:
+            need = next((x for x in lim if x.get("code") == "APPROVAL_REQUIRED"), None)
+            x = need or lim[0]
+            approvals.request(db, "amazon", t, x.get("message") or x.get("code") or "restricted", x.get("link") or "", refused=not need)
+        return bool(lim)
+
+    for t in [t for t in q if (t.get("status") == "listed" and t.get("feed_ok") or t.get("status") == "approval") and t.get("qty", 0) > 0
+              and not blocked(db, t)][:limit]:
+        t.setdefault("sku", f"rs-{t['upc']}")
         if not t.get("ebay_offer") and _share(db, t, "ebay") <= 0 and not t.get("amazon_sku") and _share(db, t, "amazon") <= 0:
             continue                         # too little stock to split onto another store
         held = db.get_setting("_hold_new") or {}
         if eb and eb.configured() and sellsites.on("ebay", db) and not t.get("ebay_offer") and _due(t, "ebay") \
-                and "ebay" not in held \
+                and "ebay" not in held and not approvals.hold(db, t, "ebay") \
                 and _share(db, t, "ebay") > 0:          # never list where the distributor doesn't allow it or can't cover
             ti, de = source_text(t)
             if not ti:
@@ -722,19 +756,26 @@ def cross_list(db, limit=50, eb=None, am=None):
                 except Exception as e:  # noqa: BLE001
                     _fail(t, "ebay", e)
         if am and am.configured() and sellsites.on("amazon", db) and not t.get("amazon_sku") and _due(t, "amazon") \
-                and "amazon" not in held \
+                and "amazon" not in held and not (approvals.hold(db, t, "amazon") and now - t.get("amazon_ask_ts", 0) < 86400) \
                 and _share(db, t, "amazon") > 0:
             try:          # offer on Amazon's existing page: Amazon's own title and description, nothing written by us
                 asin = am.asin_for_upc(t["upc"])
                 if not asin:
                     _fail(t, "amazon", "no Amazon page for this UPC")
+                elif _amazon_limits(t, asin):         # asked again once a day: the day Amazon opens it up, it lists
+                    t["amazon_ask_ts"] = now
                 else:
-                    am.create_offer(t["sku"], asin, t["price"], _share(db, t, "amazon"), lead_days=handling(db, t))
+                    approvals.cleared(db, "amazon", t)
+                    r = am.create_offer(t["sku"], asin, t["price"], _share(db, t, "amazon"), lead_days=handling(db, t)) or {}
+                    if str(r.get("status") or "").upper() == "INVALID":     # refused: never counted as listed
+                        raise RuntimeError("Amazon refused the offer: " + ("; ".join(
+                            str(i.get("message")) for i in r.get("issues") or [] if i.get("severity") == "ERROR")[:300] or "no reason given"))
                     t.update(amazon_sku=t["sku"], asin=asin, amazon_error=None)
                     done["amazon"] += 1
             except Exception as e:  # noqa: BLE001
                 _fail(t, "amazon", e)
     db.set_setting("restock_targets", q)
+    approvals.flush(db)
     if done["ebay"] or done["amazon"]:
         from . import stock
         stock.push(db, upcs=[t["upc"] for t in q if t.get("ebay_offer") or t.get("amazon_sku")])   # re-split

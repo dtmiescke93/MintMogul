@@ -501,6 +501,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/hub/orders": lambda: __import__("midas.fulfill", fromlist=["x"]).board(get_db()),
                 "/api/hub/suppliers": lambda: __import__("midas.hub", fromlist=["x"]).suppliers_view(get_db()),
                 "/api/hub/stock": lambda: __import__("midas.stock", fromlist=["x"]).view(get_db()),
+                "/api/hub/approvals": lambda: __import__("midas.approvals", fromlist=["x"]).view(get_db()),
                 "/api/hub/hunters": lambda: {"ads": __import__("midas.ad_spy", fromlist=["x"]).view(get_db()),
                                              "reddit": __import__("midas.reddit_hunter", fromlist=["x"]).view(get_db())},
                 "/api/hub/rules": lambda: dict(__import__("midas.params", fromlist=["x"]).view(get_db()),
@@ -926,6 +927,10 @@ class Handler(BaseHTTPRequestHandler):
             fulfill.ensure(db)
             return fulfill.owner_action(db, int(b.get("id") or 0), str(b.get("action", "")),
                                         b.get("tracking") or "", b.get("carrier") or "")
+        if path == "/api/hub/approvals":            # owner: {id, action: applied | approved | skip | reopen}
+            from . import approvals
+            _HUB_CACHE.clear()
+            return approvals.decide(db, b.get("id"), str(b.get("action") or ""))
         if path == "/api/hub/hunters":              # owner: {id, status: done|skip} for a Reddit buyer, or {run: true}
             from . import agent
             _HUB_CACHE.clear()

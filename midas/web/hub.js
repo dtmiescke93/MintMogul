@@ -433,8 +433,32 @@ function wireLab(box, i, key) {
     toast(`Price set to ${money(p, 2)}`); i.price = p; b.textContent = "Set this price"; CACHE.clear(); render({ quiet: true }); };
 }
 
+/* store approvals: brands and items a store must approve before MIDAS may list them */
+const AP_STATUS = { waiting: ["Needs you", "warn"], applied: ["Waiting on the store", "wait"], approved: ["Approved", "good"], skipped: ["Not selling there", ""], refused: ["Store doesn't allow it", ""] };
+function approvalsCard(ap) {
+  const openr = ap.items.filter(r => r.status === "waiting" || r.status === "applied"), rest = ap.items.filter(r => !openr.includes(r));
+  const nice = s => String(s).replace(/(^|[\s-])[a-z]/g, c => c.toUpperCase());
+  const btn = (r, a, t, main) => `<button class="btn sm ${main ? "primary" : "ghost"}" data-apid="${r.id}" data-apact="${a}">${t}</button>`;
+  const card = r => `<div class="card scard2"><div class="sk-h"><span class="sk-t"><b>${esc(nice(r.name))} on ${esc(r.store_name)}</b>
+      <span class="muted">${num(r.n)} item${r.n === 1 ? "" : "s"} waiting${r.profit > 0 ? ` · about ${money(r.profit, 2)} profit if each sells once` : ""}</span></span><span class="st ${AP_STATUS[r.status][1]}">${AP_STATUS[r.status][0]}</span></div>
+      <div class="o-note soft">${esc(r.reason)}</div><div class="sub">${esc(r.steps)}</div>
+      ${r.items.length ? `<div class="muted" style="font-size:13px">${r.items.slice(0, 3).map(i => esc(i.title)).join(" · ")}${r.n > 3 ? ` · and ${r.n - 3} more` : ""}</div>` : ""}
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn sm" href="${esc(safeUrl(r.link))}" target="_blank" rel="noopener">Open ${esc(r.store_name)}</a>
+      ${r.status === "waiting" ? btn(r, "applied", "I applied") : ""}${btn(r, "approved", "Approved", true)}${btn(r, "skip", "Don't sell there")}</div></div>`;
+  return `<section class="card panel" id="approvals"><div class="panel-h"><div><h2>Store approvals</h2><div class="sub">Brands like Nike need the store's OK first. MIDAS lists the items by itself once you mark them approved; your other stores aren't held up.</div></div></div>
+    ${openr.length ? "" : `<div class="empty">Nothing is waiting for a store's approval.</div>`}</section>
+    ${openr.length ? `<div class="orders">${openr.map(card).join("")}</div>` : ""}
+    ${rest.length ? `<details class="card panel"><summary>Decided (${rest.length})</summary><div class="list">${rest.slice(0, 40).map(r => `<div class="li"><span><b>${esc(nice(r.name))}</b> <span class="muted">${esc(r.store_name)}</span></span><span class="st ${AP_STATUS[r.status][1]}">${AP_STATUS[r.status][0]}</span>${btn(r, "reopen", "Reopen")}</div>`).join("")}</div></details>` : ""}`;
+}
+function wireApprovals() {
+  $$("[data-apact]").forEach(b => b.onclick = async () => { b.disabled = true;
+    const x = await api("api/hub/approvals", { id: +b.dataset.apid, action: b.dataset.apact }).catch(e => ({ error: e.message }));
+    toast(x.error || { applied: "Noted. You'll get a reminder in a week", approved: "Approved: the items list at the next run", skipped: "Kept off that store", waiting: "Reopened" }[x.status]);
+    CACHE.clear(); render({ quiet: true }); });
+}
+
 async function stores() {
-  const [d, p] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/products" + qs()).catch(() => ({ items: [] }))]);
+  const [d, p, ap] = await Promise.all([api("api/hub/overview" + qs()), api("api/hub/products" + qs()).catch(() => ({ items: [] })), api("api/hub/approvals").catch(() => ({ items: [], waiting: 0 }))]);
   const lines = (d.series && d.series.lines) || [];
   const open = S.openStore;
   const body = r => {
@@ -449,7 +473,7 @@ async function stores() {
       <h3>Revenue, ${period()}</h3>${spark}
       <h3>Products on ${esc(r.store)}</h3>${prods.length ? `<div class="list">${prods.map(i => `<div class="li"><span><b>${esc(i.name)}</b> <span class="muted">${esc(i.type)}</span></span><span class="num">${i.orders ? num(i.orders) + " orders" : "no orders"}</span><span class="num"><b>${i.revenue ? money(i.revenue) : "—"}</b></span></div>`).join("")}</div>` : `<div class="muted" style="font-size:13.5px">Nothing listed on ${esc(r.store)} yet.</div>`}`;
   };
-  return practiceBanner() + `<section class="card panel"><div class="panel-h"><div><h2>All stores</h2><div class="sub">${period()}. Tap a store to open its numbers, its revenue over time and what's listed there.</div></div></div>
+  return practiceBanner() + approvalsCard(ap) + `<section class="card panel"><div class="panel-h"><div><h2>All stores</h2><div class="sub">${period()}. Tap a store to open its numbers, its revenue over time and what's listed there.</div></div></div>
     <div class="drops">${d.stores.map(r => `<details class="drop-card" data-store="${esc(r.store)}" ${open === r.store ? "open" : ""}><summary>
         <span class="ds-name"><b>${esc(r.store)}</b><span class="st ${STATUS_CLASS(r.status)}">${esc(r.status)}</span></span>
         <span class="ds-num"><span class="muted">${num(r.listings)} listed</span><b>${r.revenue ? money(r.revenue) : "—"}</b></span>
@@ -925,7 +949,7 @@ async function render(opts) {
   if (S._stale && !opts.quiet) setTimeout(() => render({ quiet: true, bg: true }), 0);
   S._loadedAt = Date.now();
   const su = $("#setup"); if (su) su.ontoggle = () => { try { localStorage.setItem("hub_setup_closed", su.open ? "0" : "1"); } catch (e) {} };
-  wireOrders(); wireSuppliers(); wireStock(); wireRules(); wireHunters();
+  wireOrders(); wireSuppliers(); wireStock(); wireRules(); wireHunters(); wireApprovals();
   $$("[data-hs]").forEach(b => b.onclick = () => { S.heroSplit = b.dataset.hs; render({ quiet: true }); });
   const g = $("#goal"); if (g) g.onclick = () => {
     const box = document.createElement("div"); box.className = "goal-edit";

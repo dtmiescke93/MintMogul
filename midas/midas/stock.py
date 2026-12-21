@@ -500,7 +500,7 @@ def cost_guard(db, stores=None):
     raised, changed = [], False
     wm = (stores or {}).get("walmart") if stores is not None else _stores().get("walmart")
     for t in targets:
-        if t.get("status") != "listed" or "floor" not in t:
+        if not _channels(t) or "floor" not in t:       # also what sells on eBay/Amazon while Walmart's approval waits
             continue
         d = detail(db, t["upc"], channel="walmart")
         ok = [x for x in d["suppliers"] if x["usable"] - d["reserved"] >= x["min"]]
@@ -522,7 +522,7 @@ def cost_guard(db, stores=None):
         elif float(t.get("price") or 0) < floor:
             old = t["price"]
             try:
-                if wm and hasattr(wm, "set_price"):
+                if wm and hasattr(wm, "set_price") and t.get("status") == "listed":
                     wm.set_price(t["sku"], floor)
                 t["price"], t["price_change_ts"] = floor, time.time()
                 raised.append(t)

@@ -136,7 +136,7 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
         sent = {}
 
         def list_by_upc(self, sku, upc, title, price, qty, image=None, description="", **kw):
-            self.sent.update(title=title, description=description)
+            self.sent[upc] = {"title": title, "description": description}
             return {"offer_id": "O1", "listing_id": "L1"}
 
     class AM:
@@ -145,13 +145,13 @@ def test_walmart_feed_is_verified_then_the_offer_goes_on_ebay_and_amazon_too(tmp
         def create_offer(self, sku, asin, price, qty, **kw): return {}
     assert restock.verify(db, WM()) == {"accepted": 1, "rejected": 1}
     t = {x["upc"]: x for x in db.get_setting("restock_targets")}
-    assert t["2"]["status"] == "error" and "brand not approved" in t["2"]["error"]
+    assert t["2"]["status"] == "approval" and "brand not approved" in t["2"]["error"]
     eb = EB()
-    assert restock.cross_list(db, eb=eb, am=AM()) == {"ebay": 1, "amazon": 1}
+    assert restock.cross_list(db, eb=eb, am=AM()) == {"ebay": 2, "amazon": 2}   # Walmart wanting approval for #2 never holds up the others
     # Walmart's exact name (cut at a word to eBay's 80), the distributor's own description: nothing made up
-    assert eb.sent == {"title": "Mainstays 18 inch Black Metal Desk Lamp with Flexible Neck", "description": "Distributor text."}
+    assert eb.sent["1"] == {"title": "Mainstays 18 inch Black Metal Desk Lamp with Flexible Neck", "description": "Distributor text."}
     t = {x["upc"]: x for x in db.get_setting("restock_targets")}
-    assert t["1"]["ebay_offer"] == "O1" and t["1"]["asin"] == "B00X" and "ebay_offer" not in t["2"]
+    assert t["1"]["ebay_offer"] == "O1" and t["1"]["asin"] == "B00X" and t["2"]["ebay_offer"]
 
 
 def test_owner_adds_edits_tests_pauses_and_removes_a_supplier(tmp_path, monkeypatch):
