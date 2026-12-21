@@ -274,6 +274,7 @@ def _channels(t):
 
 def plan(db, targets=None, upcs=None, now=None):
     """-> [{upc, sku, title, want:{channel: qty}, d:detail, why}] for every listed item (or just `upcs`)."""
+    from . import restock
     targets = targets if targets is not None else (db.get_setting("restock_targets") or [])
     upcs = {str(u) for u in upcs} if upcs is not None else None
     out = []
@@ -285,7 +286,9 @@ def plan(db, targets=None, upcs=None, now=None):
         if not chans:
             continue
         want, d = shares(db, t["upc"], chans, cap_for(db, t["upc"]), now)
-        if t.get("loss_paused") or str(t["upc"]) in paused:
+        if restock.blocked(db, t):
+            want, why = {c: 0 for c in chans}, "restricted item: not sold without the owner's approval"
+        elif t.get("loss_paused") or str(t["upc"]) in paused:
             want, why = {c: 0 for c in chans}, "paused: last sale lost money"
         else:
             why = "" if any(want.values()) else ("no distributor stock" if not d["best"] else

@@ -279,3 +279,27 @@ code never evades blocks. Owner accepted that Meta's and Reddit's terms forbid s
 - restock reason names the proof (restock.PROOF via research_teams.proof). App page Hunters; assistant tool hunters;
   POST /api/hub/hunters {id,status} | {run:true}.
 - Actor field names unconfirmed: first real run logs them (setting apify_fields); check after the token is added.
+
+## Full-loop simulation + audit fixes (2026-12-21)
+Real engine on a fast clock for 3 simulated days with fake stores, distributor, Gmail and ad data; every job's reads and
+writes traced. Selling loop works end to end (72 orders, 72 purchase orders, nothing oversold). Fixed what it showed:
+- Restricted, hazmat and children's items never list (guardrails.resale_block, restock.blocked); already listed -> 0 stock.
+  Owner override by UPC: assistant `owner approve_item` (setting restricted_approved); brands: `approve_brand`.
+- Cost <= 0 never lists; gated brands caught however written (restock.gated_brand); word-only research proof also needs
+  25+ reviews and 4.0+ rating.
+- Turned-down items remembered (setting restock_rejects, 7 days, at once if a hunter proves demand). Ad spy and Reddit
+  hunter now look at those first, so their proof changes what gets listed. Both run in every mode (were live-only).
+- Assistant: after reading outside text (web, stored posts, emails, db) in a turn, actions wait for the owner's next
+  message (agent.INTERNAL / OWN_ACTIONS / READS). Page readers refuse non-https and private addresses. The assistant can't
+  switch on its own shell/python (owner, in Settings). SQL tool is truly read-only. "No" on queued app actions means no.
+- eBay account-deletion notices match the exact user only. Server drops stalled connections after 30 s. scanner no longer
+  reads reddit.com directly. Chat bubble Copy no longer clashes with the hub's Copy.
+- NOT linked yet: marketplace sales results don't feed the picker (what sold best doesn't change what's looked for next);
+  the ideas/digital loop and the marketplace loop share only the ledger.
+- Live-only jobs not covered by the simulation: market_intel, council, experiments, amplifier, commission_lane,
+  program_brain, toolsense, flywheel, commerce_daily.
+- Audit findings still open: public sign-up emails (double opt-in, daily cap), login lockout order, password in ?key=,
+  JSON content-type guard, eBay notice signature; UPC identity check (brand/pack size), flat 15% fee; newsletter
+  unsubscribes not processed, CAN-SPAM footer not verified, real-estate opt-out rechecks, affiliate disclosure can be
+  cut from captions, Polar refunds not reversed, commission re-import double-books, refunds after shipping.
+  Engine/infrastructure review never finished (rate limit).

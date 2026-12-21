@@ -316,6 +316,12 @@ class Engine:
             if self._slot("distributor_scouts", (2,), weekday=6):   # Sundays 2 am: distributor team (search + triple-check)
                 from . import scout_teams
                 g("scout_teams", scout_teams.run, db)       # 3 bots per industry: find, triple-check, pick best products
+            if self._slot("ad_spy", (8,)):                 # 8 am, every mode: products competitors keep advertising -> demand proof
+                from . import ad_spy
+                _bg(g, "ad_spy", ad_spy.tick, db)           # own thread: long Apify runs never hold up this cycle
+            if self._slot("reddit_hunter", (10, 20)):      # 10 am + 8 pm: people asking to buy what we carry
+                from . import reddit_hunter
+                _bg(g, "reddit_hunter", reddit_hunter.tick, db)
         if not self.lab and s["mode"] == "live":
             from . import flywheel
             g("flywheel", flywheel.spawn_sequels, db)        # real winners breed sequels
@@ -324,12 +330,6 @@ class Engine:
             if time.localtime().tm_wday == 0 and self._due("weekly_scorecard", 6 * 86400):   # Mondays
                 from . import scorecard
                 g("scorecard", scorecard.send, db)
-            if self._slot("ad_spy", (8,)):                 # 8 am: products competitors keep advertising -> demand proof
-                from . import ad_spy
-                _bg(g, "ad_spy", ad_spy.tick, db)           # own thread: long Apify runs never hold up this cycle
-            if self._slot("reddit_hunter", (10, 20)):      # 10 am + 8 pm: people asking to buy what we carry
-                from . import reddit_hunter
-                _bg(g, "reddit_hunter", reddit_hunter.tick, db)
             if self._slot("market_intel", (4,)):           # 4 am: trends + competitors + analyst agent (feeds hunter & scouts)
                 from . import market_intel
                 g("market_intel", market_intel.run, db)

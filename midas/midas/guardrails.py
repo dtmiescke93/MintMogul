@@ -45,6 +45,35 @@ REGULATED = {
     "pharmaceutical": "licensed pharmacy", "weight loss pill": "FDA rules; no claims", "diet pill": "FDA rules; no claims",
 }
 
+# Dangerous goods: distributors can't blind-ship them like ordinary parcels and marketplaces need hazmat review.
+HAZMAT = ["propane", "butane", "aerosol", "lighter fluid", "pesticide", "insecticide", "herbicide", "rodenticide",
+          "insect killer", "bug spray", "roach spray", "wasp spray", "weed killer", "rat poison", "mouse poison", "gasoline",
+          "kerosene", "paint thinner", "spray paint", "lithium battery", "lithium ion battery", "bleach", "ammonia",
+          "gunpowder", "flammable", "pool chlorine", "drain opener", "camping fuel"]
+RESALE_RESTRICTED = ["shotgun", "rifle", "handgun", "gun magazine", "juul", "e-cigarette", "e cigarette", "hookah", "knives",
+                     "machete", "sword", "stun gun", "vaping"]
+
+
+def resale_block(title):
+    """Why a distributor item can't be listed automatically (regulated, hazmat or a children's product), or None.
+    The owner can approve one by UPC (setting restricted_approved) once the paperwork exists."""
+    t = str(title or "").lower()
+    hit = lambda term: re.search(rf"\b{re.escape(term)}(?:s|es)?\b(?![ -]free\b)", t)          # noqa: E731
+    for term, rule in REGULATED.items():
+        if hit(term):
+            return f"restricted ({term}: {rule})"
+    for term in RESALE_RESTRICTED:
+        if hit(term):
+            return f"restricted ({term}: license, state or marketplace limits)"
+    for term in HAZMAT:
+        if hit(term) or re.search(rf"\b{re.escape(term[:-1])}ies\b", t):
+            return f"restricted (hazmat: {term})"
+    for term in CHILD_TERMS:
+        if re.search(rf"\b{re.escape(term)}s?\b", t):
+            return "restricted (children's product: needs the supplier's Children's Product Certificate)"
+    return None
+
+
 # Lines where WE sell another company's genuine goods (resale, dropship, affiliate, sourcing): real brands are legal
 # (first-sale), from authorized or legitimate wholesale sources, with invoices kept. On products WE make (designs,
 # books, printables, our own designs) another company's brand or character is trademark infringement: blocked.

@@ -198,7 +198,8 @@ def test_only_popular_high_demand_products_even_pet_and_out_of_stock(tmp_path):
     ok, _, plan = restock.evaluate(item, popular, db, pet)
     assert ok and plan["price"] == 42.99 and plan["profit"] >= 5
     db.set_setting("research_popular", {"ebay": [["orthopedic", "dog", "bed"]]})   # research proved it's popular
-    assert restock.evaluate(item, oos_quiet, db, pet)[0]
+    assert not restock.evaluate(item, oos_quiet, db, pet)[0]              # words alone, 3 reviews: not proof (audit)
+    assert restock.evaluate(item, dict(oos_quiet, reviews=60, rating=4.4), db, pet)[0]
     ok, why, _ = restock.evaluate(dict(item, title="Flea and Tick Collar"), popular, db, pet)
     assert not ok and any("restricted" in w for w in why)
 

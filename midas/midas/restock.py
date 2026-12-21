@@ -81,6 +81,28 @@ GATED = {"apple", "nike", "adidas", "pantene", "samsung", "sony", "lego", "disne
          "olaplex", "cerave", "neutrogena", "olay", "gillette", "oral-b", "crest", "colgate", "loreal", "l'oreal",
          "maybelline", "nintendo", "playstation", "xbox", "microsoft", "hp", "canon", "nikon", "gopro", "fitbit",
          "garmin", "ray-ban", "oakley", "hydro flask", "owala", "lululemon", "the ordinary", "mattel", "hasbro"}
+LOOSE_REVIEWS, LOOSE_RATING = 25, 4.0   # research proof by words alone also needs this on Walmart's own page
+REJECT_DAYS = 7              # a rejected item is looked up again after this (at once if a hunter proves demand)
+
+
+def gated_brand(item):
+    """The restricted brand this item belongs to, however it's written ("Nike, Inc.", "The LEGO Group", or no brand
+    field and a title starting with the brand), or None."""
+    b = re.sub(r"[^a-z0-9' -]", " ", str(item.get("brand") or "").lower()).strip()
+    if b:
+        return next((g for g in sorted(GATED, key=len, reverse=True) if re.search(rf"(?<!\w){re.escape(g)}(?!\w)", b)), None)
+    t = str(item.get("title") or "").lower()
+    return next((g for g in sorted(GATED, key=len, reverse=True) if re.match(rf"(?:genuine |new )?{re.escape(g)}(?!\w)(?! (?:slicer|corer|peeler|cider|pie|sauce|butter|tree|wood))", t)), None)
+
+
+def blocked(db, item):
+    """Regulated / hazmat / children's item the owner hasn't approved by UPC -> why, else None."""
+    from . import guardrails
+    if str(item.get("upc")) in {str(u) for u in ((db.get_setting("restricted_approved") if db else None) or [])}:
+        return None
+    return guardrails.resale_block(f"{item.get('title') or ''} {item.get('walmart_title') or ''}")
+
+
 FIELD_ALIASES = {
     "upc": ("upc", "upc_code", "gtin", "barcode", "ean", "UPC", "GTIN"),
     "title": ("title", "name", "product_name", "item_name", "Title", "Name", "description"),
@@ -290,7 +312,8 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
     hunted = _hunt_proof(item, db)
     if not ok_d and hunted:
         ok_d, d_why = True, PROOF[hunted]
-    if not ok_d and _research_popular(item["title"], db):
+    if not ok_d and wal.get("reviews", 0) >= LOOSE_REVIEWS and wal.get("rating", 0) >= LOOSE_RATING and \
+            _research_popular(item["title"], db):                 # words alone prove a type, so buyers must rate this one
         ok_d, d_why = True, PROOF.get(_proof(item["title"], db), "research: popular, high-demand product")
     scarce = wal.get("found") and (not wal.get("in_stock") or wal.get("low_stock"))
     min_profit = MIN_PROFIT_SCARCE if (ok_d and scarce and item["stock"] >= LARGE_STOCK) else MIN_PROFIT
@@ -312,8 +335,14 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append("supplier's handling days not set (needed for the store's ship-by promise)")
     elif int(hd) > WALMART_MAX_LAG:
         why.append(f"supplier needs {hd} handling days; Walmart allows {WALMART_MAX_LAG} without a lag-time exemption")
-    if brand and brand in GATED and brand not in approved:
-        why.append(f"gated brand ({item['brand']}): needs brand approval")
+    gate = gated_brand(item)
+    if gate and gate not in approved and brand not in approved:
+        why.append(f"gated brand ({gate}): needs brand approval")
+    if not item.get("cost") or item["cost"] <= 0:
+        why.append("no wholesale cost in the distributor's feed (would sell at a loss)")
+    stop = blocked(db, dict(item, walmart_title=wal.get("title")))
+    if stop:
+        why.append(stop)
     if any(w in item["title"].lower() for w in PET_RESTRICTED):
         why.append("restricted pet item (flea/tick pesticide or medication: needs Walmart approval)")
     ok_g, g_why = guardrails.check_product(item["title"], "", avenue="walmart_gap")
@@ -437,16 +466,19 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
     hot = _hot_set(wm)
     q = db.get_setting("restock_targets") or []
     seen = {t["upc"] for t in q}
+    now = time.time()
+    rej = {u: r for u, r in (db.get_setting("restock_rejects") or {}).items() if now - r["ts"] < REJECT_DAYS * 86400}
+    proven = {u for u in rej if _hunt_proof({"upc": u}, db)}      # a hunter proved demand since: look again now
     limit = int(limit or db.get_setting("restock_scan_limit") or 300)
     checked = added = 0
     throttled = False
     for name, items in feeds.items():
         if throttled:
             break
-        for it in sorted(items, key=lambda x: -x["stock"]):
+        for it in sorted(items, key=lambda x: (x["upc"] not in proven, -x["stock"])):
             if checked >= limit:
                 break
-            if it["upc"] in seen or it["stock"] < MIN_STOCK:
+            if it["upc"] in seen or it["stock"] < MIN_STOCK or (it["upc"] in rej and it["upc"] not in proven):
                 continue
             checked += 1
             try:
@@ -466,6 +498,11 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
                           "supplier_image": it.get("image") or "", "image": it.get("image") or wal.get("image") or "",
                           **plan, "status": "queued", "ts": time.time()})
                 added += 1
+                rej.pop(it["upc"], None)
+            else:                               # remembered, so the next runs reach the rest of the catalog
+                rej[it["upc"]] = {"title": it["title"][:160], "ts": now, "why": "; ".join(why)[:160],
+                                  "hunt": len(why) == 1 and "not a popular" in why[0]}   # only demand was missing
+    db.set_setting("restock_rejects", dict(sorted(rej.items(), key=lambda x: -x[1]["ts"])[:20000]))
     q.sort(key=rank)
     live = [t for t in q if _on_a_store(t)]     # a live listing is never dropped from tracking (its stock must follow)
     rest = [t for t in q if not _on_a_store(t)][:max(0, QUEUE_MAX - len(live))]
@@ -495,6 +532,9 @@ def tick(db, wm=None, batch=None, **kw):
     listed = []
     for t in (todo[:batch] if batch > 0 else todo):
         sku = f"rs-{t['upc']}"
+        if blocked(db, t):                       # queued before the rule existed
+            t["status"], t["why"] = "blocked", blocked(db, t)
+            continue
         try:
             r = wm.offer_match(sku, t["upc"], t["price"], t["qty"])
             if hasattr(wm, "set_inventory"):

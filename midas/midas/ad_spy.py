@@ -50,9 +50,11 @@ def words(t):
 
 
 def catalog(db):
-    """Products we could sell: every item the restock picker has from our distributors. -> [(upc, title, words)]"""
+    """Products a hunter can prove: distributor items turned down only for lack of demand proof (first: proof changes
+    what gets listed), then what's already picked. -> [(upc, title, words)]"""
     out, seen = [], set()
-    for t in db.get_setting("restock_targets") or []:
+    rej = [dict(r, upc=u) for u, r in (db.get_setting("restock_rejects") or {}).items() if r.get("hunt")]
+    for t in rej + (db.get_setting("restock_targets") or []):
         u = str(t.get("upc") or "")
         w = words(t.get("title"))
         if u and u not in seen and len(w) >= 2:

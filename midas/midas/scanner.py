@@ -74,6 +74,7 @@ def signals_google_trends():
 
 
 def signals_reddit():
+    """Not used: Reddit's robots file bars bots. Reddit demand comes through reddit_hunter (Apify)."""
     out = []
     for sub in random.sample(REDDIT_SUBS, 5):
         try:
@@ -120,7 +121,7 @@ def signals_tavily(query="trending products to sell online this week"):
 
 def gather_signals():
     sigs = []
-    for fn in (signals_google_trends, signals_reddit, signals_hn, signals_producthunt, signals_tavily):
+    for fn in (signals_google_trends, signals_hn, signals_producthunt, signals_tavily):
         sigs.extend(fn())
     return sigs
 

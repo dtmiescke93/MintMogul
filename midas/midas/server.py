@@ -298,6 +298,7 @@ def _login_page(error=""):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "MIDAS/1.0"
+    timeout = 30                 # a stalled connection is dropped, so slow senders can't tie up the server
 
     def log_message(self, *a):
         pass

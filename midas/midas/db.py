@@ -205,6 +205,7 @@ MIGRATIONS = [
 class DB:
     def __init__(self, path=DB_PATH, quiet=False):
         self.quiet = quiet
+        self.path = str(path)
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30)

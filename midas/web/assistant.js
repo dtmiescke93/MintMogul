@@ -37,8 +37,8 @@
     const d = document.createElement("div");
     d.className = "msg " + (role === "user" ? "me" : "bot");
     const tools = (steps || []).length ? `<details class="steps"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg>Used ${steps.length} plugin${steps.length > 1 ? "s" : ""}: ${[...new Set(steps.map(s => NICE(s.tool)))].map(escH).join(", ")}</summary>${steps.map(s => `<div class="step"><b>${escH(NICE(s.tool))}</b>${s.args && Object.keys(s.args).length ? `<code>${escH(JSON.stringify(s.args))}</code>` : ""}</div>`).join("")}</details>` : "";
-    d.innerHTML = role === "user" ? `<div class="b">${escH(text)}</div>` : `<div class="av" aria-hidden="true"><i></i></div><div class="b">${tools}${md(text)}<div class="acts"><button class="mini" data-copy>Copy</button></div></div>`;
-    const cp = d.querySelector("[data-copy]"); if (cp) cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(text); cp.textContent = "Copied"; setTimeout(() => cp.textContent = "Copy", 1500); };
+    d.innerHTML = role === "user" ? `<div class="b">${escH(text)}</div>` : `<div class="av" aria-hidden="true"><i></i></div><div class="b">${tools}${md(text)}<div class="acts"><button class="mini" data-acopy>Copy</button></div></div>`;
+    const cp = d.querySelector("[data-acopy]"); if (cp) cp.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(text); cp.textContent = "Copied"; setTimeout(() => cp.textContent = "Copy", 1500); };
     log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
   }
   function welcome() {

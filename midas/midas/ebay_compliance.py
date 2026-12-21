@@ -11,6 +11,7 @@ The software stores no eBay buyer details today; erasure covers anything a futur
 Only a one-way hash of the user id is logged, as proof the request was handled.
 """
 import hashlib
+import re
 import json
 import time
 
@@ -40,16 +41,16 @@ def handle(db, body):
     try:
         data = ((body or {}).get("notification") or {}).get("data") or {}
         ids = [str(data.get(k)) for k in ("userId", "username", "eiasToken") if data.get(k)]
-        if not ids:
+        if not [i for i in ids if len(i) >= 3]:
             return {"erased": 0}
         erased = 0
+        ids = [i for i in ids if len(i) >= 3]                  # exact user only: never a pattern or a fragment
         for tbl, col in (("voice", "ref"), ("ebay_users", "user_id"), ("ebay_orders", "buyer_user_id")):
             try:
-                for i in ids:
-                    n = db.one(f"SELECT COUNT(*) c FROM {tbl} WHERE {col} LIKE ?", (f"%{i}%",))["c"]
-                    if n:
-                        db.x(f"DELETE FROM {tbl} WHERE {col} LIKE ?", (f"%{i}%",))
-                        erased += n
+                for r in db.q(f"SELECT rowid AS rid, {col} AS v FROM {tbl} WHERE {col} IS NOT NULL"):
+                    if any(i == str(r["v"]) or i in re.split(r"[:/|\s]", str(r["v"])) for i in ids):
+                        db.x(f"DELETE FROM {tbl} WHERE rowid=?", (r["rid"],))
+                        erased += 1
             except Exception:
                 continue
         log = db.get_setting("ebay_deletions") or []
