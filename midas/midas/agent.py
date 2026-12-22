@@ -1104,7 +1104,7 @@ def t_walmart_gaps(action="list", id="", approve=True):
     if action == "scan":
         return walmart_gaps.scan(db)
     if action == "decide":
-        return walmart_gaps.decide(db, str(id), bool(approve))
+        return walmart_gaps.decide(db, str(id), approve is True or str(approve).strip().lower() in ("true", "yes", "y", "1", "approve", "approved"))
     return [i for i in (db.get_setting("walmart_gaps") or []) if i["status"] == "needs_yes"][:30]
 
 

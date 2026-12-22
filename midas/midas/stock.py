@@ -361,16 +361,16 @@ def unpause(db, upc):
         db.set_setting(PENDING_PAUSE, [u for u in (db.get_setting(PENDING_PAUSE) or []) if u != str(upc)])
 
 
-def push(db, upcs=None, stores=None, force=False):
+def push(db, upcs=None, stores=None, force=False, only_lower=False):
     """Every store shows exactly what we planned. Only changes are sent, lowering first. -> {"lowered", "raised", "failed"}
     Never waits behind a listing job: the stores are updated without the target-list lock; only the shown quantity is
     written back to the list, and that is skipped (next push) if the lock is busy."""
     ensure(db)
     with _PUSH:                                # only store calls happen under it (no listing job ever holds it)
-        return _push(db, upcs, stores, force)
+        return _push(db, upcs, stores, force, only_lower)
 
 
-def _push(db, upcs, stores, force):
+def _push(db, upcs, stores, force, only_lower=False):
     from . import restock
     ensure(db)
     stores = _stores(stores)
@@ -385,6 +385,8 @@ def _push(db, upcs, stores, force):
             if force or not cur or cur["qty"] != q or cur.get("err"):
                 changes.append((q >= ((cur or {}).get("qty") or 0), p, ch, q))
         shown[p["upc"]] = p["want"].get("walmart", max(p["want"].values() or [0]))   # what restock shows
+    if only_lower:
+        changes = [c for c in changes if not c[0]]
     changes.sort(key=lambda c: c[0])                   # lowering (False) before raising
     res, now = {"lowered": 0, "raised": 0, "failed": 0}, time.time()
     ebay_rows = []
@@ -557,7 +559,7 @@ def tick(db, stores=None, feeds=None, now=None):
             restock._LOCK.release()
     else:
         out["prices"] = {"skipped": "a listing job is busy; next pass"}
-    out["push"] = push(db, stores=stores)
+    out["push"] = push(db, stores=stores, only_lower="skipped" in out["prices"])     # costs unchecked: stock only goes down
     if now - float(db.get_setting("_stock_check_ts") or 0) >= CHECK_EVERY:
         out["check"] = check(db, stores)
         db.set_setting("_stock_check_ts", now)

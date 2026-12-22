@@ -645,7 +645,7 @@ def test_walmart_gaps_source_wholesale_only_and_wait_for_yes(tmp_path):
     assert q[0]["status"] == "needs_yes" and q[0]["best_source"]["margin"] >= W.MIN_MARGIN
     W.decide(db, q[0]["id"], True)
     assert db.one("SELECT channel FROM products WHERE niche='walmart_gap'")["channel"] == "awaiting-supplier"
-    assert any("offer by match GTIN 0001" in t["title"] for t in db.get_setting("_human_tasks"))
+    assert any("Find a distributor for" in t["title"] for t in db.get_setting("_human_tasks"))
 
 
 def test_walmart_gap_uses_walmart_warehouse_only_within_stock_budget(tmp_path):

@@ -192,3 +192,76 @@ def test_a_timed_out_order_email_is_never_sent_to_a_second_distributor(w):
     fulfill.tick(w.db, mail=lambda to, s, b: (tried.append(to) or False, "Composio Gmail error: The read operation timed out"), search=lambda *a, **k: (False, None))
     r = w.db.one("SELECT status, note FROM orders")
     assert len(tried) == 1 and r["status"] == "ordered" and "not confirmed" in r["note"]
+
+
+# ------------------------------------------------------------------ the right item, a live source, and learning from sales
+def test_a_wrong_upc_never_lists_the_wrong_product(w):
+    look = restock.same_item
+    assert look("Stainless Steel Water Bottle 32oz Blue", "Acme Stainless Steel Water Bottle, 32 oz, Blue") is None
+    assert look("LAMP-DESK BLK MTL", "Mainstays 18 inch Black Metal Desk Lamp") is None                       # short feed names are fine
+    assert "different" in look("Cordless Power Drill Driver Kit", "Fresh Lavender Scented Shower Gel")
+    assert "pack" in look("Paper Towels Rolls 6 pack", "Bounty Paper Towels, 12 Count Rolls")
+    w.items[LAMP]["title"] = "Black Metal Desk Lamp"
+    real = w.walmart_io
+    w.walmart_io = lambda *a: (lambda c, o: (c, {**o, "items": [dict(o["items"][0], name="Fresh Lavender Scented Shower Gel")]} if c == 200 else o))(*real(*a))
+    list_all(w)
+    assert not w.wm["feeds"]
+
+
+def test_amazon_uses_the_page_that_matches_not_just_the_first(w, monkeypatch):
+    am = connectors.get("amazon_sp")
+    monkeypatch.setattr(connectors, "_req", lambda *a, **k: {"items": [
+        {"asin": "B2PACK", "summaries": [{"itemName": "Black Metal Desk Lamp, 2 Pack"}]}, {"asin": "BONE", "summaries": [{"itemName": "Black Metal Desk Lamp"}]}]})
+    assert am.asin_for_upc(LAMP, "Black Metal Desk Lamp") == "BONE"
+    monkeypatch.setattr(connectors, "_req", lambda *a, **k: {"items": [{"asin": "BX", "summaries": [{"itemName": "Fresh Lavender Shower Gel Bottle"}]}]})
+    assert am.asin_for_upc(LAMP, "Black Metal Desk Lamp") is None
+
+
+def test_stock_never_goes_up_while_new_costs_havent_been_checked(w):
+    list_all(w)
+    s = f"rs-{LAMP}"
+    before = w.wm["inv"][s]
+    w.items[LAMP].update(stock=300, cost=30.0)
+    import threading
+    held, done = threading.Event(), threading.Event()
+
+    def job():
+        with restock._LOCK:
+            held.set(); done.wait(20)
+    threading.Thread(target=job, daemon=True).start(); held.wait(5)
+    stock_wait, stock.LOCK_WAIT = stock.LOCK_WAIT, 0.05
+    try:
+        w.db.x("UPDATE supplier_stock SET ts=ts-7200")
+        stock.tick(w.db)
+        assert w.wm["inv"][s] <= before
+    finally:
+        done.set(); stock.LOCK_WAIT = stock_wait
+
+
+def test_a_price_that_waited_days_is_worked_out_again_before_listing(w):
+    stock.refresh(w.db)
+    restock.scan(w.db)
+    ts = w.db.get_setting("restock_targets")
+    for t in ts:
+        t.update(ts=time.time() - 3 * 86400, price=5.0)
+    w.db.set_setting("restock_targets", ts)
+    restock.tick(w.db)
+    assert w.wm["price"][f"rs-{LAMP}"] > 30
+
+
+def test_what_sells_is_looked_for_first(w):
+    list_all(w)
+    w.sell_ebay("EB1", f"rs-{LAMP}")
+    orders(w)
+    assert restock.sales_fit(w.db, {"title": "White Metal Desk Lamp", "brand": "Other"}) > restock.sales_fit(w.db, {"title": "Garden Hose 50 ft", "brand": "Z"}) == 0
+    restock.autotune(w.db, connectors.get("walmart"))
+    assert targets(w)[LAMP]["week_sales"] == 1                                    # an eBay sale counts for the shared price too
+
+
+def test_a_gap_item_only_lists_with_a_distributor_feed_behind_it(w):
+    from midas import agent, walmart_gaps
+    gap = {"id": "g1", "title": "Mystery Gadget", "gtin": "999999999993", "price": 30, "brand": "", "status": "needs_yes", "units": 0, "brand_check": False,
+           "best_source": {"source": "CJ", "cost": 5, "ship": 6, "mode": "seller", "url": "cj:1"}}
+    w.db.set_setting("walmart_gaps", [gap])
+    walmart_gaps.decide(w.db, "g1", True)
+    assert not w.wm["feeds"] and any("Mystery" in t["title"] for t in w.db.get_setting("_human_tasks"))

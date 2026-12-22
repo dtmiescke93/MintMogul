@@ -211,6 +211,9 @@ def decide(db, gap_id, approve):
                 from . import connectors
                 wm = connectors.get("walmart")
                 done = False
+                if s.get("mode") != "wfs":                    # no distributor feed behind it = no stock count: never listed blind.
+                    b.add_human_task("supplier_link", f"Find a distributor for '{i['title'][:40]}' (feed + dropship); MIDAS lists it then")
+                    continue                                  # with a connected distributor the picker finds and lists it itself
                 if wm and wm.configured() and i.get("gtin"):
                     try:                                      # the yes lists it: offer setup by match, no Shopify
                         i["offer"] = wm.offer_match(f"wg-{pid}", i["gtin"], i["price"], max(1, i.get("units") or 5),

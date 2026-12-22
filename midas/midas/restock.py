@@ -95,6 +95,48 @@ def gated_brand(item):
     return next((g for g in sorted(GATED, key=len, reverse=True) if re.match(rf"(?:genuine |new )?{re.escape(g)}(?!\w)(?! (?:slicer|corer|peeler|cider|pie|sauce|butter|tree|wood))", t)), None)
 
 
+PACK_RE = re.compile(r"(?:pack of|set of|case of|box of)\s*(\d{1,3})\b|\b(\d{1,3})\s*-?\s*(?:pack|packs|pk|count|ct|pcs|pc|piece|pieces|rolls)\b", re.I)
+
+
+def _packs(t):
+    return {int(a or b) for a, b in PACK_RE.findall(str(t or ""))}
+
+
+def same_item(ours, theirs, brand=""):
+    """Is the store's page for this UPC really the distributor's item? UPCs get reused and mistyped. -> why not, or None.
+    Only clear mismatches count: nothing in common at all, or two different pack sizes. Short feed names pass."""
+    word = lambda t: {w for w in re.findall(r"[a-z]{3,}", str(t or "").lower()) if w not in ("the", "and", "with", "for", "inch", "pack", "set", "new")}  # noqa: E731
+    a, b = word(ours), word(theirs)
+    like = lambda x, y: x[:4] == y[:4] or (len(x) == 3 and y.startswith(x[:2]) and x[-1] in y)       # noqa: E731  (blk ~ black)
+    if len(a) >= 3 and len(b) >= 3 and not any(like(x, y) or like(y, x) for x in a for y in b) \
+            and not (brand and str(brand).lower() in str(theirs).lower()):
+        return f"the page for this UPC is a different product ({str(theirs)[:60]})"
+    p, q = _packs(ours), _packs(theirs)
+    if p and q and not p & q:
+        return f"different pack size (distributor {max(p)}, store page {max(q)})"
+    return None
+
+
+def sales_fit(db, item, days=60):
+    """How much an item looks like what really sold lately, on any store (shared words + brand; 0 = nothing alike)."""
+    now = time.time()
+    try:
+        mark = db.one("SELECT COUNT(*) n, MAX(id) m FROM orders")
+    except Exception:  # noqa: BLE001 - no orders table yet
+        return 0
+    mark = (mark["n"], mark["m"])
+    c = getattr(db, "_sales_fit", None)
+    if not c or c[0] != mark or now - c[2] > 3600:
+        names = {str(t.get("upc")): f"{t.get('title') or ''} {t.get('brand') or ''}" for t in db.get_setting("restock_targets") or []}
+        words = {}
+        for r in db.q("SELECT upc, title, qty FROM orders WHERE created>? AND status<>'cancelled' AND COALESCE(simulated,0)=0", (now - days * 86400,)):
+            for x in set(re.findall(r"[a-z]{4,}", (names.get(str(r["upc"])) or str(r["title"] or "")).lower())):
+                words[x] = words.get(x, 0) + int(r["qty"] or 1)
+        db._sales_fit = c = (mark, words, now)
+    hit = [c[1][x] for x in set(re.findall(r"[a-z]{4,}", f"{item.get('title') or ''} {item.get('brand') or ''}".lower())) if x in c[1]]
+    return sum(hit) if len(hit) >= 2 else 0
+
+
 def blocked(db, item):
     """Tobacco or firearm the owner hasn't approved by UPC -> why, else None."""
     from . import guardrails
@@ -340,6 +382,9 @@ def evaluate(item, wal, db=None, sup=None, hot=()):
         why.append(f"gated brand ({gate}): needs brand approval")
     if not item.get("cost") or item["cost"] <= 0:
         why.append("no wholesale cost in the distributor's feed (would sell at a loss)")
+    wrong = same_item(item["title"], wal.get("title"), item.get("brand")) if wal.get("title") else None
+    if wrong:
+        why.append(wrong)
     stop = blocked(db, dict(item, walmart_title=wal.get("title")))
     if stop:
         why.append(stop)
@@ -468,8 +513,9 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
                 db.log("warn", "restock", f"{n}'s feed didn't load for the scan: {str(e)[:100]}")
     hot = _hot_set(wm)
     q = db.get_setting("restock_targets") or []
-    seen = {t["upc"] for t in q}
     now = time.time()
+    q = [t for t in q if _on_a_store(t) or t.get("status") != "queued" or now - (t.get("ts") or 0) < 86400]   # an old price is worked out again
+    seen = {t["upc"] for t in q}
     rej = {u: r for u, r in (db.get_setting("restock_rejects") or {}).items() if now - r["ts"] < REJECT_DAYS * 86400}
     proven = {u for u in rej if _hunt_proof({"upc": u}, db)}      # a hunter proved demand since: look again now
     limit = int(limit or db.get_setting("restock_scan_limit") or 300)
@@ -478,7 +524,7 @@ def scan(db, feeds=None, wio=None, limit=None, wm=None):
     for name, items in feeds.items():
         if throttled:
             break
-        for it in sorted(items, key=lambda x: (x["upc"] not in proven, -x["stock"])):
+        for it in sorted(items, key=lambda x: (x["upc"] not in proven, -sales_fit(db, x), -x["stock"])):
             if checked >= limit:
                 break
             if it["upc"] in seen or it["stock"] < MIN_STOCK or (it["upc"] in rej and it["upc"] not in proven):
@@ -744,6 +790,13 @@ def _share(db, t, new):
     return stock.shares(db, t["upc"], chans)[0].get(new, 0)     # 0 where no distributor allows that store
 
 
+def _asin(am, t):
+    try:
+        return am.asin_for_upc(t["upc"], t.get("title") or "")
+    except TypeError:
+        return am.asin_for_upc(t["upc"])
+
+
 @_locked
 def cross_list(db, limit=50, eb=None, am=None):
     """Accepted Walmart matches also go on eBay and Amazon (same SKU rs-<UPC>, same price, same stock).
@@ -804,9 +857,9 @@ def cross_list(db, limit=50, eb=None, am=None):
                 and "amazon" not in held and not (approvals.hold(db, t, "amazon") and now - t.get("amazon_ask_ts", 0) < 86400) \
                 and _share(db, t, "amazon") > 0:
             try:          # offer on Amazon's existing page: Amazon's own title and description, nothing written by us
-                asin = am.asin_for_upc(t["upc"])
+                asin = _asin(am, t)
                 if not asin:
-                    _fail(t, "amazon", "no Amazon page for this UPC")
+                    _fail(t, "amazon", "no matching Amazon page for this UPC")
                 elif _amazon_limits(t, asin):         # asked again once a day: the day Amazon opens it up, it lists
                     t["amazon_ask_ts"] = now
                 else:
@@ -902,6 +955,11 @@ def autotune(db, wm, now=None):
     for o in orders or []:
         for sku in o.get("skus") or []:
             by_sku[sku] = by_sku.get(sku, 0) + 1
+    try:                                       # one price everywhere, so eBay and Amazon sales count as well
+        for r in db.q("SELECT sku, COUNT(*) n FROM orders WHERE channel<>'walmart' AND created>? AND status<>'cancelled' GROUP BY sku", (last,)):
+            by_sku[r["sku"]] = by_sku.get(r["sku"], 0) + int(r["n"])
+    except Exception:  # noqa: BLE001 - no orders table yet
+        pass
     db.set_setting("restock_orders_ts", now)
     n = 0
     for t in live:

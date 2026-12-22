@@ -1010,10 +1010,18 @@ class AmazonSP(Connector):
                  "link": next((k.get("resource") for k in x.get("links") or [] if k.get("resource")), "")}
                 for d in r.get("restrictions") or [] for x in d.get("reasons") or [{}]]
 
-    def asin_for_upc(self, upc):
+    def asin_for_upc(self, upc, title=""):
+        """Amazon's page for this UPC. One UPC can have several (packs, bundles, mistakes): the one that is this item, or None."""
         r = _req("GET", self.API + f"/catalog/2022-04-01/items?identifiers={urllib.parse.quote(str(upc))}&identifiersType=UPC"
-                 f"&marketplaceIds={self.MKT}", self._h())
-        return ((r.get("items") or [{}])[0]).get("asin")
+                 f"&marketplaceIds={self.MKT}&includedData=summaries", self._h())
+        items = r.get("items") or []
+        if title:
+            from .restock import same_item
+            name = lambda i: ((i.get("summaries") or [{}])[0]).get("itemName") or ""       # noqa: E731
+            items = [i for i in items if not (name(i) and same_item(title, name(i)))]
+            packs = __import__("midas.restock", fromlist=["x"])._packs
+            items.sort(key=lambda i: packs(name(i)) != packs(title))                       # same pack size first
+        return (items or [{}])[0].get("asin")
 
     def get_quantity(self, sku):
         """The quantity Amazon shows for this SKU (merchant-fulfilled), None if unknown."""
