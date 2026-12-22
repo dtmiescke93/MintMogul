@@ -84,9 +84,11 @@ def _media(db, product_id, content_id=None):
 
 
 def _caption(c, link, limit):
+    ad = "#ad" in f"{c.get('body') or ''} {c.get('title') or ''}".lower()
     try:                                       # affiliate tag on the shared link (Amazon / eBay product pages)
         from . import affiliate
         link, net = affiliate.tag_url(link) if link else (link, None)
+        ad = ad or bool(net)
         if net and "#ad" not in (c.get("body") or "") + (c.get("title") or ""):
             c = dict(c, body=((c.get("body") or "").split("\n")[0] + " #ad").strip())
     except Exception:
@@ -99,9 +101,14 @@ def _caption(c, link, limit):
     except Exception:
         pass
     text = title if not body or body.lower().startswith(title.lower()) else f"{title} — {body}"
+    if ad:                                     # the disclosure is put back after any rewrite and never cut off
+        text = text.replace("#ad", "").rstrip()
+        limit -= 4
     room = limit - (24 if link else 0)
     if len(text) > room:
         text = text[:room - 1].rsplit(" ", 1)[0] + "…"
+    if ad:
+        text += " #ad"
     return f"{text} {link}".strip() if link else text
 
 

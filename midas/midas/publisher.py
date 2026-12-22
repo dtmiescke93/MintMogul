@@ -8,10 +8,9 @@ Never auto-posted: community posts (every community has its own rules; you post 
 """
 import base64
 import json
-import smtplib
 import ssl
+import time
 import urllib.request
-from email.message import EmailMessage
 
 from . import config, guardrails
 
@@ -99,36 +98,34 @@ def seo_article(db, c):
 
 
 def email(db, c):
-    host, user, pw = config.secret("SMTP_HOST"), config.secret("SMTP_USER"), config.secret("SMTP_PASS")
-    sender, addr = config.secret("FROM_EMAIL"), config.secret("BUSINESS_ADDRESS")
-    from . import gmail_composio
-    via_composio = not (host and user and pw and sender) and gmail_composio.ready()
-    if not (host and user and pw and sender) and not via_composio:
-        return None
+    addr = config.secret("BUSINESS_ADDRESS")
     subs = db.q("SELECT email FROM subscribers WHERE opted_in=1 AND unsubscribed=0 LIMIT 2000")
     if not subs:
         return None
-    body = c["body"].replace("[business address]", addr or "").replace("[unsubscribe link]", "reply STOP" + (f" or email {sender}" if sender else ""))
-    from . import affiliate
+    body = (c["body"] or "").replace("[business address]", addr or "").replace("[unsubscribe link]", "reply STOP")
+    from . import affiliate, consent
     body = affiliate.untag_amazon(body)        # Amazon affiliate links are never allowed in email
-    ok, why = guardrails.check_outreach("list", True, "STOP" in body or "unsubscribe" in body.lower(), bool(addr))
+    ok, why = guardrails.check_outreach("list", True, True, bool(addr))      # the footer below always has both
     if not ok:
         raise RuntimeError(why)
-    if via_composio:
-        sent = 0
-        for s in subs[:200]:  # Gmail's daily sending limits are low; keep list sends small
-            ok, _ = gmail_composio.send(s["email"], c["title"], body)
-            sent += ok
-        return f"sent to {sent} subscribers via Gmail"
-    with smtplib.SMTP_SSL(host, 465, context=_ctx, timeout=30) as smtp:
-        smtp.login(user, pw)
-        for s in subs:
-            m = EmailMessage()
-            m["Subject"], m["From"], m["To"] = c["title"][:120], sender, s["email"]
-            m["List-Unsubscribe"] = f"<mailto:{sender}?subject=unsubscribe>"
-            m.set_content(body)
-            smtp.send_message(m)
-    return f"sent to {len(subs)} subscribers"
+    db.x("CREATE TABLE IF NOT EXISTS email_sent (content_id INTEGER, email TEXT, ts REAL, PRIMARY KEY(content_id, email))")
+    had = {r["email"] for r in db.q("SELECT email FROM email_sent WHERE content_id=?", (c["id"],))}
+    sent = failed = 0
+    for s in subs:
+        if sent >= 200:                        # Gmail's daily sending limits are low; keep list sends small
+            break
+        to = s["email"]
+        if to in had or consent.suppressed(db, to):
+            continue
+        url = consent.unsubscribe_url(db, to)
+        foot = f"\n\n--\n{addr}\nUnsubscribe: {url + ' or ' if url else ''}reply STOP"     # added here, so no rewrite can lose it
+        ok, _ = consent.mail(to, c["title"][:120], body + foot, {"List-Unsubscribe": f"<{url}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"} if url else None)
+        if ok:
+            sent += 1
+            db.x("INSERT OR IGNORE INTO email_sent(content_id, email, ts) VALUES (?,?,?)", (c["id"], to, time.time()))
+        else:
+            failed += 1
+    return f"sent to {sent} subscribers" + (f", {failed} not sent" if failed else "") if sent or had else None
 
 
 HANDLERS = {"pinterest": pinterest, "seo": seo_article, "email": email}

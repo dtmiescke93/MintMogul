@@ -118,7 +118,7 @@ def line_booked(db, key, line_id):
     r = db.one("SELECT amount, reversed FROM sales_lines WHERE key=?", (f"{key}#{line_id}",))
     if r:
         return 0.0 if r["reversed"] else float(r["amount"] or 0)
-    return 0.0 if db.one("SELECT 1 FROM sales_lines WHERE key LIKE ?", (f"{key}#%",)) else None
+    return 0.0 if db.one("SELECT 1 FROM sales_lines WHERE key LIKE ? AND key<>?", (f"{key}#%", f"{key}#total")) else None
 
 
 def line_reversed(db, key, line_id):
@@ -152,6 +152,8 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
                 ON CONFLICT(day,product_id) DO UPDATE SET orders=orders+excluded.orders""", (time.strftime("%Y-%m-%d"), pid, qty))
     if key:
         _remember(db, key)
+        _lines_table(db)
+        db.x("INSERT OR IGNORE INTO sales_lines(key, amount) VALUES (?, ?)", (f"{key}#total", round(amount, 2)))
     # Prefer Goldloop's durable outbox so the event is recorded before notifications/n8n.
     # The legacy direct relay remains a fallback for standalone MIDAS deployments where
     # the repository-level HQ package or shared outbox is unavailable.
@@ -183,6 +185,31 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
     db.log("win", "sales", f"REAL sale ${amount:.2f} on {channel}: {(title or 'product #' + str(pid))[:60]}"
            + ("" if pid else " (no matching product; booked to the business)"))
     return {"ok": True, "product_id": pid, "duplicate": False}
+
+
+def apply_refund(db, key, total, label, title=""):
+    """The store has refunded `total` so far on this booked sale: take out what isn't out yet, never more than was booked
+    (a refund can include shipping and tax we never counted). -> the amount taken out now"""
+    if not booked(db, key) or not total or total <= 0:
+        return 0.0
+    db.x("CREATE TABLE IF NOT EXISTS sale_refunds (key TEXT PRIMARY KEY, amount REAL, ts REAL)")
+    _lines_table(db)
+    full = db.one("SELECT amount, reversed FROM sales_lines WHERE key=?", (f"{key}#total",))
+    if not full:
+        return 0.0
+    gone = db.one("SELECT COALESCE(SUM(amount),0) s FROM sales_lines WHERE key LIKE ? AND key<>? AND reversed=1", (f"{key}#%", f"{key}#total"))["s"]
+    had = float((db.one("SELECT amount FROM sale_refunds WHERE key=?", (key,)) or {"amount": 0})["amount"])
+    now_out = round(min(float(total), max(0.0, float(full["amount"]) - float(gone))), 2)      # cancelled lines are out already
+    delta = round(now_out - had, 2)
+    if delta < 0.01:
+        return 0.0
+    pid = match_product(db, title)
+    db.book(pid or 0, "revenue", -delta, simulated=False, note=f"{label} refund: {(title or '')[:60]}")
+    if pid:
+        db.x("UPDATE products SET revenue=revenue-? WHERE id=?", (delta, pid))
+    db.x("INSERT INTO sale_refunds(key, amount, ts) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET amount=excluded.amount, ts=excluded.ts", (key, now_out, time.time()))
+    db.log("warn", "sales", f"{label} refunded ${delta:.2f}: {(title or '')[:60]}")
+    return delta
 
 
 def _since(db, name, default_days=3):
@@ -248,6 +275,11 @@ def sync(db):
                 if r.get("ok") and not r.get("duplicate"):
                     book_lines(db, f"walmart:walmart-{s['id']}", s.get("lines"))
                 booked += 0 if r.get("duplicate") or not r.get("ok") else 1
+                apply_refund(db, f"walmart:walmart-{s['id']}", s.get("refunded") or 0, "walmart", s["title"])
+            if now - (db.get_setting("_wm_refunds_ts") or 0) > 12 * 3600:      # returns come weeks later: twice a day, 60 days back
+                for s in wm.sales_since(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 60 * 86400))):
+                    apply_refund(db, f"walmart:walmart-{s['id']}", s.get("refunded") or 0, "walmart", s["title"])
+                db.set_setting("_wm_refunds_ts", now)
             _mark(db, "walmart", now)
         except Exception as e:
             db.log("warn", "sales", f"walmart sales sync failed: {e}")
@@ -260,6 +292,7 @@ def sync(db):
                     r = record_sale(db, s["title"], s["amount"], s["qty"], label, sale_id=f"{label}-{s['id']}")
                     if r.get("ok") and not r.get("duplicate"):
                         book_lines(db, f"{label}:{label}-{s['id']}", s.get("lines"))
+                    apply_refund(db, f"{label}:{label}-{s['id']}", s.get("refunded") or 0, label, s["title"])
                     booked += 0 if r.get("duplicate") or not r.get("ok") else 1
                 _mark(db, name, now)
             except Exception as e:

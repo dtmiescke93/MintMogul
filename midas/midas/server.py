@@ -405,12 +405,13 @@ class Handler(BaseHTTPRequestHandler):
         ip = self._ip()
         if len(_FAILS) > 5000:
             _FAILS.clear()
+        if _session_ok(pw, self._cookie(SESSION_COOKIE)):
+            return True                                    # signed in: someone else's wrong tries can't lock the owner out
         fails = _FAILS.get(ip, [0, 0.0])
         if fails[0] >= 10 and time.time() - fails[1] < 900:
             return False                                   # 10 wrong passwords -> locked for 15 minutes
-        if _session_ok(pw, self._cookie(SESSION_COOKIE)):
-            return True
-        given = self.headers.get("X-Midas-Key") or parse_qs(urlparse(self.path).query).get("key", [""])[0]
+        u = urlparse(self.path)                            # ?key= only opens a page (it ends up in logs); APIs take the header
+        given = self.headers.get("X-Midas-Key") or ("" if u.path.startswith(("/api/", "/files/")) else parse_qs(u.query).get("key", [""])[0])
         if not given:
             return False                                   # no attempt: don't count it as a wrong password
         ok = hmac.compare_digest(str(given).encode(), str(pw).encode())
@@ -431,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
                     "we put under contract, straight to your inbox.</p><form onsubmit=\"event.preventDefault();fetch('/api/buyers',"
                     "{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:this.n.value,"
                     "email:this.e.value,buys:this.b.value,consent:this.c.checked})}).then(r=>r.json()).then(j=>this.innerHTML="
-                    "j.ok?'<p>You are on the list.</p>':'<p>Please check your details.</p>')\"><p><input name=n placeholder='Name' "
+                    "j.ok?'<p>Check your email and press Confirm to join.</p>':'<p>Please check your details.</p>')\"><p><input name=n placeholder='Name' "
                     "required></p><p><input name=e type=email placeholder='Email' required></p><p><input name=b placeholder="
                     "'What you buy (area, type, price)'></p><p><label><input name=c type=checkbox required> Email me deals "
                     "(unsubscribe any time)</label></p><p><button>Join</button></p></form>")
@@ -454,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
                     f"<p style='font-size:.85em'>{L['disclose']}</p>")
             return self._send(200, site._layout(cfg["company"], L["intro"][:155], html, "/sell/", theme="northvale").encode(), "text/html; charset=utf-8")
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path in ("/confirm", "/unsubscribe"):
+            return self._consent(u, False)
         if u.path == "/robots.txt":
             from . import pages
             return self._send(200, pages.robots().encode(), "text/plain")
@@ -641,7 +644,10 @@ class Handler(BaseHTTPRequestHandler):
         from . import n8n
         if not _rate_ok("hook:" + self._ip(), 120):         # check the rate before reading anything
             return self._send(429, {"error": "slow down"})
-        n = int(self.headers.get("Content-Length") or 0)
+        ln = self.headers.get("Content-Length") or "0"
+        if not ln.isdigit():
+            return self._send(400, {"error": "bad length"})
+        n = int(ln)
         if n < 0 or n > 2_000_000:
             return self._send(413, {"error": "too large"})
         raw = self.rfile.read(n) if n else b""
@@ -654,6 +660,24 @@ class Handler(BaseHTTPRequestHandler):
         e = get_engine()
         with e.lock:
             return self._send(200, n8n.handle(get_db(), action, data if isinstance(data, dict) else {}, e))
+
+    def _consent(self, u, act):
+        """/confirm?t= and /unsubscribe?e=&s=: opening the link only shows a button (mail scanners open every link)."""
+        from . import consent
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if not _rate_ok("consent:" + self._ip(), 60):
+            return self._send(429, {"error": "slow down"})
+        joining, here = u.path == "/confirm", _html.escape(u.path + "?" + u.query, quote=True)
+        if act:
+            n = self.headers.get("Content-Length") or "0"
+            self.rfile.read(min(int(n), 4096) if n.isdigit() else 0)
+            ok = consent.confirm(get_db(), q.get("t")) if joining else consent.unsubscribe(get_db(), q.get("e"), q.get("s"))
+            t, x = (("You're in", "Thanks for confirming.") if joining else ("You're unsubscribed", "You won't get any more emails from us.")) if ok else \
+                ("That link didn't work", "It may be old or incomplete. Reply STOP to any of our emails to stop them.")
+            return self._send(200 if ok else 400, consent.page(t, x).encode(), "text/html; charset=utf-8")
+        t, x, b = ("Confirm your email", "Press the button to finish signing up.", "Confirm") if joining else \
+            ("Unsubscribe", "Press the button and we'll stop emailing you.", "Unsubscribe")
+        return self._send(200, consent.page(t, x, here, b).encode(), "text/html; charset=utf-8")
 
     def do_POST(self):
         _HUB_CACHE.clear()                              # any change: the next view is fresh
@@ -695,11 +719,10 @@ class Handler(BaseHTTPRequestHandler):
                 email = str(b.get("contact", "")).strip().lower()[:200]
                 if not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent") or not b.get("address"):
                     return self._send(400, {"error": "address, valid email and consent required"})
-                from . import re_global
-                lead = re_global.add_lead(get_db(), str(b.get("country", ""))[:6], str(b["address"])[:200],
-                                          _re.sub(r"[^\d.]", "", str(b.get("price", "")))[:12] or 0, email, "form",
-                                          source="sell_page", consent=True, lang=str(b.get("lang", ""))[:2])
-                return self._send(200, {"ok": True, "new": bool(lead)})
+                from . import consent
+                consent.ask(get_db(), "seller", email, {"country": str(b.get("country", ""))[:6], "address": str(b["address"])[:200],
+                            "price": _re.sub(r"[^\d.]", "", str(b.get("price", "")))[:12] or 0, "lang": str(b.get("lang", ""))[:2]})
+                return self._send(200, {"ok": True, "confirm": True})     # the same answer whoever it is
             except Exception:
                 return self._send(400, {"error": "bad request"})
         if u.path == "/api/buyers":        # public: real estate buyers join the deal list (every buyer gets every deal)
@@ -711,9 +734,9 @@ class Handler(BaseHTTPRequestHandler):
                 name = str(b.get("name", "")).strip()[:100]
                 if not name or not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent"):
                     return self._send(400, {"error": "name, valid email and consent required"})
-                from . import realestate
-                realestate.add_buyer(get_db(), name, email, str(b.get("buys", "any property"))[:200], source="signup")
-                return self._send(200, {"ok": True})
+                from . import consent
+                consent.ask(get_db(), "buyer", email, {"name": name, "buys": str(b.get("buys", "any property"))[:200]})
+                return self._send(200, {"ok": True, "confirm": True})
             except Exception:
                 return self._send(400, {"error": "bad request"})
         if u.path == "/api/subscribe":     # public: landing pages post opt-ins here
@@ -724,15 +747,17 @@ class Handler(BaseHTTPRequestHandler):
                 email = str(b.get("email", "")).strip().lower()[:200]
                 if not _re.match(r"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", email) or not b.get("consent"):
                     return self._send(400, {"error": "valid email and consent required"})
-                get_db().x("INSERT OR IGNORE INTO subscribers(ts,email,source,opted_in) VALUES(?,?,?,1)",
-                           (time.time(), email, str(b.get("source", ""))[:80]))
-                from . import n8n                     # consented sign-up -> n8n welcome emails (Brevo, free)
-                n8n.emit("subscriber", n8n.subscriber_context(get_db(), email, str(b.get("source", ""))[:80]))
-                return self._send(200, {"ok": True})
+                from . import consent                 # joins (and gets the welcome emails) once they confirm by email
+                consent.ask(get_db(), "subscriber", email, {"source": str(b.get("source", ""))[:80]})
+                return self._send(200, {"ok": True, "confirm": True})
             except Exception:
                 return self._send(400, {"error": "bad request"})
+        if u.path in ("/confirm", "/unsubscribe"):      # public: the button on the page (or the mail app's one-click)
+            return self._consent(u, True)
         if not self._auth():
             return self._send(401, {"error": "auth"})
+        if (self.headers.get("Content-Type") or "application/json").split(";")[0].strip().lower() != "application/json":
+            return self._send(415, {"error": "send JSON"})        # a form on another site can't post here
         try:
             b = self._body()
             return self._send(200, self.route_post(u.path, b))

@@ -31,11 +31,14 @@ def _engine():
 # ------------------------------------------------------------------ tools --
 def t_status(**_):
     db = get_db()
-    tot = db.one("SELECT COALESCE(SUM(CASE WHEN kind='revenue' THEN amount END),0) rev, COALESCE(SUM(amount),0) profit FROM ledger")
+    tot = {r["simulated"]: r for r in db.q("SELECT simulated, COALESCE(SUM(CASE WHEN kind='revenue' THEN amount END),0) rev, "
+                                           "COALESCE(SUM(amount),0) profit FROM ledger GROUP BY simulated")}
+    money = lambda s, k: round(float((tot.get(s) or {"rev": 0, "profit": 0})[k] or 0), 2)      # noqa: E731
     counts = {r["status"]: r["c"] for r in db.q("SELECT status, COUNT(*) c FROM products GROUP BY status")}
     return {"cycle": _engine().cycle, "paused": _engine().paused, "defensive_mode": _engine().defensive,
             "mode": config.get(db, "mode"),
-            "revenue": round(tot["rev"], 2), "profit": round(tot["profit"], 2), "products": counts,
+            "real_revenue": money(0, "rev"), "real_profit": money(0, "profit"), "products": counts,
+            "practice_revenue": money(1, "rev"), "practice_profit": money(1, "profit"), "note": "practice money is simulated, never add it to real",
             "daily_ad_budget_in_use": _engine().total_budget(), "health": selfheal.health(db)["overall"],
             "llm": llm.status()}
 

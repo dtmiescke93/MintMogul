@@ -121,7 +121,11 @@ def sync_sales(db, http=None, pages=5):
         r = _call("GET", f"/orders/?page={page}&limit=100", None, http)
         items = r.get("items") or []
         for o in items:
-            if o.get("status") not in (None, "paid") or o.get("refunded_amount"):
+            back = (o.get("refunded_amount") or 0) / 100
+            if back or o.get("status") in ("refunded", "partially_refunded"):
+                sales_sync.apply_refund(db, f"polar:polar-{o['id']}", back, "polar", (o.get("product") or {}).get("name") or "")
+                continue
+            if o.get("status") not in (None, "paid"):
                 continue
             amount = (o.get("net_amount") if o.get("net_amount") is not None else o.get("amount") or 0) / 100
             title = (o.get("product") or {}).get("name") or ""

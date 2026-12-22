@@ -286,6 +286,9 @@ class Engine:
         if not self.lab:
             # Housekeeping and real-money bookkeeping run in EVERY mode: reading sales already made on the
             # stores, backups, cleanup and the free GPU never spend money or publish anything.
+            if not self.lab and self._due("read_stops", 3600):
+                from . import consent
+                g("read_stops", consent.read_stops, db)          # STOP / unsubscribe replies end every list
             if self._due("sales_sync", 600):
                 from . import sales_sync
                 g("sales", sales_sync.sync, db)              # real sales from every channel -> ledger + learning

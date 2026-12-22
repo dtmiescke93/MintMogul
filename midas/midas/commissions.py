@@ -288,7 +288,17 @@ def import_report(db, network, raw, filename="report.csv"):
         text = raw.decode("utf-8-sig", "replace") if isinstance(raw, bytes) else raw
         sep = "\t" if text.count("\t") > text.count(",") else ","
         sheets = [[[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=sep)]]
-    rows = []
+    rows, seen = [], {}
+    _ensure(db)
+
+    def row_id(r):
+        """No id column: the row's own content (and which repeat of it this is), never the file's name."""
+        body = "|".join(r)
+        seen[body] = seen.get(body, 0) + 1
+        old = hashlib.sha1(f"{network}|{filename}|{body}".encode()).hexdigest()[:20]      # booked before 2026-12-21
+        if db.one("SELECT 1 FROM commissions WHERE network=? AND cid=?", (network, old)):
+            return old
+        return hashlib.sha1(f"{network}|{body}|{seen[body]}".encode()).hexdigest()[:20]
     for sheet in sheets:
         hdr = None
         for i, r in enumerate(sheet[:40]):
@@ -310,8 +320,7 @@ def import_report(db, network, raw, filename="report.csv"):
             if not amt:
                 continue
             title = r[ct] if ct is not None and ct < len(r) else ""
-            rid = r[ci] if ci is not None and ci < len(r) and r[ci] else \
-                hashlib.sha1(f"{network}|{filename}|{'|'.join(r)}".encode()).hexdigest()[:20]
+            rid = r[ci] if ci is not None and ci < len(r) and r[ci] else row_id(r)
             st = r[cs] if cs is not None and cs < len(r) else ("reversed" if amt < 0 else "approved")
             rows.append({"id": rid, "title": title, "amount": abs(amt) if amt < 0 else amt, "status": st,
                          "currency": (r[cc] if cc is not None and cc < len(r) and r[cc] else "USD")})

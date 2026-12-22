@@ -642,7 +642,10 @@ class Walmart(Connector):
             per = {str(l.get("lineNumber")): sum(float(c.get("chargeAmount", {}).get("amount", 0))
                                                    for c in ((l.get("charges") or {}).get("charge") or [])
                                                    if c.get("chargeType") == "PRODUCT") for l in lines}
-            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": units or 1,
+            back = sum(abs(float(((c.get("charge") or {}).get("chargeAmount") or {}).get("amount") or 0)) for l in lines
+                       for c in (((l.get("refund") or {}).get("refundCharges") or {}).get("refundCharge") or [])
+                       if (c.get("charge") or {}).get("chargeType") == "PRODUCT")
+            out.append({"id": o.get("purchaseOrderId"), "title": title, "amount": amt, "qty": units or 1, **({"refunded": back} if back else {}),
                         "skus": skus, "lines": per})
         return out
 
@@ -946,11 +949,13 @@ class EBay(Connector):
                 break
         out = []
         for o in orders:
-            if o.get("orderPaymentStatus") not in ("PAID", "PARTIALLY_REFUNDED", None) or \
+            if o.get("orderPaymentStatus") not in ("PAID", "PARTIALLY_REFUNDED", "FULLY_REFUNDED", None) or \
                     (o.get("cancelStatus") or {}).get("cancelState") == "CANCELED":
-                continue                         # unpaid, refunded or cancelled: not a sale
+                continue                         # unpaid or cancelled: not a sale
             li = o.get("lineItems") or [{}]
-            out.append({"id": o.get("orderId"), "title": li[0].get("title", ""),
+            back = sum(float((r.get("amount") or {}).get("value") or 0) for r in (o.get("paymentSummary") or {}).get("refunds") or []
+                       if r.get("refundStatus") != "FAILED")
+            out.append({"refunded": back,"id": o.get("orderId"), "title": li[0].get("title", ""),
                         "amount": float((o.get("pricingSummary") or {}).get("priceSubtotal", {}).get("value", 0)),
                         "qty": sum(int(x.get("quantity", 1)) for x in li) or 1,
                         "lines": {x.get("lineItemId"): float((x.get("lineItemCost") or {}).get("value", 0))
