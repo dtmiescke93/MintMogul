@@ -319,3 +319,35 @@ sell based off store rules". approvals.py (table approvals: waiting | applied | 
 - Amazon offers answered INVALID were being counted as listed; fixed.
 - deploy-fly.yml never forwarded WALMART_IO_* (the picker lists nothing without them); fixed, and Setup check now asks for them.
 - NOT DEPLOYED: owner said wait until the keys are in (2026-12-21). Live app is still 6c6a481.
+
+## Real store connections + rest of the audit (2026-12-21, evening)
+Owner: "make it flawless, working end to end, no code errors before I connect all stores". Tests: test_real_connectors.py
+(real connector code against tests/fake_stores.py: HTTP servers that enforce the stores' documented rules; Amazon requests
+checked against Amazon's published schemas in tests/specs/amazon.json), test_audit_rest.py, test_engine_audit.py.
+Live-mode simulation: `cd midas && python3 tests/live_sim.py DAYS STEP_MIN OUT.json` (5 days: 86 sales, 0 errors, 0 refused
+calls, 0 oversold).
+- Walmart: MP_ITEM_MATCH needs sellingChannel "mpsetupbymatch" (was "marketplace": every offer would have failed).
+- eBay: category tree uses the app token (topsources._ebay_token), never the seller sign-in; required item specifics read
+  from the name/description, else "Does Not Apply"; an existing offer is updated, not re-created; per-item refusals in bulk
+  updates raise connectors.Refused; sales by last change (late payments are seen).
+- Amazon: orders moved to Orders API v2026-01-01 (v0 order calls are removed 2027-03-27); ~20 searches an hour allowed, so
+  sales are searched every 25 min; INVALID updates raise; unknown carriers go as "Other" + name; item price, not order total.
+- restock.confirm_live: accepted isn't live, so Walmart/Amazon are read back until the offer really shows.
+- restock.same_item: page and distributor item must be the same thing and pack size; Amazon picks the matching ASIN.
+- stock.tick only lowers when costs couldn't be checked; queued prices older than a day are worked out again.
+- restock.sales_fit: what sold (any store) steers what's looked at first; eBay/Amazon sales count in weekly pricing.
+- walmart_gaps never lists without a distributor feed. Timed-out PO emails are "unsure", never re-sent elsewhere.
+- consent.py: double opt-in for every public form (50 confirmations a day), /confirm and /unsubscribe pages, STOP replies read
+  hourly, one suppression list checked again at send. Newsletter footer added at send; real-estate mail capped at 100 a day.
+- Refunds (eBay, Walmart, Polar) come out of revenue once, capped at what was booked. Commission reports dedupe by content.
+- Server: a signed-in owner can't be locked out; ?key= only opens pages; changes need JSON.
+- Threads: Needs-you list changes go through db.one_at_a_time / db.trim_tasks (over half were being lost under load).
+  Failed slot jobs retry (Engine.SLOT_OF); orders stuck 30 min -> phone alert. Suggestions (programs, marketplace setup)
+  never ping the phone.
+- Gmail field names confirmed against Composio's published schema (messageText, sender, messageTimestamp).
+- CI now runs midas/tests too (it never did).
+- eBay needs only EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_RUNAME (+ BUSINESS_ADDRESS); then open /ebay/connect and sign in:
+  the refresh token, policies and ship-from location are found and saved by themselves.
+Known, small: eBay's own fee (about $1.50 more than Walmart's on a $40 item) isn't in the shared price; Amazon refunds after
+shipping aren't read (needs its Finances API); eBay deletion notices aren't signature-checked; Walmart's unpublished-reason
+field names come from its docs' older schema. Still never proven: a real call to each store. First day live = watch closely.
