@@ -1,4 +1,4 @@
-# Fly.io: `fly launch --copy-config --no-deploy`, `fly volumes create mintmogul_data --size 1`,
+# Fly.io: `fly launch --copy-config --no-deploy`, `fly volumes create mintmogul_data --size 3`,
 # set secrets with `fly secrets set MINTMOGUL_PAY_TO_EVM=0x... MOLTBOOK_API_KEY=...`, then `fly deploy`.
 app = "mintmogul"
 primary_region = "iad"
@@ -7,18 +7,21 @@ primary_region = "iad"
 
 [env]
   MINTMOGUL_DATA = "/data"
-  PORT = "8080"
 
 [[mounts]]
   source = "mintmogul_data"
   destination = "/data"
 
 [http_service]
-  internal_port = 8080
+  internal_port = 8787          # MIDAS serves the public address too (MintMogul removed 2026-12-09)
   force_https = true
-  auto_stop_machines = "off"   # the company runs continuously (hourly cycle + social team)
+  auto_stop_machines = "off"   # MIDAS runs continuously
   auto_start_machines = true
   min_machines_running = 1
+  [http_service.concurrency]    # live consoles hold one connection each (sales stream): never queue page loads behind them
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
 
   [[http_service.checks]]
     grace_period = "30s"
@@ -27,15 +30,19 @@ primary_region = "iad"
     path = "/health"
     timeout = "5s"
 
-# MIDAS dashboard: https://<app>.fly.dev:8787 (only opens to the internet when MIDAS_DASHBOARD_PASSWORD is set)
+# MIDAS dashboard, also on https://<app>.fly.dev:8787 (only opens to the internet when MIDAS_DASHBOARD_PASSWORD is set)
 [[services]]
   internal_port = 8787
   protocol = "tcp"
   auto_stop_machines = "off"
+  [services.concurrency]
+    type = "requests"
+    soft_limit = 200
+    hard_limit = 250
   [[services.ports]]
     port = 8787
     handlers = ["tls", "http"]
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  memory = "1gb"

@@ -25,3 +25,15 @@ def test_global_rules_leads_and_flow(tmp_path, monkeypatch):
     lead = G.agreement_signed(db, de["id"], "Engel & Völkers")
     assert lead["status"] == "agreement_signed" and "referral fee" in lead["intro"]["body"]
     assert G.rules(db, "FR")["mode"] == "careful" and G.confirm(db, "FR", "tipster")["earns"]
+
+
+def test_hands_off_mode_is_default_no_calls_no_paper(tmp_path):
+    from midas import re_desk
+    db = DB(tmp_path / "h.db", quiet=True)
+    assert re_desk.hands_off(db) and re_desk._cfg(db)["phone"] == ""
+    item = re_desk.queue(db, {"id": "d1"}, "123 Main St, Town", "mail", "Offer", "body", [], "offer")
+    re_desk.send(db, item["id"])
+    out = [i for i in (db.get_setting("re_outbox") or []) if i["id"] == item["id"]][0]
+    assert out["status"] == "skipped" and not any("mail" in str(t).lower() for t in (db.get_setting("_human_tasks") or []))
+    db.set_setting("re_hands_off", False)
+    assert not re_desk.hands_off(db)

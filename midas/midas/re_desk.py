@@ -21,11 +21,20 @@ from pathlib import Path
 ROUNDS = 3
 
 
+def hands_off(db):
+    """Owner's choice: no phone calls and no paper mail. Outreach is email only (listing agents, sellers who
+    asked through /sell/, published contact emails); signing by e-signature; closing by the title company.
+    On by default; setting re_hands_off = false brings back the owner's own calls and mailed letters."""
+    v = db.get_setting("re_hands_off")
+    return True if v is None else str(v).lower() in ("1", "true", "yes", "on")
+
+
 def _cfg(db):
     from . import config
     return {"company": db.get_setting("re_company") or config.secret("RE_COMPANY") or "Your Company Name",
             "signer": db.get_setting("re_signer") or config.secret("RE_SIGNER") or "Your Name",
-            "email": config.secret("FROM_EMAIL") or "you@example.com", "phone": config.secret("RE_PHONE") or "",
+            "email": config.secret("FROM_EMAIL") or "you@example.com",
+            "phone": "" if hands_off(db) else (config.secret("RE_PHONE") or ""),   # hands-off: email only, no calls
             "address": config.secret("BUSINESS_ADDRESS") or "",
             "min_fee": float(db.get_setting("re_min_fee") or 3000), "target_fee": float(db.get_setting("re_target_fee") or 15000)}
 
@@ -158,8 +167,8 @@ def deal_sheet(db, deal, cfg, price):
             ["Type", (deal.get("ptype") or "").replace("_", " ")], ["Assignment price", _money(price)],
             ["Estimated value (ARV)", _money(u.get("arv"))], ["Estimated repairs", _money(u.get("repairs"))],
             ["Nearby sales median", _money(v.get("comps_median"))], ["Closing", "title company, per contract dates"]]
-    blocks = [rows, (deal.get("dispo") or {}).get("notice") or "", f"Reply to this email or call {cfg['phone']} to make an offer. "
-              "First signed assignment with earnest money secures it."]
+    blocks = [rows, (deal.get("dispo") or {}).get("notice") or "", (f"Reply to this email or call {cfg['phone']} to make an offer. " if cfg["phone"] else "Reply to this email to make an offer. ")
+              + "First signed assignment with earnest money secures it."]
     return _pdf(_dir(db, deal) / "deal_sheet.pdf", "Investment Opportunity", blocks, cfg)
 
 
@@ -170,7 +179,8 @@ def _outbox(db):
 
 def queue(db, deal, to, channel, subject, body, files, kind):
     ob = _outbox(db)
-    if to and to.lower() in set(db.get_setting("re_optout") or []):
+    from . import consent
+    if to and (to.lower() in set(db.get_setting("re_optout") or []) or consent.suppressed(db, to)):
         return None
     item = {"id": f"rm{int(time.time() * 1000) % 10 ** 10}{len(ob)}", "deal": deal["id"], "to": to, "channel": channel,
             "subject": subject, "body": body, "files": files, "kind": kind, "status": "ready", "ts": time.time()}
@@ -179,15 +189,34 @@ def queue(db, deal, to, channel, subject, body, files, kind):
     return item
 
 
+DAILY_EMAILS = 100
+
+
 def send(db, item_id="all", smtp=None):
     """The owner's tap. Emails go one-to-one; letters become print/mail tasks (or a mail API with a key)."""
     from . import config
     from .board import Board
     ob, sent = _outbox(db), []
+    from . import consent
+    today = sum(1 for i in ob if i["status"] == "sent" and i["channel"] == "email" and time.time() - (i.get("sent_ts") or 0) < 86400)
     for i in ob:
         if i["status"] != "ready" or (item_id != "all" and i["id"] != item_id):
             continue
+        if i["channel"] == "email" and consent.suppressed(db, i["to"]):      # they said stop after this was written
+            i["status"], i["error"] = "skipped", "they asked not to be contacted"
+            continue
+        if i["channel"] == "email" and today >= DAILY_EMAILS:
+            i["error"] = f"today's {DAILY_EMAILS} emails are sent; it goes out tomorrow"
+            continue
         if i["channel"] == "email" and "@" in (i["to"] or ""):
+            addr = config.secret("BUSINESS_ADDRESS")
+            if not addr:                       # CAN-SPAM: a commercial email carries a valid postal address
+                i["status"], i["error"] = "ready", "add BUSINESS_ADDRESS (your mailing address) before emails can go out"
+                continue
+            if addr not in i["body"]:
+                i["body"] = f"{i['body']}\n\n{addr}"
+            if "STOP" not in i["body"]:
+                i["body"] += "\nReply STOP and I won't contact you again."
             host, user, pw, frm = (config.secret(k) for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS", "FROM_EMAIL"))
             if not (host and user and pw and frm) and smtp is None:
                 from . import gmail_composio
@@ -195,8 +224,13 @@ def send(db, item_id="all", smtp=None):
                     body = i["body"]
                     if i["files"]:
                         body += "\n\n(The full packet PDF is available on request; reply and I'll send it.)"
-                    ok, why = gmail_composio.send(i["to"], i["subject"], body)
+                    ok, why = gmail_composio.send(i["to"], i["subject"], body, verbatim=True)    # the legal lines stay
                     i["status"], i["error"] = ("sent", "") if ok else ("ready", why)
+                    if ok:
+                        i["sent_ts"], today = time.time(), today + 1
+                        sent.append(i["id"])
+                        note(db, i["to"], f"sent: {i['subject']}")
+                    db.set_setting("re_outbox", ob)
                     continue
                 i["status"], i["error"] = "ready", "email not set up (SMTP_* keys or Composio Gmail)"
                 continue
@@ -208,23 +242,31 @@ def send(db, item_id="all", smtp=None):
                 p = Path(f)
                 if p.exists():
                     m.add_attachment(p.read_bytes(), maintype="application", subtype="pdf", filename=p.name)
-            if smtp is not None:
-                smtp(m)
-            else:
-                import smtplib
-                import ssl
-                with smtplib.SMTP_SSL(host, 465, context=ssl.create_default_context(), timeout=30) as s:
-                    s.login(user, pw)
-                    s.send_message(m)
-            i["status"] = "sent"
+            try:
+                if smtp is not None:
+                    smtp(m)
+                else:
+                    import smtplib
+                    import ssl
+                    with smtplib.SMTP_SSL(host, 465, context=ssl.create_default_context(), timeout=30) as s:
+                        s.login(user, pw)
+                        s.send_message(m)
+            except Exception as e:  # noqa: BLE001 - one bad address never stops, or repeats, the others
+                i["error"] = f"not sent: {str(e)[:120]}"
+                continue
+            i["status"], today = "sent", today + 1
         elif i["channel"] == "post":
             Board(db).add_human_task("re_post", f"{i['subject'][:70]} (text ready in the outbox)")
+        elif hands_off(db):                     # no printing, stamps or post office in hands-off mode
+            i["status"], i["error"] = "skipped", "hands-off mode: paper mail is off (email-only outreach)"
+            continue
         else:
             Board(db).add_human_task("re_mail", f"Print + mail {Path(i['files'][0]).name if i['files'] else 'letter'} to {(i['to'] or '')[:40]}")
             i["status"] = "sent"
         i["sent_ts"] = time.time()
         sent.append(i["id"])
         note(db, i["to"], f"sent: {i['subject']}")
+        db.set_setting("re_outbox", ob)         # saved after each one: a crash can't send it again
     db.set_setting("re_outbox", ob)
     return {"sent": sent}
 
@@ -274,7 +316,9 @@ class Negotiator:
                       "\"price\": number or null, \"concerns\": \"...\"}.\n" + text[:2000], {"intent": "question"})
         neg = deal.setdefault("negotiation", {"rounds": 0, "our_last": float(u.get("offer_high") or 0)})
         it, ask = intent.get("intent"), intent.get("price")
-        if it == "stop":
+        from . import consent
+        if it == "stop" or consent.STOP_RE.search(text or ""):       # the word itself is enough, whatever the AI thinks
+            consent.stop(db, self._who(deal), "seller said stop")
             db.set_setting("re_optout", sorted(set(db.get_setting("re_optout") or []) | {self._who(deal).lower()}))
             deal["stage"] = "passed"
             return {"decision": "stop", "reply": None}

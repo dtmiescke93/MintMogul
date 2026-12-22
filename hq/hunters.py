@@ -31,8 +31,7 @@ from hq import browser, freebrain, learn, scout  # noqa: E402
 
 # line: (what the products are called, where they sell)
 LINE_TERMS = {
-    "kdp_books": ("kids activity and coloring books", "Amazon KDP"),
-    "digital_products": ("printables and digital templates", "Etsy"),
+    "digital_products": ("digital templates and kits", "Etsy and Gumroad"),
     "printables_3d_audio": ("3D print files and sound packs", "Printables and Cults3D"),
     "stock_assets": ("clipart, SVG bundles and Canva templates", "Creative Market"),
     "prompts_and_ai_tools": ("AI prompt packs and AI workflows", "PromptBase and Gumroad"),
@@ -49,8 +48,7 @@ LINE_TERMS = {
     "service_arbitrage": ("done-for-you services", "agencies and small businesses"),
     "lead_gen": ("local lead generation niches", "local service businesses"),
     "b2b_brokerage": ("wholesale and sourcing deals", "B2B buyers"),
-    "content_monetization": ("faceless channel niches", "YouTube and TikTok"),
-    "white_label": ("white label and private label products", "Shopify and TikTok Shop"),
+    "content_monetization": ("blog and newsletter niches", "Blogs and beehiiv"),
 }
 # How the best TikTok Shop affiliates pick (from the creator videos): a product whose views are rising while few
 # creators post it beats a famous product 600 creators already push. High-ticket official shops (big brands) pay
@@ -77,9 +75,6 @@ def _rules(line):
     if line in AFFILIATE_LINES:     # we promote the brand's own real listing for a commission: brands are fine here
         return (base + " Real brand products are OK (we link to the brand's own listing as an affiliate; never a "
                 "lookalike). " + SATURATION_RULE)
-    if line == "white_label":       # supplier-made goods under our own brand
-        return (base + " No other company's brand or logo (our own brand only). Food, coffee and tea only from "
-                "compliant US suppliers, with no health claims; no supplements or kids' goods.")
     if line in ("dropshipping", "b2b_brokerage", "service_arbitrage"):   # reselling genuine goods: any legal brand
         return (base + " Any legal product and any brand is OK when it's the genuine item from an authorized or "
                 "legit wholesale source (never counterfeit). Regulated goods are OK if legal; say what they need.")

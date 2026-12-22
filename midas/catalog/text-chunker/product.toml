@@ -1,0 +1,25 @@
+name = "Text Chunker"
+slug = "text-chunker"
+version = "1.0.0"
+product_type = "python_package"
+category = "data-utility"
+buyer_problem = "Agents building memory and retrieval (RAG) split documents badly: chunks cut through code, lose their headings and blow token budgets."
+description = "Zero-dependency library and JSON API that splits documents into retrieval-ready chunks that respect Markdown headings, paragraphs, sentences and code fences, with overlap, heading paths, offsets, stable ids and token estimates."
+license = "Northvale-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "text_chunker"
+api_handler = "text_chunker:handle"
+dependencies = []
+demand_terms = ["chunk", "rag", "embedding", "retrieval", "split", "token", "memory", "document", "context"]
+usage_example = """
+from text_chunker import chunk
+cs = chunk('# Title\\n\\nSome text. More text.', max_tokens=50)
+assert cs[0]['heading_path'] == ['Title']
+print('OK')
+"""
+api_example = { text = "# Guide\n\nAgents pay per call. Fast tools win.\n\n## Pricing\n\nPrices follow demand.", max_tokens = 100 }
+known_limitations = [
+  "Token counts are estimates (typically within about 15% of common tokenizers), not exact model counts",
+  "Structure detection is Markdown-based; other formats are split by paragraphs and sentences",
+]
+claims = ["Code fences are never split", "Every chunk carries its heading path and source offset"]

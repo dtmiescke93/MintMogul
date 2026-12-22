@@ -10,7 +10,7 @@ tags:
 
 # Coder specialist
 
-Proposals 10, approved 5, rejected 0, won 0, lost 0, paid 0 ($0.0), QA fails 0.
+Proposals 12, approved 6, rejected 0, won 0, lost 0, paid 0 ($0.0), QA fails 0.
 
 Takes jobs scoring at least 0.45.
 

@@ -1,0 +1,25 @@
+name = "Cron & Time"
+slug = "cron-time"
+version = "1.0.0"
+product_type = "python_package"
+category = "data-utility"
+buyer_problem = "Scheduling agents miscompute cron schedules, time zones and daylight-saving changes, so jobs run at the wrong time or not at all."
+description = "Zero-dependency library and JSON API: next run times for 5-field cron expressions (names, ranges, steps, @aliases, standard day-of-month OR day-of-week rule) in any IANA time zone with DST handling, time-zone conversion and ISO 8601 durations."
+license = "Northvale-Commercial-1.0"
+delivery_formats = ["download", "x402_api"]
+module = "cron_time"
+api_handler = "cron_time:handle"
+dependencies = []
+demand_terms = ["cron", "schedule", "timezone", "time", "dst", "duration", "next", "job", "calendar"]
+usage_example = """
+from cron_time import next_runs
+print(next_runs('*/15 9-17 * * mon-fri', 'Europe/London', 3))
+print('OK')
+"""
+api_example = { op = "next", cron = "0 9 * * mon-fri", tz = "America/New_York", n = 3 }
+known_limitations = [
+  "Standard 5-field cron only (no seconds field, no L/W/# extensions)",
+  "Durations support weeks, days, hours, minutes and seconds (not years or months)",
+  "Time zone data comes from the host's IANA database",
+]
+claims = ["Non-existent local times during DST changes are skipped"]

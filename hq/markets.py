@@ -9,9 +9,7 @@ Status is computed from the environment, so the dashboard and the morning page a
 import os
 
 M = [
-    # ---- print on demand & books
-    ("Amazon KDP (paperbacks)", "kdp_books", "assist", [], "No public API; MIDAS builds interior + cover + listing, you upload (2/week quota)."),
-    ("Lulu Print API (your own shop's book orders)", "kdp_books", "api", ["LULU_CLIENT_KEY", "LULU_CLIENT_SECRET"], "Prints and ships each order."),
+    # ---- print on demand
     ("Printify (shirts, mugs, posters)", "print_on_demand", "api", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"], ""),
     ("Redbubble / TeePublic", "print_on_demand", "assist", [], "No upload API; designs + tags prepared."),
     # ---- stores & marketplaces
@@ -19,7 +17,6 @@ M = [
     ("Etsy", "digital_products", "api", ["ETSY_API_KEY", "ETSY_TOKEN", "ETSY_SHOP_ID"], "Listings; drafts unless ETSY_AUTO_ACTIVATE=1."),
     ("Gumroad", "digital_products", "api", ["GUMROAD_TOKEN"], "Digital products + sales sync."),
     ("Payhip / Lemon Squeezy / Whop", "digital_products", "assist", [], "Files and copy prepared."),
-    ("Own store pages (Wigglebee /books, sitemap, IndexNow)", "kdp_books", "api", ["MIDAS_PUBLIC_URL"], "Built in."),
     ("WordPress blog (SEO + affiliate posts)", "affiliate", "api", ["WORDPRESS_URL", "WORDPRESS_USER", "WORDPRESS_APP_PASSWORD"], ""),
     ("CJ Dropshipping", "dropshipping", "api", ["CJ_DROPSHIP_KEY"], "Supplier search; no child/food physical goods."),
     ("Stock sites (Adobe Stock, Creative Market)", "stock_assets", "assist", [], "Assets + metadata prepared."),
@@ -31,8 +28,6 @@ M = [
     ("PartnerStack (SaaS programs)", "affiliate", "signup", [], "Recurring SaaS commissions."),
     ("TikTok Shop affiliate", "social_commerce_affiliate", "signup", [], "Needs a TikTok account that qualifies."),
     # ---- creators & channels
-    ("YouTube (AI channels, Shorts, book ads)", "content_monetization", "n8n", ["N8N_WEBHOOK_URL", "N8N_SHARED_SECRET"],
-     "Upload via n8n's YouTube node (OAuth inside n8n). Partner Program: 1,000 subs + 4,000 h or 10M Shorts views."),
     ("TikTok / Instagram Reels / Facebook", "content_monetization", "n8n", ["N8N_WEBHOOK_URL"], "Posting via n8n; Creator Rewards need 10k followers."),
     ("Free media: Cloudflare AI voices + images, Pollinations, Openverse, NASA, espeak", "content_monetization", "api", [],
      "Free voices, pictures and CC/public-domain media, no key (Cloudflare uses your existing key)."),
@@ -57,7 +52,6 @@ M = [
     ("Target Plus", "dropshipping", "signup", [], "Invite-only marketplace; connect through Marketplace Connect once accepted."),
     ("Shopify free channels: TikTok Shop, Facebook & Instagram, Google free listings, Pinterest", "all", "signup", [],
      "Connect each channel once in Shopify; every product appears there automatically."),
-    ("Barnes & Noble Press / Draft2Digital (books beyond Amazon)", "kdp_books", "assist", [], "Same interior + cover, free accounts."),
     ("Teachers Pay Teachers / Creative Fabrica", "digital_products", "assist", [], "Digital files; free seller accounts."),
     ("Walmart Assortment Growth gap finder (out-of-stock + Customer Favorites)", "dropshipping", "api",
      ["WALMART_CLIENT_ID", "WALMART_CLIENT_SECRET"],
@@ -66,16 +60,6 @@ M = [
      "Apply at marketplace.walmart.com (needs a US business ID). Wholesale-sourced brand goods only, with invoices."),
     ("eBay (supplier dropshipping only)", "dropshipping", "signup", [],
      "eBay allows dropshipping only from WHOLESALE suppliers, never buying from another retailer like Amazon/Walmart."),
-    ("Dripshipper (white-label coffee & tea)", "white_label", "signup", [],
-     "From $30/month: opens only after real sales (money rules). Shopify app."),
-    ("Supliful (white-label coffee, wellness, skincare)", "white_label", "signup", [],
-     "From $29/month: opens only after real sales. No health claims on anything."),
-    ("Printify + Roastify (coffee under our label)", "white_label", "api", ["PRINTIFY_TOKEN", "PRINTIFY_SHOP_ID"],
-     "Uses the Printify keys we already have; free Printify plan."),
-    ("IngramSpark (wide print distribution for the books)", "kdp_books", "signup", [],
-     "Order matters: use your own ISBNs and leave KDP Expanded Distribution OFF for titles you put on IngramSpark."),
-    ("Sleep-sound music distribution (Spotify, Apple Music)", "content_monetization", "signup", [],
-     "Calm-sound tracks via a distributor (e.g. RouteNote's free tier); real royalties per stream, never fake plays."),
     ("Flashloop (premium AI video, voice, music)", "content_monetization", "signup", [],
      "Connected in your Claude app. Needs Flashloop credits: buy them only from the AI share of real revenue. See docs/flashloop.md."),
     ("Pinterest", "affiliate", "api", ["PINTEREST_TOKEN", "PINTEREST_BOARD_ID"], "Pins for books, printables, affiliate."),

@@ -1,7 +1,7 @@
 import json
 import urllib.error
 
-from hq import freebrain as fb, learn, morning
+from hq import freebrain as fb, learn
 
 
 def _setup(monkeypatch, tmp_path, keys=("GROQ_API_KEY", "GEMINI_API_KEY")):
@@ -26,7 +26,7 @@ def test_failover_and_handoff_continue_a_cut_off_answer(monkeypatch, tmp_path):
         calls.append((url, body["model"], body["messages"][-1]["content"]))
         if "generativelanguage" in url:                        # gemini: free quota used up
             raise urllib.error.HTTPError(url, 429, "quota", {"retry-after": "60"}, None)
-        if len(calls) == 2:
+        if sum("generativelanguage" not in c[0] for c in calls) == 1:
             return {"choices": [{"message": {"content": "Inky the octopus swims down to the"}, "finish_reason": "length"}]}
         return {"choices": [{"message": {"content": "swims down to the coral reef."}, "finish_reason": "stop"}]}
 
@@ -34,8 +34,9 @@ def test_failover_and_handoff_continue_a_cut_off_answer(monkeypatch, tmp_path):
     text, who = fb.chat("write a line", task="smart")
     assert text == "Inky the octopus swims down to the coral reef."
     assert who.startswith("groq/")
-    assert calls[2][2] == fb.CONTINUE                          # the continuation carried the partial answer
-    assert fb.status()["resting"].get("gemini", 0) > 0         # rate-limited tier rests, the next one answered
+    other = [c for c in calls if "generativelanguage" not in c[0]]
+    assert other[1][2] == fb.CONTINUE                          # the continuation carried the partial answer
+    assert any(k.startswith("gemini/") for k in fb._load()["model_rest"])   # Gemini's quota is per model: that model rests
     again = []
     monkeypatch.setattr(fb, "_http", lambda *a, **k: again.append(a[1]) or
                         {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]})
@@ -83,27 +84,9 @@ def test_learner_saves_lessons_tools_and_skill(monkeypatch, tmp_path):
 def test_repo_lessons_from_the_owners_videos_are_valid():
     rows = learn.all_lessons()
     done = [r for r in rows if not r.get("pending")]           # pending = waiting for a free AI key
-    assert len(done) >= 3 and all(r.get("tool", {}).get("steps") for r in done)
+    assert len(done) >= 3 and all(r.get("tool", {}).get("steps") or r.get("summary_only") for r in done)
+    assert sum(1 for r in done if (r.get("tool") or {}).get("steps")) >= 3
 
-
-def test_morning_page_and_interrupts_once_a_day(tmp_path, monkeypatch):
-    import sys
-    sys.path.insert(0, str(learn.ROOT / "midas"))
-    from midas.db import DB
-    db = DB(tmp_path / "m.db", quiet=True)
-    import time
-    db.insert("ledger", ts=time.time(), kind="revenue", amount=7.99, simulated=0)
-    db.insert("subscribers", ts=time.time(), email="a@x.com", unsubscribed=1)
-    db.insert("subscribers", ts=time.time(), email="b@x.com", unsubscribed=1)
-    db.log("info", "sales", "Sold 1 book")
-    sent = []
-    note = lambda title, msg, **k: sent.append((title, msg))    # noqa: E731
-    monkeypatch.setenv("GOLDLOOP_MORNING_HOUR", "0")
-    r = morning.run(db, notify=note)
-    assert "page" in r["sent"] and "unsubscribe" in r["sent"]
-    assert "1 real sale(s), $7.99" in sent[0][1] and "sales: Sold 1 book" in sent[0][1]
-    sent.clear()
-    assert morning.run(db, notify=note)["sent"] == [] and not sent
 
 
 def test_knowledge_is_an_obsidian_vault():

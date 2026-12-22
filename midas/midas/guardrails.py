@@ -45,9 +45,47 @@ REGULATED = {
     "pharmaceutical": "licensed pharmacy", "weight loss pill": "FDA rules; no claims", "diet pill": "FDA rules; no claims",
 }
 
+# Owner 2026-12-21: resale items are blocked only when they're tobacco or firearms; everything else lists, and what it
+# may need (hazmat shipping, a certificate, a category approval) is noted on the listing for him.
+_CARRY = r"(?! (?:can|cans|box|boxes|case|cases|bag|bags|sling|rest|rack|safe|storage|cleaning|grip|holster|mic|microphone|paper)\b)"
+FIREARM_RE = re.compile(rf"\b(?:firearms?|ammo|ammunition|shotguns?|(?<!air )(?<!airsoft )(?<!nerf )rifles?|handguns?|"
+                        rf"(?<!water )(?<!airsoft )(?<!nerf )pistols?|revolvers?|gun magazines?|gunpowder|gun silencers?)\b{_CARRY}")
+TOBACCO_RE = re.compile(r"\b(?:tobacco|cigarettes?|cigars?|cigarillos?|nicotine|vap(?:e|es|ing)|juul|e-cigs?|hookahs?|shisha)\b"
+                        r"(?! (?:lighter|detector|outlet|plug|socket|cutter|humidor|ashtray|case|smoke|odor)s?\b)"
+                        r"(?!.*\b(?:candle|scented|scent|fragrance|cologne|perfume|detector)\b)")
+HAZMAT = ["propane", "butane", "aerosol", "lighter fluid", "pesticide", "insecticide", "herbicide", "rodenticide",
+          "insect killer", "bug spray", "roach spray", "wasp spray", "weed killer", "rat poison", "mouse poison", "gasoline",
+          "kerosene", "paint thinner", "spray paint", "lithium battery", "lithium ion battery", "bleach", "ammonia",
+          "flammable", "pool chlorine", "drain opener", "camping fuel", "flea", "tick collar", "dewormer"]
+
+
+def resale_block(title):
+    """Why a distributor item can't be listed automatically (tobacco or a firearm), or None. The owner can approve one
+    by UPC (setting restricted_approved)."""
+    t = str(title or "").lower()
+    if FIREARM_RE.search(t):
+        return "restricted (firearm or ammunition: dealer license, marketplaces forbid it)"
+    if TOBACCO_RE.search(t):
+        return "restricted (tobacco / nicotine: age checks, marketplaces forbid it)"
+    return None
+
+
+def resale_note(title):
+    """What an item that lists normally may still need, or None."""
+    t = re.sub(r"\bknives\b", "knife", str(title or "").lower())
+    def hit(term):
+        stem = rf"{re.escape(term)}(?:s|es)?" + (rf"|{re.escape(term[:-1])}ies" if term.endswith("y") else "")
+        return re.search(rf"\b(?:{stem})\b(?![ -]free\b)", t)
+    need = [f"hazmat ({term}): distributor must be able to ship it, stores may ask for a safety sheet" for term in HAZMAT if hit(term)][:1]
+    need += [f"{term}: {rule}" for term, rule in REGULATED.items() if hit(term)][:2]
+    if any(hit(term) for term in CHILD_TERMS):
+        need.append("children's product: stores may ask for the Children's Product Certificate")
+    return "; ".join(need) or None
+
+
 # Lines where WE sell another company's genuine goods (resale, dropship, affiliate, sourcing): real brands are legal
 # (first-sale), from authorized or legitimate wholesale sources, with invoices kept. On products WE make (designs,
-# books, printables, our white-label brand) another company's brand or character is trademark infringement: blocked.
+# books, printables, our own designs) another company's brand or character is trademark infringement: blocked.
 RESALE_LINES = {"dropshipping", "affiliate", "social_commerce_affiliate", "b2b_brokerage", "service_arbitrage", "walmart_gap"}
 
 # Brands commonly enforced against for trademark/IP use in product names or ads.
@@ -80,7 +118,7 @@ def compliance(title, niche="", description="", avenue=None):
     for term, rule in REGULATED.items():
         if re.search(rf"\b{re.escape(term)}\b", text):
             need.append(f"{term}: {rule}")
-    if avenue in ("dropshipping", "print_on_demand", "white_label", "b2b_brokerage") and \
+    if avenue in ("dropshipping", "print_on_demand", "b2b_brokerage") and \
             not re.search(r"\b(coloring|activity|story|picture) book\b", text):
         if any(re.search(rf"\b{re.escape(t)}\b", text) for t in CHILD_TERMS) and "for new moms" not in text:
             need.append("children's product: supplier's Children's Product Certificate (CPSIA) + tracking labels")

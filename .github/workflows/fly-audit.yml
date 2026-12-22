@@ -1,0 +1,42 @@
+name: fly-audit
+# Read-only look at the live server: status, recent logs, public pages, and ops/server_audit.py run inside it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/connection-check]
+    paths: [".github/workflows/fly-audit.yml", "ops/server_audit.py", "ops/server_stack.sh", "ops/server_perf.py"]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: mintmogul
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Status
+        run: flyctl status -a "$APP"; flyctl ips list -a "$APP"; flyctl volumes list -a "$APP"
+      - name: Public pages
+        run: |
+          for p in /health / /books/ /sitemap.xml /robots.txt; do
+            echo "$p -> $(curl -s -o /dev/null -w '%{http_code} %{time_total}s' "https://$APP.fly.dev$p")"
+          done
+      - name: Inside the server
+        timeout-minutes: 8
+        run: |
+          b64=$(base64 -w0 ops/server_audit.py)
+          flyctl ssh console -a "$APP" -C "python3 -c \"import base64;exec(base64.b64decode('$b64'))\"" 2>&1 | tail -150
+      - name: Performance and errors
+        timeout-minutes: 4
+        run: |
+          b64=$(base64 -w0 ops/server_perf.py)
+          flyctl ssh console -a "$APP" -C "python3 -c \"import base64;exec(base64.b64decode('$b64'))\"" 2>&1 | tail -250
+      - name: Kaggle CLI inside the server
+        run: |
+          b64=$(base64 -w0 ops/server_stack.sh)
+          timeout 120 flyctl ssh console -a "$APP" -C "sh -c \"echo $b64 | base64 -d > /tmp/s.sh && sh /tmp/s.sh\"" 2>&1 | tail -40 || true
+      - name: Recent logs
+        if: always()
+        run: flyctl logs -a "$APP" --no-tail 2>&1 | grep -iE -B2 -A12 "traceback|database is locked|timed out" | tail -120 || true

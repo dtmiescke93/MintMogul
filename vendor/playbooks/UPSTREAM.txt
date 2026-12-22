@@ -4,3 +4,4 @@ pbakaus/impeccable 2fc5e14
 mvanhorn/last30days-skill 2107c76
 mattpocock/skills bbadaa6
 blader/humanizer a32f244
+NVIDIA/skills 4c28452 (Apache-2.0 / CC-BY-4.0; selected skills: data-designer, ethos-*, nemotron-policy-generator, nemotron-speech, nemo-retriever, nemotron-retrieval-recipes)

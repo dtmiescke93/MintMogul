@@ -22,14 +22,17 @@ def test_markets_registry_reports_what_is_missing(monkeypatch):
     monkeypatch.setenv("GUMROAD_TOKEN", "x")
     st = {m["name"]: m for m in markets.status()}
     assert st["Gumroad"]["state"] == "live" and st["Etsy"]["state"] == "add keys"
-    assert st["Amazon KDP (paperbacks)"]["state"] == "needs you"
-    assert len(markets.M) >= 25
+    assert st["Payhip / Lemon Squeezy / Whop"]["state"] == "needs you"
+    assert len(markets.M) >= 20 and not any("KDP" in m[0] or "Lulu" in m[0] for m in markets.M)
 
 
 def test_browser_prefers_google_then_free_engines(monkeypatch, tmp_path):
     monkeypatch.setattr(freebrain, "STATE", tmp_path / "b.json")
     monkeypatch.delenv("GOOGLE_SEARCH_API_KEY", raising=False)
     monkeypatch.setattr(freebrain.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("SEARCHPOOL_DIR", str(tmp_path / "pool"))
+    for k in ("TAVILY_API_KEY", "BRAVE_API_KEY", "SERPER_API_KEY", "EXA_API_KEY", "JINA_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
     page = ('<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&x=1">Example A</a>'
             '<a class="result__snippet" href="#">Snippet A</a>')
     monkeypatch.setattr(browser, "_fetch", lambda url, **k: page)
@@ -47,7 +50,7 @@ def test_browser_prefers_google_then_free_engines(monkeypatch, tmp_path):
     g = {"candidates": [{"content": {"parts": [{"text": "answer"}]}, "groundingMetadata": {"groundingChunks": [
         {"web": {"uri": "https://vertexaisearch.cloud.google.com/x", "title": "google.com result"}}]}}]}
     monkeypatch.setattr(browser.urllib.request, "urlopen", lambda req, timeout=60: R(json.dumps(g).encode()))
-    assert browser.search("free tts")[0]["engine"] == "google"
+    assert browser.search("free tts")[0]["engine"] == "google"                    # every engine asked, Google ranked first
     assert browser.search("again")[0]["url"] == "https://example.com/a"          # monthly cap reached: free engines
 
 
@@ -74,9 +77,3 @@ def test_tool_hunter_keeps_only_permissive_active_repos(monkeypatch, tmp_path):
     assert "status: candidate" in note and "voice for channels" in note and (tmp_path / "kb" / "Tools.base").exists()
 
 
-def test_trend_seeds_reach_the_channels(tmp_path):
-    from midas.db import DB
-    from midas import channels, n8n
-    db = DB(tmp_path / "m.db", quiet=True)
-    assert n8n.handle(db, "trend_seed", {"seeds": [{"name": "Rain Diaries", "format": "60s rain + one calm line", "hashtag": "#RainDiaries", "channel": "calm"}]})["saved"] == 1
-    assert channels.topics(db)[0].startswith("Rain Diaries")

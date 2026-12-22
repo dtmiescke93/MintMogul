@@ -2,14 +2,20 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 let DEMO = false, PAGE = "overview", PROD_FILTER = "all", STATE = {};
-const KEY = new URLSearchParams(location.search).get("key") || localStorage.getItem("midas_key") || "";
-if (KEY) try { localStorage.setItem("midas_key", KEY); } catch (e) {}
+// Sign-in is a 30-day cookie (login page). An old ?key= link still works once, then the address is cleaned up.
+const KEY = new URLSearchParams(location.search).get("key") || "";
+try { localStorage.removeItem("midas_key"); } catch (e) {}
+if (KEY && history.replaceState) history.replaceState(null, "", location.pathname);
+const BASE = location.pathname.replace(/[^/]*$/, "");   // "/midas/" on the main site, "/" on the engine port
 
 async function api(path, body) {
   if (DEMO) return window.MIDAS_DEMO.handle(path, body);
   try {
-    const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Midas-Key": KEY }, body: JSON.stringify(body) }
-                                    : { headers: { "X-Midas-Key": KEY } });
+    const url = BASE + path.replace(/^\//, "");
+    const hk = KEY ? { "X-Midas-Key": KEY } : {};
+    const r = await fetch(url, body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", ...hk }, body: JSON.stringify(body) }
+                                    : { credentials: "same-origin", headers: hk });
+    if (r.status === 401 && !KEY) { location.href = BASE + "login"; return new Promise(() => {}); }
     if (!r.ok) throw new Error(r.status);
     return await r.json();
   } catch (e) {
@@ -28,16 +34,20 @@ const pill = (s, label) => `<span class="pill ${STATUS[s] || ""}"><span class="d
 function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2600); }
 
 /* ---------- navigation ---------- */
-const TITLES = { overview: "Overview", products: "Products", pipeline: "Pipeline", marketing: "Marketing", organic: "Organic", studio: "Studio", creatives: "Creatives", intel: "Intelligence", lab: "Lab", agent: "Agent", system: "System", settings: "Settings" };
+const TITLES = { overview: "Overview", products: "Products", pipeline: "Pipeline", marketing: "Marketing", organic: "Organic", creatives: "Creatives", intel: "Intelligence", lab: "Lab", agent: "Agent", system: "System", settings: "Settings" };
 function go(p) {
   PAGE = p;
   $$("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === p));
+  document.addEventListener("click", e => { const sd = $("#side");   // tap outside the open phone menu closes it
+  if (sd.classList.contains("open") && !sd.contains(e.target) && !e.target.closest(".menu-btn,#tabbar")) sd.classList.remove("open"); });
+$$("#tabbar button").forEach(b => b.classList.toggle("active", b.dataset.tab === p || (b.dataset.tab === "more" && !["overview", "products", "studio", "agent"].includes(p))));
   $$(".page").forEach(s => s.classList.toggle("active", s.id === "p-" + p));
   $("#page-title").textContent = TITLES[p];
   $("#side").classList.remove("open");
   refresh();
 }
 $$("#nav button").forEach(b => b.onclick = () => go(b.dataset.page));
+$$("#tabbar button").forEach(b => b.onclick = () => b.dataset.tab === "more" ? $("#side").classList.add("open") : go(b.dataset.tab));
 $$("#prod-tabs button").forEach(b => b.onclick = () => { PROD_FILTER = b.dataset.f; $$("#prod-tabs button").forEach(x => x.classList.toggle("active", x === b)); loadProducts(); });
 
 async function act(action) {
@@ -48,28 +58,14 @@ async function act(action) {
 async function togglePause() { await api("/api/engine", { action: STATE.paused ? "resume" : "pause" }); refresh(); }
 
 /* ---------- overview ---------- */
-async function loadCompany() {
-  let h; try { h = await api("/api/hq"); } catch (e) { return; }
-  if (!h || !h.company) return;
-  $("#hq-card").style.display = "";
-  $("#hq-brand").textContent = h.brand || "Goldloop";
-  $("#hq-rev").textContent = fmt$(h.company.real_revenue, 2); $("#hq-net").textContent = fmt$(h.company.real_net_profit, 2);
-  $("#hq-fund").textContent = fmt$(h.company.growth_fund_to_midas, 2);
-  $("#hq-fund-f").textContent = Math.round(h.company.growth_fund_pct * 100) + "% of MintMogul real profit";
-  $("#hq-biz").innerHTML = Object.values(h.businesses).map(b => {
-    const ok = b.health && !b.health.error; const p = b.pnl || {};
-    return `<div>${ok ? "🟢" : "🔴"} <b>${esc(b.label)}</b> ${fmt$(p.revenue || 0, 2)} · ${p.orders || 0} sales</div>`; }).join("");
-  $("#hq-ts").textContent = "updated " + ago(h.ts) + " ago";
-}
-
 async function loadOverview() {
-  loadCompany();
   const o = await api("/api/overview"); STATE = o;
   const m = o.money, roas = m.spend ? (m.revenue - m.cogs) / m.spend : 0;
   $("#k-profit").innerHTML = `<span class="${m.profit >= 0 ? "pos" : "neg"}">${fmt$(m.profit)}</span>`;
   $("#k-profit-f").textContent = `after ad spend, fees and product costs`;
   $("#k-rev").textContent = fmt$(m.revenue);
-  $("#k-rev-f").textContent = `${fmtN((o.counts.winner || 0) + (o.counts.scaling || 0))} winners · ${fmtN(o.counts.testing || 0)} in test`;
+  const practice = o.mode !== "live" || !m.has_real;   // simulated "wins" are practice numbers, never shown as real results
+  $("#k-rev-f").textContent = `${fmtN((o.counts.winner || 0) + (o.counts.scaling || 0))} ${practice ? "practice winners (not real sales)" : "winners"} · ${fmtN(o.counts.testing || 0)} in test`;
   $("#k-spend").textContent = fmt$(m.spend);
   $("#k-spend-f").textContent = o.funding_mode === "bootstrap"
     ? (o.wallet.earned > 0 ? `paid from sales · ${fmt$(o.wallet.available)} left in wallet` : `$0 so far: selling through free channels`)
@@ -164,26 +160,7 @@ async function loadPipeline() {
 async function opp(id, action) { await api("/api/opportunity", { id, action }); toast(action === "launch" ? "Launched" : action === "boost" ? "Priority raised" : "Skipped"); refresh(); }
 
 /* ---------- marketing ---------- */
-async function loadAdteam() {
-  let a; try { a = await api("/api/adteam"); } catch (e) { return; }
-  if (!a || a.error) return;
-  $("#at-budget").textContent = a.budget ? fmt$(a.budget, 2) + "/day" : "—";
-  $("#at-where").textContent = a.placed_on === "meta" ? "live on Meta" : a.placed_on === "kit" ? "kit ready for you to place" : "waiting for a listed book + wallet";
-  $("#at-ads").textContent = a.active_ads.length; $("#at-paused").textContent = a.paused ? a.paused + " paused by the Analyst" : "";
-  $("#at-spend").textContent = fmt$(a.spend, 2); $("#at-cps").textContent = a.cost_per_sale ? fmt$(a.cost_per_sale, 2) : "—";
-  $("#at-sales").textContent = a.sales + " sales from ads";
-  const b = a.briefs[a.briefs.length - 1];
-  $("#at-brief").innerHTML = b ? `<b>Latest team brief (${ago(b.ts)} ago)</b><ul style="margin:6px 0 0 18px">${b.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-  const k = a.kit;
-  $("#at-kit").innerHTML = k && a.placed_on !== "meta" ? `<b>Place it yourself (5 minutes in Meta Ads Manager)</b><ol style="margin:6px 0 10px 18px">${k.how.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` +
-    k.ads.map(x => `<div class="card" style="display:flex;gap:12px;align-items:flex-start;margin-bottom:8px"><img src="${esc(x.image)}?key=${encodeURIComponent(KEY)}" style="width:96px;border-radius:8px">
-      <div style="font-size:13px"><b>${esc(x.headline)}</b> <span class="pill">${esc(x.angle)}</span><div>${esc(x.body)}</div><div class="muted">${esc(x.link)}</div>
-      ${x.video ? `<a href="${esc(x.video)}?key=${encodeURIComponent(KEY)}">video</a> · ` : ""}<a href="${esc(x.image)}?key=${encodeURIComponent(KEY)}" download>image</a></div></div>`).join("") : "";
-}
-async function adteamRun() { toast("Ad team working..."); await api("/api/adteam", { action: "run" }); loadAdteam(); }
-
 async function loadMarketing() {
-  loadAdteam();
   const [o, rows, s] = await Promise.all([api("/api/overview"), api("/api/products"), api("/api/settings")]);
   $("#m-use").textContent = fmt$(o.budget_in_use, 2) + "/day";
   if (document.activeElement.id !== "m-cap") $("#m-cap").value = s.settings.total_daily_ad_cap;
@@ -212,8 +189,8 @@ async function loadCreatives() {
     sel.value = cur; sel.onchange = loadCreatives;
   }
   const ads = await api("/api/creatives" + (sel.value ? "?product_id=" + sel.value : ""));
-  const rel = u => (u || "").replace(/^\//, "") + ((u || "").startsWith("/files/") && KEY ? "?key=" + encodeURIComponent(KEY) : "");
-  $("#ads").innerHTML = ads.map(c => `<div class="ad">${c.video ? `<video controls playsinline preload="none" style="width:100%;aspect-ratio:9/16;background:#000" src="${rel(c.video)}"></video><div style="display:none">` : ""}<div class="img" style="background-image:url('${esc(c.image_url && c.image_url.startsWith("/files/") ? rel(c.image_url) : c.image_url)}');${c.video ? "display:none" : ""}"><span class="pl">${pill(c.status === "winner" ? "active" : c.status === "retired" ? "rejected" : "info", c.status === "winner" ? "Top performer" : c.status)}</span></div>
+  const rel = u => (u || "").replace(/^\//, "");     // relative: works on /dashboard/ and on the engine port
+  $("#ads").innerHTML = ads.map(c => `<div class="ad">${c.video ? `<video controls playsinline preload="none" style="width:100%;aspect-ratio:9/16;background:#000" src="${rel(c.video)}"></video><div style="display:none">` : ""}<div class="img" style="background-image:url('${esc(c.image_url && c.image_url.startsWith("/files/") ? rel(c.image_url) : c.image_url)}');${c.video ? "display:none" : ""}"><span class="pl">${pill(c.status === "winner" ? "active" : c.status === "retired" ? "rejected" : "info", c.status === "winner" ? (STATE && STATE.mode === "live" ? "Top performer" : "Practice top (simulated)") : c.status)}</span></div>
     <div class="body"><div class="muted" style="font-size:11.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em">${esc(c.platform)} · ${esc(c.angle)}</div>
     <div class="h">${esc(c.headline)}</div><div class="b">${esc(c.body)}</div>
     <div class="f"><span>${esc(c.product)}</span><span>CTR ${((c.ctr || 0) * 100).toFixed(2)}%</span></div></div>${c.video ? "</div>" : ""}</div>`).join("") || `<div class="empty">No creatives yet</div>`;
@@ -357,56 +334,6 @@ async function copyContent(id) {
   try { await navigator.clipboard.writeText(c.title + "\n\n" + c.body); toast("Copied"); } catch (e) { toast("Copy blocked here: select the text instead"); }
 }
 
-/* ---------- studio ---------- */
-const fileUrl = (id, f) => `files/${encodeURIComponent(id)}/${encodeURIComponent(f)}${KEY ? "?key=" + encodeURIComponent(KEY) : ""}`;
-const FILE_LABEL = { "interior.pdf": "Interior PDF", "cover_kdp.pdf": "KDP cover", "cover_lulu.pdf": "Lulu cover", "listing.json": "Listings", "cover_front.png": "Cover image" };
-async function loadStudio() {
-  const S = await api("/api/studio");
-  const ks = $("#st-kind");
-  if (!ks.options.length) {
-    ks.innerHTML = Object.entries(S.kinds).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
-    $("#st-themes").innerHTML = S.themes.map(t => `<option value="${esc(t)}">`).join("");
-    ks.value = "toddler_coloring";
-  }
-  $("#st-note").textContent = S.higgsfield ? "Themes it can't draw itself use Open Higgsfield line art (paid from the ad wallet)." : "Themes it can't draw (e.g. dinosaurs) need Open Higgsfield; otherwise it builds an honest 'First Words' book.";
-  const row = (l, ok, note) => `<div class="form-row"><div class="l"><b>${l}</b><span>${note}</span></div><div style="text-align:right">${ok ? pill("active", "ready") : pill("queued", "not set")}</div></div>`;
-  $("#st-status").innerHTML = row("Video rendering (ffmpeg)", S.ffmpeg, "MP4 ads in 9:16 and 1:1") +
-    row("Open Higgsfield (Muapi)", S.higgsfield, "AI line art + animated clips") +
-    row("Lulu print fulfillment", S.lulu, S.lulu ? (S.lulu_sandbox ? "sandbox: test orders, nothing printed" : "LIVE: real orders print") : "prints and ships books sold off-Amazon");
-  $("#st-builds").innerHTML = S.builds.map(b => `<div class="build">
-      <div class="cov" style="background-image:url('${fileUrl(b.build_id, "cover_front.png")}')"></div>
-      <div class="bd"><div class="t">${esc(b.title)}</div>
-        <div class="muted" style="font-size:12px;color:var(--text-3)">${b.pages} pages · ${esc(S.kinds[b.kind] || b.kind)}${b.price ? " · $" + b.price : ""} · art: ${esc(b.ai)}</div>
-        <div class="files">${b.files.filter(f => FILE_LABEL[f]).map(f => `<a class="btn sm" href="${fileUrl(b.build_id, f)}" target="_blank" rel="noopener">${FILE_LABEL[f]}</a>`).join("")}</div>
-        ${b.videos.filter(v => v.status === "ready").slice(0, 2).map(v => `<video controls playsinline preload="none" poster="${fileUrl(b.build_id, "cover_front.png")}" src="${fileUrl(b.build_id, v.file)}"></video><div class="muted" style="font-size:12px;color:var(--text-3)">${esc(v.ratio)} · ${v.seconds}s · "${esc(v.hook)}" · <a href="${fileUrl(b.build_id, v.file)}" target="_blank">download</a></div>`).join("")}
-        ${b.videos.some(v => v.status !== "ready") && !b.videos.some(v => v.status === "ready") ? `<div style="font-size:12px;color:var(--warn)">Videos need ffmpeg on this machine</div>` : ""}
-        <div class="files" style="font-size:12px;color:var(--text-2)">Listings ready for: ${b.platforms.map(x => x.replace(/_/g, " ")).join(", ")}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm primary" onclick="studioVideo('${b.build_id}', this)">${b.videos.length ? "More video ads" : "Make video ads"}</button>
-          <button class="btn sm" onclick="this.nextElementSibling.style.display='grid'">Send a print order</button>
-          <form class="ful-form" style="display:none" onsubmit="event.preventDefault();studioFulfill('${b.build_id}',this)">
-            <input class="in" name="order_ref" placeholder="Order #" required><input class="in" name="email" placeholder="Customer email" required>
-            <input class="in" name="name" placeholder="Full name" required><input class="in" name="street1" placeholder="Street" required>
-            <input class="in" name="city" placeholder="City" required><input class="in" name="state_code" placeholder="State (e.g. TX)">
-            <input class="in" name="postcode" placeholder="ZIP" required><input class="in" name="country_code" value="US" required>
-            <input class="in" name="phone_number" placeholder="Phone" required><button class="btn sm primary">Print & ship via Lulu</button></form></div>
-      </div></div>`).join("") || `<div class="card empty">No books yet. Build one above, or let the engine build them for coloring/activity products it launches.</div>`;
-  $("#st-ful").innerHTML = `<tr><th>Order</th><th>Book</th><th>Lulu job</th><th>Status</th><th>When</th></tr>` + (S.fulfillments.map(f => `<tr><td class="name">${esc(f.order_ref)}</td><td class="muted">${esc(f.build_id)}</td><td>${esc(f.job_id)}</td><td>${pill("active", f.status)}</td><td class="muted">${ago(f.ts)} ago</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No print orders yet</td></tr>`);
-}
-async function studioBuild() {
-  toast("Building the book..."); const r = await api("/api/studio", { action: "build", kind: $("#st-kind").value, theme: $("#st-theme").value, pages: +$("#st-pages").value, title: $("#st-title").value });
-  toast(r.ok ? "Book ready" : (r.error || "Failed")); loadStudio();
-}
-async function studioVideo(id, btn) {
-  btn.disabled = true; btn.textContent = "Rendering (about 1 min)..."; const r = await api("/api/studio", { action: "video", build_id: id, ratios: ["9:16", "1:1"] });
-  toast(r.ok ? "Video ads ready" : "Video failed: " + ((r.videos || [])[0] || {}).status); loadStudio();
-}
-async function studioFulfill(id, form) {
-  const f = Object.fromEntries(new FormData(form)); const { order_ref, email, ...address } = f;
-  const r = await api("/api/studio", { action: "fulfill", build_id: id, order_ref, email, address });
-  toast(r.ok ? "Sent to Lulu for printing" : r.error); loadStudio();
-}
-
-/* ---------- alerts ---------- */
 function renderBell(list) {
   const n = list.length, b = $("#bell-n");
   b.style.display = n ? "inline" : "none"; b.textContent = n;
@@ -521,14 +448,14 @@ function multiLine(el, series) {
 }
 
 /* ---------- loop ---------- */
-const LOADERS = { overview: loadOverview, products: loadProducts, pipeline: loadPipeline, marketing: loadMarketing, organic: loadOrganic, studio: loadStudio, creatives: loadCreatives, intel: loadIntel, lab: loadLab, agent: loadChat, system: loadSystem, settings: loadSettings };
+const LOADERS = { overview: loadOverview, products: loadProducts, pipeline: loadPipeline, marketing: loadMarketing, organic: loadOrganic, creatives: loadCreatives, intel: loadIntel, lab: loadLab, agent: loadChat, system: loadSystem, settings: loadSettings };
 let busy = false;
 async function refresh() {
   if (busy) return; busy = true;
   try { if (PAGE !== "overview") await loadOverview().catch(() => {}); await LOADERS[PAGE](); } catch (e) { console.error(e); } finally { busy = false; }
 }
 refresh();
-setInterval(() => { if (!["agent", "settings", "lab", "studio"].includes(PAGE)) refresh(); else loadOverview().catch(() => {}); }, 5000);
+setInterval(() => { if (!["agent", "settings", "lab"].includes(PAGE)) refresh(); else loadOverview().catch(() => {}); }, 5000);
 window.addEventListener("resize", () => PAGE === "overview" && lineChart($("#perf-chart"), STATE.series || []));
 
 
@@ -547,21 +474,4 @@ async function uploadReport(inp) {
   const r = await api("/api/sale", { report: await fileB64(f), filename: f.name });
   $("#sale-note").textContent = r.error ? r.error : `Booked ${r.booked} sales, ${r.duplicates} already counted` + (r.skipped_currency ? `, ${r.skipped_currency} non-USD rows skipped` : "");
   inp.value = "";
-}
-async function importPictures(inp) {
-  const files = [...inp.files].slice(0, 60); if (!files.length) return;
-  $("#imp-note").textContent = `Uploading ${files.length} pictures...`;
-  const images = []; for (const f of files) images.push(await fileB64(f));
-  const r = await api("/api/forge", { action: "import", images, title: $("#imp-title").value, theme: $("#imp-theme").value, age: +$("#imp-age").value || 6 });
-  if (!r.job) { $("#imp-note").textContent = r.error || "failed"; return; }
-  inp.value = "";
-  const poll = async () => {
-    const j = (await api("/api/jobs?id=" + r.job))[r.job] || {};
-    if (j.status === "running") { $("#imp-note").textContent = "Checking and fixing every page... (a few minutes)"; return setTimeout(poll, 5000); }
-    const res = j.result || {};
-    $("#imp-note").textContent = j.status === "failed" ? "Failed: " + j.error
-      : res.ok ? `Book built: ${res.used} of ${res.report.length} pictures passed. See it below.` : (res.error || "No picture passed the checks");
-    if (res.ok) loadStudio();
-  };
-  poll();
 }

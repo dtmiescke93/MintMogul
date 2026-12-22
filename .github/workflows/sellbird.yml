@@ -1,0 +1,39 @@
+# Sellbird (tools/sellbird): MintMogul's modified copy, running on free models.
+# Runs only when its code changes. No secrets: model calls are faked in tests.
+name: sellbird
+
+on:
+  pull_request:
+    paths: ["tools/sellbird/**", ".github/workflows/sellbird.yml"]
+  push:
+    branches: [main]
+    paths: ["tools/sellbird/**", ".github/workflows/sellbird.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: sellbird-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tools/sellbird
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e ".[dev]" "setuptools>=68" wheel
+      - name: Tests
+        run: python -m pytest -q -rf -p no:cacheprovider 2>&1 | tee pytest.log
+        shell: bash -o pipefail {0}
+      - name: Failures in the job summary
+        if: failure()
+        run: '{ echo "### sellbird"; echo "\`\`\`"; grep -E "FAILED|ERROR|passed|failed" pytest.log | tail -n 80; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY"'

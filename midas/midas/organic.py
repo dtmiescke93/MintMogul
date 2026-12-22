@@ -209,5 +209,5 @@ Return JSON {{"title":"...","body":"..."}}""")
     ok, why, body2 = guardrails.check_ad(title, body, is_affiliate=p["avenue"] in ("affiliate", "social_commerce_affiliate"))
     if not ok:
         title, body = TEMPLATES[ch][0].format(**fmt), TEMPLATES[ch][1].format(**fmt)
-        body2 = body
+        body2 = body + (" #ad" if p["avenue"] in ("affiliate", "social_commerce_affiliate") and "#ad" not in body else "")
     return title, body2

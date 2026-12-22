@@ -202,9 +202,39 @@ MIGRATIONS = [
 ]
 
 
+def one_at_a_time(fn):
+    """For read-change-write of a shared setting (the Needs-you list): threads take turns, so no change is ever lost.
+    The first argument is the DB, or something with a .db."""
+    import functools
+
+    @functools.wraps(fn)
+    def inner(first, *a, **k):
+        d = first if hasattr(first, "lock") and hasattr(first, "get_setting") else first.db
+        with d.lock:
+            return fn(first, *a, **k)
+    return inner
+
+
+def trim_tasks(tasks, keep=500):
+    """The Needs-you list, capped: finished ones go first, then the oldest suggestions; never an open order or alert."""
+    if len(tasks) <= keep:
+        return tasks
+    extra = len(tasks) - keep
+    for junk in (lambda t: t.get("done"), lambda t: t.get("kind") in ("program", "marketplace_setup", "digital_publish")):
+        out = []
+        for t in tasks:
+            if extra > 0 and junk(t):
+                extra -= 1
+                continue
+            out.append(t)
+        tasks = out
+    return tasks
+
+
 class DB:
     def __init__(self, path=DB_PATH, quiet=False):
         self.quiet = quiet
+        self.path = str(path)
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(path), check_same_thread=False, timeout=30)
@@ -223,6 +253,11 @@ class DB:
             if str(path) != ":memory:":
                 self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.commit()
+
+    def close(self):
+        """Close the underlying SQLite connection."""
+        with self.lock:
+            self.conn.close()
 
     # ---- generic helpers -------------------------------------------------
     def q(self, sql, params=()):
