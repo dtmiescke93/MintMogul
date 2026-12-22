@@ -38,9 +38,6 @@ jobs:
       - name: Shared tools tests (hq/)
         run: pytest -q -rf tests 2>&1 | tee pytest.log
         shell: bash -o pipefail {0}
-      - name: MIDAS tests (engine, stores, orders, stock, security)
-        run: cd midas && FORGE_JUDGE=off python -m pytest -q -o addopts="" tests 2>&1 | tee ../midas.log
-        shell: bash -o pipefail {0}
       - name: Product test suites
         run: |
           for d in midas/catalog/*/; do (cd "$d" && PYTHONPATH=src python -m pytest -q tests) || exit 1; done 2>&1 | tee products.log
@@ -48,7 +45,7 @@ jobs:
       - name: Report failures in the job summary
         if: failure()
         run: |
-          for f in ruff bandit audit pytest midas products; do
+          for f in ruff bandit audit pytest products; do
             if [ -f "$f.log" ]; then { echo "### $f"; echo '```'; tail -n 60 "$f.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
           done
       - name: Publish failure details as a check run
@@ -58,7 +55,7 @@ jobs:
           script: |
             const fs = require('fs');
             let text = '';
-            for (const f of ['ruff', 'bandit', 'audit', 'pytest', 'midas', 'products']) {
+            for (const f of ['ruff', 'bandit', 'audit', 'pytest', 'products']) {
               if (fs.existsSync(`${f}.log`)) {
                 const lines = fs.readFileSync(`${f}.log`, 'utf8').split('\n').slice(-80).join('\n');
                 text += `### ${f}\n${lines}\n`;
@@ -83,7 +80,7 @@ jobs:
           python-version: "3.12"
       - name: System tools the server image has (video, fonts, speech, SVG, PDF)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core espeak-ng librsvg2-bin poppler-utils
-      - run: pip install pytest -r midas/requirements-optional.txt
+      - run: pip install pytest -r midas/requirements-optional.txt "cryptography>=42" "jsonschema>=4.0"
       - name: MIDAS tests
         working-directory: midas
         env:

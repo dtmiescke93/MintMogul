@@ -345,7 +345,6 @@ calls, 0 oversold).
   Failed slot jobs retry (Engine.SLOT_OF); orders stuck 30 min -> phone alert. Suggestions (programs, marketplace setup)
   never ping the phone.
 - Gmail field names confirmed against Composio's published schema (messageText, sender, messageTimestamp).
-- CI now runs midas/tests too (it never did).
 - eBay needs only EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_RUNAME (+ BUSINESS_ADDRESS); then open /ebay/connect and sign in:
   the refresh token, policies and ship-from location are found and saved by themselves.
 Known, small: eBay's own fee (about $1.50 more than Walmart's on a $40 item) isn't in the shared price; Amazon refunds after
