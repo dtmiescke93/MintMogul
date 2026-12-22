@@ -69,11 +69,13 @@ def match_product(db, title):
             continue
         if n == t:
             return pid
-        if n in t or t in n:
+        nw = set(n.split())
+        if min(len(tw), len(nw)) < 2:                 # one word in common proves nothing ("Lens" / "Camera Lens Kit")
+            continue
+        if f" {n} " in f" {t} " or f" {t} " in f" {n} ":
             score = .95
         else:
-            nw = set(n.split())
-            score = len(tw & nw) / max(1, min(len(tw), len(nw)))
+            score = len(tw & nw) / min(len(tw), len(nw)) if len(tw & nw) >= 2 else 0
         if score > best_score:
             best, best_score = pid, score
     return best if best_score >= .6 else None
@@ -132,7 +134,8 @@ def _remember(db, key):
     db.set_setting(SEEN_KEY, ((db.get_setting(SEEN_KEY) or []) + [key])[-500:])   # recent ones, for older readers
 
 
-def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=None, sale_id=None, note=""):
+def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=None, sale_id=None, note="",
+                skus=None):
     """Book one real sale. Returns dict(ok, product_id, duplicate). Idempotent when sale_id is given."""
     try:
         amount, qty = float(amount), max(1, int(qty))
@@ -143,7 +146,11 @@ def record_sale(db, title=None, amount=0.0, qty=1, channel="manual", product_id=
     key = f"{channel}:{sale_id}" if sale_id else None
     if key and booked(db, key):
         return {"ok": True, "duplicate": True, "product_id": None}
-    pid = int(product_id) if product_id else match_product(db, title)
+    ours = [s for s in skus or [] if s]
+    if ours and all(str(s).startswith("rs-") for s in ours):       # a distributor item: never one of our own products
+        pid = None
+    else:
+        pid = int(product_id) if product_id else match_product(db, title)
     db.book(pid or 0, "revenue", round(amount, 2), simulated=False,
             note=f"{channel} sale{' x' + str(qty) if qty > 1 else ''}: {(title or '')[:60]}{' - ' + note if note else ''}")
     if pid:
@@ -271,7 +278,7 @@ def sync(db):
         try:
             iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_since(db, "walmart") - 3600))
             for s in wm.sales_since(iso):
-                r = record_sale(db, s["title"], s["amount"], s["qty"], "walmart", sale_id=f"walmart-{s['id']}")
+                r = record_sale(db, s["title"], s["amount"], s["qty"], "walmart", sale_id=f"walmart-{s['id']}", skus=s.get("skus"))
                 if r.get("ok") and not r.get("duplicate"):
                     book_lines(db, f"walmart:walmart-{s['id']}", s.get("lines"))
                 booked += 0 if r.get("duplicate") or not r.get("ok") else 1
@@ -289,7 +296,7 @@ def sync(db):
             try:
                 iso = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_since(db, name) - 3600))
                 for s in c.sales_since(iso):
-                    r = record_sale(db, s["title"], s["amount"], s["qty"], label, sale_id=f"{label}-{s['id']}")
+                    r = record_sale(db, s["title"], s["amount"], s["qty"], label, sale_id=f"{label}-{s['id']}", skus=s.get("skus"))
                     if r.get("ok") and not r.get("duplicate"):
                         book_lines(db, f"{label}:{label}-{s['id']}", s.get("lines"))
                     apply_refund(db, f"{label}:{label}-{s['id']}", s.get("refunded") or 0, label, s["title"])

@@ -11,6 +11,8 @@ Every decision is logged with its reason (module 'board') so the owner can audit
 import datetime as _dt
 import re
 
+from .db import trim_tasks
+
 from . import config
 
 # Days until the first possible sale per avenue (listing review, approvals, payout setup).
@@ -25,6 +27,7 @@ TIME_TO_CASH = {"dropshipping": 10, "lead_gen": 14, "freelance_gigs": 3, "ai_ser
 QUOTAS = {"kdp_paperback": ("week", 2), "etsy": ("day", 8), "printify": ("day", 3), "pinterest": ("day", 15),
           "gumroad": ("day", 5), "tpt": ("day", 5)}
 # Minutes of the owner's time each manual step costs (for revenue per human minute).
+QUIET_TASKS = {"program", "marketplace_setup", "marketplace_batch", "re_post"}    # suggestions: in the app, never a phone alert
 HUMAN_MINUTES = {"kdp_paperback": 12, "ads": 10, "gumroad": 5, "payhip": 5, "tpt": 8, "redbubble": 5, "etsy_activate": 1, "supplier_link": 6, "marketplace_setup": 15, "marketplace_batch": 5, "walmart_offer": 4, "wfs_inbound": 15, "compliance": 15, "program": 10, "re_offer": 10, "re_dispo": 5, "re_post": 3, "reg_contact": 3, "reg_agreement": 15, "re_mail": 5}
 MAX_DISCOUNT = 0.15
 
@@ -186,10 +189,11 @@ class Board:
 
     # ------------------------------------------------------------------ owner's time
     def add_human_task(self, kind, title):
-        tasks = self.db.get_setting("_human_tasks") or []
-        tasks.append({"kind": kind, "title": title[:90], "minutes": HUMAN_MINUTES.get(kind, 5), "done": False})
-        self.db.set_setting("_human_tasks", tasks[-500:])
-        if not getattr(self, "lab", False):
+        with self.db.lock:
+            tasks = self.db.get_setting("_human_tasks") or []
+            tasks.append({"kind": kind, "title": title[:90], "minutes": HUMAN_MINUTES.get(kind, 5), "done": False})
+            self.db.set_setting("_human_tasks", trim_tasks(tasks))
+        if not getattr(self, "lab", False) and kind not in QUIET_TASKS:
             try:
                 from . import config as _cfg, notify
                 if _cfg.get(self.db, "mode") != "live":

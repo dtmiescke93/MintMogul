@@ -988,12 +988,13 @@ class Handler(BaseHTTPRequestHandler):
             from . import hub
             return hub.product_action(db, str(b.get("action", "")), b.get("keys") or [], b.get("price"))
         if path == "/api/hub/task":                 # owner ticks off a "Needs you" item
-            tasks = db.get_setting("_human_tasks") or []
-            for t in tasks:
-                if not t.get("done") and t.get("title") == b.get("title"):
-                    t["done"] = True
-                    break
-            db.set_setting("_human_tasks", tasks)
+            with db.lock:
+                tasks = db.get_setting("_human_tasks") or []
+                for t in tasks:
+                    if not t.get("done") and t.get("title") == b.get("title"):
+                        t["done"] = True
+                        break
+                db.set_setting("_human_tasks", tasks)
             return {"ok": True}
         if path == "/api/sale":            # owner-reported real sale, or a KDP/store report upload
             from . import sales_sync

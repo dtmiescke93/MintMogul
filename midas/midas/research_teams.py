@@ -34,6 +34,8 @@ import json
 import os
 import re
 import time
+
+from .db import one_at_a_time, trim_tasks
 import urllib.request
 from collections import Counter
 from pathlib import Path
@@ -348,6 +350,7 @@ def discovered(db, ch=None, n=8):
 AUTH_PAUSE = 6 * 3600
 
 
+@one_at_a_time
 def _auth_down(db, ch, e):
     """A store refused our key: pause reads from it for 6 hours, log once, and put one task on Needs you."""
     db.set_setting(f"_auth_down_{ch}", time.time())
@@ -356,7 +359,7 @@ def _auth_down(db, ch, e):
     title = f"{ch.title()} is refusing MIDAS's key, so research can't read it. Check its keys in GitHub secrets."
     if not any(t.get("title") == title and not t.get("done") for t in tasks):
         tasks.append({"kind": "keys", "title": title, "minutes": 10, "done": False})
-        db.set_setting("_human_tasks", tasks[-500:])
+        db.set_setting("_human_tasks", trim_tasks(tasks))
 
 
 def market(db, ch, ebay=None, wio=None):

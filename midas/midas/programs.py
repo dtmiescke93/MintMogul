@@ -70,7 +70,6 @@ P = [
     ("Amazon", "Coupons, Lightning Deals, Prime Day deals", "deal badges and deal pages", "fee per deal", _sales("Amazon", 20), "wallet", "pricing"),
     ("Amazon", "Amazon Ads (Sponsored Products/Brands)", "paid ads on Amazon search", "ad spend", _sales("Amazon", 1), "wallet", "adteam"),
     ("Amazon", "Merch on Demand", "Amazon prints our designs on shirts, no stock", "royalty", _on("Amazon"), "setup", "print_on_demand"),
-    ("Amazon", "Kindle Direct Publishing", "books (paperback, ebook, hardcover)", "royalty", ALWAYS, "setup", "faith/kdp"),
     ("Amazon", "Amazon Associates + Influencer storefront", "commissions on links and a storefront", "free", ALWAYS, "setup", "affiliate"),
     # ------------------------------------------------------------------ Walmart
     ("Walmart", "Marketplace seller account", "sell on Walmart.com, no monthly fee", "referral fee", _on("Walmart"), "setup", "syndicate"),

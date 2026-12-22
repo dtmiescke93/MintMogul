@@ -660,11 +660,12 @@ def product_action(db, action, keys, price=None):
         d = _j.loads(p["data"] or "{}")
         if action == "delete":
             db.x("UPDATE products SET status='rejected' WHERE id=?", (pid,))
-            tasks = db.get_setting("_human_tasks") or []
-            for t in tasks:
-                if not t.get("done") and p["name"] in str(t.get("title", "")):
-                    t["done"] = True
-            db.set_setting("_human_tasks", tasks)
+            with db.lock:
+                tasks = db.get_setting("_human_tasks") or []
+                for t in tasks:
+                    if not t.get("done") and p["name"] in str(t.get("title", "")):
+                        t["done"] = True
+                db.set_setting("_human_tasks", tasks)
             db.log("info", "owner", f"deleted '{p['name']}' from the shop")
             out.append({"id": pid, "ok": True, "note": "deleted"})
             continue

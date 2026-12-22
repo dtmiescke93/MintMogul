@@ -22,15 +22,18 @@ Checks (owner 2026-12-12: "find all flaws, so it autocorrects"):
 import json
 import time
 
+from .db import one_at_a_time, trim_tasks
+
 RUN_EVERY = 15 * 60
 
 
+@one_at_a_time
 def _task(db, key, title, kind="doctor"):
     tasks = db.get_setting("_human_tasks") or []
     if any(t.get("key") == key for t in tasks[-500:]):
         return False
     tasks.append({"kind": kind, "key": key, "title": title[:160], "minutes": 5, "done": False})
-    db.set_setting("_human_tasks", tasks[-500:])
+    db.set_setting("_human_tasks", trim_tasks(tasks))
     try:
         from . import notify
         notify.send("MIDAS needs you", title[:200], priority=3, tags=("wrench",))
@@ -322,6 +325,7 @@ def store_standards(run):
 
 
 # ------------------------------------------------------------------ housekeeping
+@one_at_a_time
 def repeated_tasks(run):
     tasks = run.db.get_setting("_human_tasks") or []
     seen, keep, dropped = set(), [], 0

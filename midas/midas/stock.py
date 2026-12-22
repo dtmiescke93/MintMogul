@@ -17,6 +17,8 @@ Runs after every order intake (5 min) and after every feed refresh (15 min).
 """
 import time
 
+from .db import one_at_a_time, trim_tasks
+
 FEED_STALE = 3 * 3600          # a feed not read successfully for this long -> its items count as 0
 REFRESH = 15 * 60              # how often each distributor's feed is re-read
 WATCH_REFRESH = 5 * 60         # ...this often when one of our items is sold out or low there
@@ -178,11 +180,12 @@ def cap_for(db, upc):
     return max(base, min(HOT_CAP, sold(db, upc, 86400) * 2))
 
 
+@one_at_a_time
 def _alert(db, text):
     tasks = db.get_setting("_human_tasks") or []
     if not any(t.get("title") == text[:160] and not t.get("done") for t in tasks):
         tasks.append({"kind": "stock", "title": text[:160], "minutes": 5, "done": False})
-        db.set_setting("_human_tasks", tasks[-500:])
+        db.set_setting("_human_tasks", trim_tasks(tasks))
         try:
             from . import notify
             notify.send("MIDAS stock", text[:200], priority=4, tags=("package",))

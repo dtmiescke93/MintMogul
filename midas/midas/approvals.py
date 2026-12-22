@@ -12,6 +12,8 @@ import json
 import re
 import time
 
+from .db import one_at_a_time, trim_tasks
+
 LABEL = {"walmart": "Walmart", "ebay": "eBay", "amazon": "Amazon"}
 REMIND = 7 * 86400
 NEEDS_RE = re.compile(r"approv|gated|restricted|not (?:authori[sz]ed|eligible|permitted) to|authori[sz]ed (?:seller|reseller|dealer)"
@@ -113,6 +115,7 @@ def cleared(db, store, t):
         db.log("info", "approvals", f"{LABEL[store]} now allows {r['name']}: listing it")
 
 
+@one_at_a_time
 def flush(db):
     """One alert for everything new (and a weekly reminder), and one Needs-you task that stays current."""
     ensure(db)
@@ -128,7 +131,7 @@ def flush(db):
         cur.update(title=title or cur["title"], done=not waiting)
         db.set_setting("_human_tasks", tasks)
     elif waiting and not cur:
-        db.set_setting("_human_tasks", (tasks + [{"kind": "approval", "key": "approvals", "title": title, "minutes": 10, "done": False}])[-500:])
+        db.set_setting("_human_tasks", trim_tasks(tasks + [{"kind": "approval", "key": "approvals", "title": title, "minutes": 10, "done": False}]))
     late = [r for r in openr if r["status"] == "applied" and now - (r["notified"] or 0) > REMIND]
     if not due and not late:
         return 0

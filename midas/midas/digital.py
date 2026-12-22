@@ -17,6 +17,8 @@ import sys
 import time
 import tomllib
 import zipfile
+
+from .db import one_at_a_time, trim_tasks
 from pathlib import Path
 
 from . import config, polar
@@ -130,6 +132,7 @@ def _register(db, pid, d, kind):
     return bid
 
 
+@one_at_a_time
 def _task(db, pid, name, stores, bid, file, listing=None, price=None):
     """One "Publish" task in Needs you, carrying the download link and the listing copy (title, price, description)."""
     title = f"Publish {name[:48]} on {' + '.join(stores)}"[:90]
@@ -141,10 +144,11 @@ def _task(db, pid, name, stores, bid, file, listing=None, price=None):
         ", ".join(lst.get("tags") or [])
     tasks.append({"kind": "digital_publish", "title": title, "minutes": 2, "done": False, "product_id": pid,
                   "file": f"files/{bid}/{Path(file).name}", "copy": copy, "price": price})
-    db.set_setting("_human_tasks", tasks[-500:])
+    db.set_setting("_human_tasks", trim_tasks(tasks))
     db.log("info", "digital", f"#{pid} ready to publish: files/{bid}/{Path(file).name}")
 
 
+@one_at_a_time
 def close_published(db):
     """A tool whose store link was added (Products > Add by link, or a sale came in) needs no publish task anymore."""
     tasks = db.get_setting("_human_tasks") or []

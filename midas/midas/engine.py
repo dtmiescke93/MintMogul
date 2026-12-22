@@ -158,6 +158,7 @@ class Engine:
             return
         if not _SALES.acquire(blocking=False):               # already running (its thread, or a manual tick): skip
             return
+        self._sales_started = time.time()
         try:
             db, g = self.db, (lambda name, fn, *a: selfheal.guard(self.db, name, fn, *a, lab=self.lab))
             from . import doctor, fulfill, stock
@@ -168,7 +169,33 @@ class Engine:
             if self._due("doctor", 15 * 60):                 # self-check: every selling rule, safe fixes made
                 g("doctor", doctor.tick, db)
         finally:
+            self._sales_started = None
             _SALES.release()
+
+    def _check_sales(self):
+        """Orders and stock have been stuck in one pass for 30 minutes: the owner hears about it (once an hour)."""
+        t0 = getattr(self, "_sales_started", None)
+        if t0 and time.time() - t0 > 1800 and time.time() - getattr(self, "_sales_note", 0) > 3600:
+            self._sales_note = time.time()
+            stage = selfheal.HEARTBEAT.get("sales_stage", "orders/stock")
+            self.db.log("error", "watchdog", f"orders and stock stuck for {int((time.time() - t0) / 60)} min in '{stage}'")
+            from . import notify
+            notify.send("MIDAS orders are stuck", f"Orders and stock haven't finished a pass in {int((time.time() - t0) / 60)} minutes "
+                        f"({stage}). Restart the app if it doesn't clear.", 5, ("rotating_light",))
+
+    # A job with fixed hours that fails (a store down for a minute) opens its slot again, up to 3 times, instead of
+    # waiting for the next slot hours away.
+    SLOT_OF = {"restock": "restock_scan", "backup": "nightly_backup", "janitor": "housekeeping", "digital": "digital", "ad_spy": "ad_spy",
+               "reddit_hunter": "reddit_hunter", "scout_teams": "distributor_scouts", "commerce_daily": "commerce_daily"}
+
+    def _run(self, name, fn, *a):
+        out = selfheal.guard(self.db, name, fn, *a, lab=self.lab)
+        slot = self.SLOT_OF.get(name)
+        if slot and not self.lab:
+            st = selfheal.STATE.get(name) or {}
+            if st.get("fails") and st.get("until", 0) > time.time() and st["fails"] <= 3:
+                self.db.set_setting(f"slot_{slot}", None)
+        return out
 
     def _sales_loop(self):
         while self.running:
@@ -184,6 +211,7 @@ class Engine:
             time.sleep(30)
             if not self.running:
                 return
+            self._check_sales()
             if not self.lab and getattr(self, "_sales", None) and not self._sales.is_alive():
                 self.db.log("heal", "watchdog", "sales thread died - restarting it")
                 self._sales = threading.Thread(target=self._sales_loop, daemon=True, name="midas-sales")
@@ -248,7 +276,7 @@ class Engine:
         return out
 
     def _tick(self):
-        db, g = self.db, (lambda name, fn, *a: selfheal.guard(self.db, name, fn, *a, lab=self.lab))
+        db, g = self.db, self._run
         self.cycle += 1
         db.set_setting("_cycle", self.cycle)
         if not self.lab:
@@ -838,7 +866,7 @@ class Engine:
                 q = max(0.2, min(4.0, self.rng.lognormvariate(-0.1, 0.5) * 1.5))   # a real rendered video, not just a script
             organic.record_action(p, d, ch, self.cycle, self.rng, quality=q, marketplace=mkt)
             fee = organic.MARKETPLACE_FEES.get(mkt, 0) if mkt else 0
-            if fee:
+            if fee and not live:                 # live: these are drafts until posted, so no store has charged anything
                 fees += fee
                 self.db.book(p["id"], "fee", -fee, not live, note=f"{mkt} listing fee", cycle=self.cycle)
             touched[p["id"]] = p
@@ -1047,6 +1075,9 @@ class Engine:
         past = [h for h in hours if h <= t.hour]
         if not past:
             return False
+        stage = next((s for s, n in self.SLOT_OF.items() if n == name), None)
+        if stage and (selfheal.STATE.get(stage) or {}).get("until", 0) > time.time():
+            return False                                   # cooling down after a failure: the slot stays open
         key = f"{t:%Y-%m-%d}-{max(past)}"
         if self.db.get_setting(f"slot_{name}") == key:
             return False

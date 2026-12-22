@@ -20,6 +20,8 @@ import json
 import re
 import time
 
+from .db import trim_tasks
+
 STATES = ("new", "placing", "ordered", "shipped", "confirmed", "cancelled", "problem")
 RETRY = (300, 900, 1800, 3600, 7200, 14400)       # seconds between attempts
 MAX_PER_RUN = 300
@@ -509,7 +511,7 @@ def _ask(db, o, title, minutes=5):
         if any(t.get("order") == o["id"] and t.get("title") == title[:160] for t in tasks[-500:]):
             return                                    # asked once already (open or marked done): no repeats
         tasks.append({"kind": "order", "order": o["id"], "title": title[:160], "minutes": minutes, "done": False})
-        db.set_setting("_human_tasks", tasks[-500:])
+        db.set_setting("_human_tasks", trim_tasks(tasks))
     try:
         from . import notify
         notify.send("MIDAS order needs you", title[:200], priority=4, tags=("package",))

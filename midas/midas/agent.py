@@ -464,13 +464,14 @@ def t_board(**_):
 
 
 def t_task_done(index, **_):
-    tasks = get_db().get_setting("_human_tasks") or []
-    open_idx = [i for i, t in enumerate(tasks) if not t.get("done")]
-    i = int(index)
-    if i < 0 or i >= len(open_idx):
-        return {"error": f"there are {len(open_idx)} open tasks"}
-    tasks[open_idx[i]]["done"] = True
-    get_db().set_setting("_human_tasks", tasks)
+    with get_db().lock:
+        tasks = get_db().get_setting("_human_tasks") or []
+        open_idx = [i for i, t in enumerate(tasks) if not t.get("done")]
+        i = int(index)
+        if i < 0 or i >= len(open_idx):
+            return {"error": f"there are {len(open_idx)} open tasks"}
+        tasks[open_idx[i]]["done"] = True
+        get_db().set_setting("_human_tasks", tasks)
     return {"ok": True, "done": tasks[open_idx[i]]["title"]}
 
 

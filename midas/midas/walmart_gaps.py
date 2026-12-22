@@ -242,6 +242,8 @@ def restock_check(db, wm=None):
         return {"skipped": "no Walmart keys"}
     q = db.get_setting("walmart_gaps") or []
     ours = {i["gtin"]: i for i in q if i.get("status") == "approved" and i.get("best_source", {}).get("mode") == "wfs"}
+    if not ours:                                  # nothing of ours is in Walmart's warehouse: nothing to ask about
+        return {"restock_proposals": 0}
     added = 0
     for r in wm.restock():
         gtin = str(_g(r, "gtin", "upc", "productId", default=""))

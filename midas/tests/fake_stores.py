@@ -33,6 +33,7 @@ class World:
         self.items = items                       # upc -> dict(title, brand, cost, stock, price, reviews)
         self.pub = pub                           # walmart.io public key: signatures are really checked
         self.calls, self.bad = [], []
+        self.page, self.bucket = 1, None         # one order a page: pagination is always used; bucket: Amazon's real rate limit
         self.wm = dict(feeds={}, inv={}, price={}, lag={}, orders=[], acked=[], shipped=[], cancelled=[], unpublished={})
         self.eb = dict(items={}, offers={}, live={}, orders=[], shipped=[], refuse={}, policies={}, locations={})
         self.az = dict(listings={}, orders=[], shipped=[], refuse_patch=set(), limits={}, searches=0)
@@ -72,6 +73,8 @@ class World:
         from cryptography.hazmat.primitives.asymmetric import padding
         msg = f"{h['wm_consumer.id']}\n{h['wm_consumer.intimestamp']}\n{h['wm_sec.key_version']}\n".encode()
         self.pub.verify(base64.b64decode(h["wm_sec.auth_signature"]), msg, padding.PKCS1v15(), hashes.SHA256())
+        if p.endswith("/search"):
+            return 200, {"items": []}
         i = self.items.get(q.get("upc"))
         if not i:
             return 404, {"errors": [{"code": 4002, "message": "Invalid itemId"}]}
@@ -132,9 +135,9 @@ class World:
                          "publishedStatus": "UNPUBLISHED" if why else "PUBLISHED", **({"unpublishedReasons": {"reason": [why]}} if why else {})}], "totalItems": 1}
         if p == "/v3/orders":
             page = int(q.get("page", 0))
-            os_ = w["orders"][page:page + 1]                       # one a page: pagination is always used
-            meta = {"totalCount": len(w["orders"]), "limit": 1}
-            if page + 1 < len(w["orders"]):
+            os_ = w["orders"][page * self.page:(page + 1) * self.page]
+            meta = {"totalCount": len(w["orders"]), "limit": self.page}
+            if (page + 1) * self.page < len(w["orders"]):
                 meta["nextCursor"] = f"?limit=1&hasMoreElements=true&page={page + 1}"
             return 200, {"list": {"meta": meta, "elements": {"order": os_}}}
         r = re.fullmatch(r"/v3/orders/([^/]+)/(acknowledge|shipping|cancel)", p)
@@ -168,7 +171,7 @@ class World:
         self.wm["orders"].append({"purchaseOrderId": po, "customerOrderId": "C" + po, "orderDate": int(time.time() * 1000), "shippingInfo": {
             "phone": "2625550100", "estimatedShipDate": int((time.time() + 2 * 86400) * 1000), "methodCode": "Value", "postalAddress": {
                 "name": "Ann Lee", "address1": "9 Oak St", "address2": None, "city": "Horicon", "state": "WI", "postalCode": "53032", "country": "USA"}},
-            "orderLines": {"orderLine": [{"lineNumber": "1", "item": {"productName": "x", "sku": sku}, "charges": {"charge": [
+            "orderLines": {"orderLine": [{"lineNumber": "1", "item": {"productName": self.items.get(sku[3:], {}).get("title", "x"), "sku": sku}, "charges": {"charge": [
                 {"chargeType": "PRODUCT", "chargeAmount": {"currency": "USD", "amount": round(self.wm["price"][sku] * qty, 2)}, "tax": {"taxAmount": {"amount": 1.5}}}]},
                 "orderLineQuantity": {"unitOfMeasurement": "EACH", "amount": str(qty)}, "orderLineStatuses": {"orderLineStatus": [
                     {"status": "Created", "statusQuantity": {"unitOfMeasurement": "EACH", "amount": str(qty)}}]}}]}})
@@ -188,6 +191,8 @@ class World:
                                           "aspectValues": [{"localizedValue": v} for v in vals]} for n, r, mode, vals in (
                     ("Brand", True, "FREE_TEXT", []), ("Color", True, "FREE_TEXT", ["Red", "Black", "Blue"]), ("Room", False, "FREE_TEXT", []))]}
             return 200, {"categorySuggestions": [{"category": {"categoryId": "112581", "categoryName": "Lamps"}}]}
+        if p.startswith("/buy/browse/"):
+            return (200, {"itemSummaries": [], "total": 0}) if tok == "Bearer APP" else (401, {"errors": [{"errorId": 1001}]})
         if tok != "Bearer USER":
             return 401, {"errors": [{"errorId": 1001, "message": "Invalid access token"}]}
         inv = "/sell/inventory/v1"
@@ -280,7 +285,7 @@ class World:
             "cancelStatus": {"cancelState": "NONE_REQUESTED"}, "pricingSummary": {"priceSubtotal": {"value": f"{pr * qty:.2f}"}, "total": {"value": f"{pr * qty + 9:.2f}"}},
             "fulfillmentStartInstructions": [{"shippingStep": {"shipTo": {"fullName": "Bo Ray", "primaryPhone": {"phoneNumber": "2625550111"}, "contactAddress": {
                 "addressLine1": "4 Elm St", "city": "Mayville", "stateOrProvince": "WI", "postalCode": "53050", "countryCode": "US"}}, "shippingServiceCode": "UPSGround"}}],
-            "lineItems": [{"lineItemId": oid + "-1", "sku": sku, "title": "x", "quantity": qty, "lineItemCost": {"value": f"{pr * qty:.2f}"},
+            "lineItems": [{"lineItemId": oid + "-1", "sku": sku, "title": self.items.get(sku[3:], {}).get("title", "x"), "quantity": qty, "lineItemCost": {"value": f"{pr * qty:.2f}"},
                            "lineItemFulfillmentStatus": "NOT_STARTED", "lineItemFulfillmentInstructions": {
                                "shipByDate": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 2 * 86400))}}]})
 
@@ -295,7 +300,11 @@ class World:
             return 403, {"errors": [{"code": "Unauthorized"}]}
         if p == "/orders/2026-01-01/orders":
             z["searches"] += 1
-            if z["searches"] > 20:
+            if self.bucket is not None:              # burst 20, refill 0.0056 a second
+                left, at = self.bucket
+                left = min(20.0, left + (time.time() - at) * 0.0056)
+                self.bucket = (left - 1, time.time()) if left >= 1 else (left, time.time())
+            if left < 1 if self.bucket is not None else z["searches"] > 20:
                 return 429, {"errors": [{"code": "QuotaExceeded"}]}
             assert q.get("marketplaceIds") == "ATVPDKIKX0DER" and (q.get("createdAfter") or q.get("lastUpdatedAfter") or q.get("paginationToken"))
             assert "createdAfter" not in q or "lastUpdatedAfter" not in q
@@ -307,7 +316,7 @@ class World:
             if q.get("lastUpdatedAfter"):
                 hit = [o for o in hit if o["lastUpdatedTime"] >= q["lastUpdatedAfter"]]
             i = int(q.get("paginationToken", 0))
-            out = {"orders": hit[i:i + 1], "pagination": {"nextToken": str(i + 1)} if i + 1 < len(hit) else {}}
+            out = {"orders": hit[i:i + self.page], "pagination": {"nextToken": str(i + self.page)} if i + self.page < len(hit) else {}}
             check("orders", "SearchOrdersResponse", out)
             return 200, out
         if p.startswith("/orders/v0/orders/") and p.endswith("/shipmentConfirmation"):
@@ -375,6 +384,6 @@ class World:
             "proceeds": {"grandTotal": usd(l["price"] * qty * 1.055)},
             "fulfillment": {"fulfillmentStatus": status, "fulfilledBy": "MERCHANT", "fulfillmentServiceLevel": "STANDARD", "shipByWindow": {
                 "latestDateTime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 2 * 86400))}},
-            "orderItems": [{"orderItemId": oid + "-1", "quantityOrdered": qty, "product": {"asin": "B0", "title": "Lamp", "sellerSku": sku, "price": {"unitPrice": usd(l["price"])}},
+            "orderItems": [{"orderItemId": oid + "-1", "quantityOrdered": qty, "product": {"asin": "B0", "title": self.items.get(sku[3:], {}).get("title", "x"), "sellerSku": sku, "price": {"unitPrice": usd(l["price"])}},
                             "proceeds": {"proceedsTotal": usd(l["price"] * qty * 1.055), "breakdowns": [{"type": "ITEM", "subtotal": usd(l["price"] * qty)}, {"type": "TAX", "subtotal": usd(l["price"] * qty * .055)}]},
                             "fulfillment": {"quantityFulfilled": 0, "quantityUnfulfilled": qty}}]})

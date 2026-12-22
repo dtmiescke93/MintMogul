@@ -955,7 +955,7 @@ class EBay(Connector):
             li = o.get("lineItems") or [{}]
             back = sum(float((r.get("amount") or {}).get("value") or 0) for r in (o.get("paymentSummary") or {}).get("refunds") or []
                        if r.get("refundStatus") != "FAILED")
-            out.append({"refunded": back,"id": o.get("orderId"), "title": li[0].get("title", ""),
+            out.append({"refunded": back, "skus": [x.get("sku") for x in li if x.get("sku")],"id": o.get("orderId"), "title": li[0].get("title", ""),
                         "amount": float((o.get("pricingSummary") or {}).get("priceSubtotal", {}).get("value", 0)),
                         "qty": sum(int(x.get("quantity", 1)) for x in li) or 1,
                         "lines": {x.get("lineItemId"): float((x.get("lineItemCost") or {}).get("value", 0))
@@ -1123,6 +1123,7 @@ class AmazonSP(Connector):
             if its:
                 per = {i.get("orderItemId"): self._line_total(i) for i in its}
                 rows.append({"id": o.get("orderId"), "title": (its[0].get("product") or {}).get("title") or "",
+                             "skus": [(i.get("product") or {}).get("sellerSku") for i in its if (i.get("product") or {}).get("sellerSku")],
                              "qty": sum(int(i.get("quantityOrdered") or 1) for i in its), "amount": round(sum(per.values()), 2), "lines": per})
         self._sales = (_t.time(), rows)
         return rows
