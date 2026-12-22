@@ -6,6 +6,7 @@ circuit breaker, so a failing platform can't take the system down.
 """
 import json
 import ssl
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -13,6 +14,27 @@ from pathlib import Path
 from . import config
 
 _ctx = ssl.create_default_context()
+
+
+class Refused(RuntimeError):
+    """A store answered 200/207 but refused some items: {sku: its reason}. The others went through."""
+    def __init__(self, failed):
+        self.failed = failed
+        super().__init__("; ".join(f"{k}: {v}" for k, v in list(failed.items())[:5]))
+
+
+def _with_reason(e):
+    """The store's own words (in the answer's body) added to "HTTP Error 400", and still readable by the caller."""
+    import io
+    try:
+        body = e.read() or b""
+    except Exception:  # noqa: BLE001
+        return e
+    e.fp = e.file = io.BytesIO(body)
+    e.read = e.fp.read
+    if body:
+        e.msg = f"{e.msg}: {' '.join(body.decode('utf-8', 'ignore').split())[:600]}"
+    return e
 
 
 def _req(method, url, headers=None, body=None, timeout=30, tries=4):
@@ -31,7 +53,7 @@ def _req(method, url, headers=None, body=None, timeout=30, tries=4):
         except urllib.error.HTTPError as e:
             again = e.code == 429 or (e.code >= 500 and method == "GET")
             if not again or n == tries - 1:
-                raise
+                raise _with_reason(e) from None
             wait = e.headers.get("Retry-After") if e.headers else None
             _t.sleep(min(30.0, float(wait)) if wait and str(wait).replace(".", "").isdigit() else 2 ** n)
         except (urllib.error.URLError, TimeoutError):
@@ -447,6 +469,7 @@ class CJDropship(Connector):
 
 
 # Carriers Walmart takes by name; any other goes as otherCarrier (with its tracking URL), or Walmart refuses it.
+AMAZON_CARRIERS = ("UPS", "USPS", "FedEx", "DHL", "OnTrac")      # any other goes as "Other" with its name
 WALMART_CARRIERS = ("UPS", "USPS", "FedEx", "DHL", "OnTrac")
 
 
@@ -473,8 +496,8 @@ class Walmart(Connector):
 
     def offer_match(self, sku, gtin, price, quantity=5, weight_lb=1.0):
         """Offer setup by match (feedType MP_ITEM_MATCH): sell an item Walmart already carries, by its GTIN/UPC."""
-        body = {"MPItemFeedHeader": {"version": "4.2", "sellingChannel": "marketplace", "processMode": "REPLACE",
-                                     "locale": "en", "subset": "EXTERNAL", "mart": "WALMART_US"},
+        body = {"MPItemFeedHeader": {"version": "4.2", "sellingChannel": "mpsetupbymatch", "processMode": "REPLACE",
+                                     "locale": "en", "subset": "EXTERNAL"},
                 "MPItem": [{"Item": {"sku": sku, "condition": "New", "price": round(float(price), 2),
                                      "productIdentifiers": {"productIdType": "GTIN", "productId": str(gtin).zfill(14)},
                                      "ShippingWeight": float(weight_lb)}}]}
@@ -483,6 +506,19 @@ class Walmart(Connector):
 
     def feed_status(self, feed_id):
         return _req("GET", self.API + f"/feeds/{feed_id}?includeDetails=true", self._h())
+
+    def live_state(self, sku):
+        """Is the accepted offer really on the site? -> ("ok" | "wait" | "problem", why). Processed isn't published."""
+        r = _req("GET", self.API + f"/items/{urllib.parse.quote(str(sku), safe='')}", self._h()) or {}
+        it = r.get("ItemResponse") or {}
+        it = (it[0] if it else {}) if isinstance(it, list) else it
+        st = str(it.get("publishedStatus") or "").upper()
+        why = it.get("unpublishedReasons") or {}
+        why = why.get("reason") if isinstance(why, dict) else why
+        why = "; ".join(map(str, why)) if isinstance(why, list) else str(why or "")
+        if st == "PUBLISHED":
+            return "ok", ""
+        return ("problem", why or st.replace("_", " ").lower()) if st in ("UNPUBLISHED", "SYSTEM_PROBLEM", "SYSTEM_ERROR") else ("wait", st.lower())
 
     def set_inventory(self, sku, quantity):
         """How many we can sell right now (the supplier's stock, minus a buffer). 0 = not buyable."""
@@ -646,17 +682,65 @@ class EBay(Connector):
             EBay._tok = (tok, exp)
         return {"Authorization": f"Bearer {tok}", "Content-Language": "en-US", "Accept": "application/json"}
 
+    def _taxo(self, path):
+        """eBay's category tree. It takes the app's own token, never the seller sign-in (that has only sell.* rights)."""
+        from . import topsources
+        return _req("GET", self.API + "/commerce/taxonomy/v1/category_tree/0/" + path,
+                    {"Authorization": f"Bearer {topsources._ebay_token()}", "Accept": "application/json"}) or {}
+
+    def _category(self, title):
+        hit = (self._taxo("get_category_suggestions?q=" + urllib.parse.quote(title[:60])).get("categorySuggestions") or [{}])[0]
+        return (hit.get("category") or {}).get("categoryId")
+
+    def _aspects(self, cat, title, description, brand):
+        """The item specifics eBay requires in this category, only from what the name/description says ("Black" -> Color).
+        What isn't stated is "Does Not Apply" (eBay's own wording), never invented."""
+        import re as _re
+        cache = self.__dict__.setdefault("_aspect_cache", {})
+        if cat and cat not in cache:
+            try:
+                cache[cat] = self._taxo(f"get_item_aspects_for_category?category_id={cat}").get("aspects") or []
+            except Exception:  # noqa: BLE001
+                return {"Brand": [str(brand or "Does Not Apply")[:65]]}
+        out, text = {"Brand": [str(brand or "Does Not Apply")[:65]]}, f"{title} {description or ''}".lower()
+        for a in cache.get(cat) or []:
+            n, c = a.get("localizedAspectName"), a.get("aspectConstraint") or {}
+            if not c.get("aspectRequired") or n in out:
+                continue
+            vals = sorted((v.get("localizedValue") or "" for v in a.get("aspectValues") or []), key=len, reverse=True)
+            hit = next((v for v in vals if len(v) > 1 and _re.search(rf"(?<!\w){_re.escape(v.lower())}(?!\w)", text)), None)
+            if hit:
+                out[n] = [hit]
+            elif c.get("aspectMode") != "SELECTION_ONLY":
+                out[n] = ["Does Not Apply"]
+        return out
+
+    def _offer(self, body):
+        """Create the offer, or update the one a refused try left behind (eBay keeps one offer per SKU). -> offerId"""
+        h = self._h()
+        try:
+            return _req("POST", self.API + "/sell/inventory/v1/offer", h, body)["offerId"]
+        except urllib.error.HTTPError as e:
+            if e.code != 400 or "already exists" not in str(e).lower():
+                raise
+        got = (_req("GET", self.API + f"/sell/inventory/v1/offer?sku={urllib.parse.quote(body['sku'])}&marketplace_id=EBAY_US", h) or {}).get("offers")
+        if not got:
+            raise RuntimeError("eBay says the offer exists but doesn't return it")
+        oid = got[0]["offerId"]
+        _req("PUT", self.API + f"/sell/inventory/v1/offer/{oid}", h, {k: v for k, v in body.items() if k not in ("sku", "marketplaceId", "format")})
+        return oid
+
     def create_listing(self, product, listing, quantity=5):
         sku = f"ml-{product['id']}"
         h = self._h()
         title = (listing.get("title") or product["name"])[:80]
-        cat = _req("GET", self.API + "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q="
-                   + urllib.parse.quote(title[:60]), h).get("categorySuggestions", [{}])[0].get("category", {}).get("categoryId")
+        cat = self._category(title)
         imgs = [u for u in (listing.get("images") or []) if str(u).startswith("http")][:12]
         _req("PUT", self.API + f"/sell/inventory/v1/inventory_item/{sku}", h, {
             "availability": {"shipToLocationAvailability": {"quantity": int(quantity)}}, "condition": "NEW",
-            "product": {"title": title, "description": listing.get("description", "")[:4000], "imageUrls": imgs}})
-        offer = _req("POST", self.API + "/sell/inventory/v1/offer", h, {
+            "product": {"title": title, "description": listing.get("description", "")[:4000], "imageUrls": imgs,
+                        "aspects": self._aspects(cat, title, listing.get("description", ""), config.secret("BRAND_NAME"))}})
+        oid = self._offer({
             "sku": sku, "marketplaceId": "EBAY_US", "format": "FIXED_PRICE", "availableQuantity": int(quantity),
             "categoryId": cat, "listingDescription": listing.get("description", "")[:4000],
             "merchantLocationKey": config.secret("EBAY_LOCATION_KEY"),
@@ -664,7 +748,7 @@ class EBay(Connector):
                                 "paymentPolicyId": config.secret("EBAY_PAYMENT_POLICY"),
                                 "returnPolicyId": config.secret("EBAY_RETURN_POLICY")},
             "pricingSummary": {"price": {"value": f"{float(product['price']):.2f}", "currency": "USD"}}})
-        pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
+        pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{oid}/publish", h, {})
         lid = pub.get("listingId")
         return {"external_id": lid, "url": f"https://www.ebay.com/itm/{lid}" if lid else None}
 
@@ -766,7 +850,7 @@ class EBay(Connector):
 
     def set_quantities(self, items):
         """[{sku, offer_id?, quantity, price?}] in batches of 25 (bulk_update_price_quantity)."""
-        done = 0
+        done, failed = 0, {}
         for i in range(0, len(items), 25):
             reqs = []
             for it in items[i:i + 25]:
@@ -775,8 +859,13 @@ class EBay(Connector):
                     r["offers"] = [{"offerId": it["offer_id"], "availableQuantity": int(it["quantity"]),
                                     **({"price": {"value": f"{float(it['price']):.2f}", "currency": "USD"}} if it.get("price") else {})}]
                 reqs.append(r)
-            _req("POST", self.API + "/sell/inventory/v1/bulk_update_price_quantity", self._h(), {"requests": reqs})
+            r = _req("POST", self.API + "/sell/inventory/v1/bulk_update_price_quantity", self._h(), {"requests": reqs}) or {}
+            for x in r.get("responses") or []:               # 200/207 even when some were refused: each has its own status
+                if int(x.get("statusCode") or 200) >= 400:
+                    failed[x.get("sku") or x.get("offerId")] = "; ".join(str(y.get("message")) for y in x.get("errors") or []) or "refused"
             done += len(reqs)
+        if failed:
+            raise Refused(failed)
         return done
 
     def ensure_location(self, sup):
@@ -825,31 +914,32 @@ class EBay(Connector):
         return cache[days]
 
     def list_by_upc(self, sku, upc, title, price, quantity, image=None, description="", location_key=None,
-                    fulfillment_policy=None):
+                    fulfillment_policy=None, brand=""):
         """A restock match on eBay: inventory item by UPC (eBay fills catalog details), offer, publish.
         image: only the distributor's own (with no image eBay's catalog photo for that UPC is used)."""
         h = self._h()
-        prod = {"title": title[:80], "upc": [str(upc)], "description": (description or title)[:4000]}
+        cat = self._category(title)
+        prod = {"title": title[:80], "upc": [str(upc)], "description": (description or title)[:4000],
+                "aspects": self._aspects(cat, title, description, brand)}
         if image:
             prod["imageUrls"] = [image]
         _req("PUT", self.API + f"/sell/inventory/v1/inventory_item/{urllib.parse.quote(sku)}", h, {
             "availability": {"shipToLocationAvailability": {"quantity": int(quantity)}}, "condition": "NEW", "product": prod})
-        cat = _req("GET", self.API + "/commerce/taxonomy/v1/category_tree/0/get_category_suggestions?q="
-                   + urllib.parse.quote(title[:60]), h).get("categorySuggestions", [{}])[0].get("category", {}).get("categoryId")
-        offer = _req("POST", self.API + "/sell/inventory/v1/offer", h, {
+        oid = self._offer({
             "sku": sku, "marketplaceId": "EBAY_US", "format": "FIXED_PRICE", "availableQuantity": int(quantity), "categoryId": cat,
             "merchantLocationKey": location_key or config.secret("EBAY_LOCATION_KEY"),
             "listingPolicies": {"fulfillmentPolicyId": fulfillment_policy or config.secret("EBAY_FULFILLMENT_POLICY"),
                                 "paymentPolicyId": config.secret("EBAY_PAYMENT_POLICY"), "returnPolicyId": config.secret("EBAY_RETURN_POLICY")},
             "pricingSummary": {"price": {"value": f"{float(price):.2f}", "currency": "USD"}}})
-        pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{offer['offerId']}/publish", h, {})
-        return {"offer_id": offer["offerId"], "listing_id": pub.get("listingId")}
+        pub = _req("POST", self.API + f"/sell/inventory/v1/offer/{oid}/publish", h, {})
+        return {"offer_id": oid, "listing_id": pub.get("listingId")}
 
     def sales_since(self, iso_ts, max_pages=50):
+        # by last change, not creation: an order paid hours later is seen when the payment clears
         orders, off = [], 0
         for _ in range(max_pages):
             r = _req("GET", self.API + f"/sell/fulfillment/v1/order?limit=200&offset={off}&filter="
-                     + urllib.parse.quote(f"creationdate:[{iso_ts}..]"), self._h())
+                     + urllib.parse.quote(f"lastmodifieddate:[{iso_ts}..]"), self._h())
             orders += r.get("orders", [])
             off += 200
             if off >= int(r.get("total", 0) or 0):
@@ -898,7 +988,7 @@ class AmazonSP(Connector):
     def create_offer(self, sku, asin, price, quantity=5, product_type="PRODUCT", lead_days=None):
         """Sell on an existing Amazon product page (offer only, matched by ASIN)."""
         body = {"productType": product_type, "requirements": "LISTING_OFFER_ONLY", "attributes": {
-            "condition_type": [{"value": "new_new"}],
+            "condition_type": [{"value": "new_new", "marketplace_id": self.MKT}],
             "merchant_suggested_asin": [{"value": asin, "marketplace_id": self.MKT}],
             "purchasable_offer": [{"currency": "USD", "marketplace_id": self.MKT,
                                    "our_price": [{"schedule": [{"value_with_tax": round(float(price), 2)}]}]}],
@@ -933,73 +1023,96 @@ class AmazonSP(Connector):
         if price:
             patches.append({"op": "replace", "path": "/attributes/purchasable_offer", "value": [{"currency": "USD",
                             "marketplace_id": self.MKT, "our_price": [{"schedule": [{"value_with_tax": round(float(price), 2)}]}]}]})
-        return _req("PATCH", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
-                    f"?marketplaceIds={self.MKT}", self._h(), {"productType": "PRODUCT", "patches": patches})
+        r = _req("PATCH", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
+                 f"?marketplaceIds={self.MKT}", self._h(), {"productType": "PRODUCT", "patches": patches}) or {}
+        if str(r.get("status") or "").upper() == "INVALID":            # answered 200, but nothing was changed
+            raise Refused({sku: "; ".join(str(i.get("message")) for i in r.get("issues") or []) or "Amazon refused the update"})
+        return r
+
+    def live_state(self, sku):
+        """Is the accepted offer really buyable? -> ("ok" | "wait" | "problem", why)."""
+        r = _req("GET", self.API + f"/listings/2021-08-01/items/{config.secret('AMAZON_SELLER_ID')}/{urllib.parse.quote(sku)}"
+                 f"?marketplaceIds={self.MKT}&includedData=summaries,issues", self._h()) or {}
+        if "BUYABLE" in ((r.get("summaries") or [{}])[0].get("status") or []):
+            return "ok", ""
+        why = "; ".join(str(i.get("message")) for i in r.get("issues") or [] if i.get("severity") == "ERROR")
+        return ("problem", why) if why else ("wait", "not buyable yet")
+
+    # Orders API v2026-01-01 (Amazon removes the v0 order calls on 2027-03-27): items, prices and addresses in one call.
+    # Amazon allows about 20 searches an hour, so sales are searched at most every 25 minutes.
+    def _search(self, max_pages=20, **params):
+        out, tok = [], None
+        for _ in range(max_pages):
+            q = dict(params, marketplaceIds=self.MKT, fulfilledBy="MERCHANT", maxResultsPerPage=100,
+                     includedData="RECIPIENT,PROCEEDS,FULFILLMENT,CANCELLATION", **({"paginationToken": tok} if tok else {}))
+            try:
+                r = _req("GET", self.API + "/orders/2026-01-01/orders?" + urllib.parse.urlencode(q, safe=",:"), self._h()) or {}
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and out:
+                    break                         # what we have is kept; the rest comes with the next pass
+                raise
+            out += r.get("orders") or []
+            tok = (r.get("pagination") or {}).get("nextToken")
+            if not tok:
+                break
+        return out
+
+    @staticmethod
+    def _line_total(it):
+        """What the buyer paid for this line's goods (no tax, no shipping)."""
+        for b in (it.get("proceeds") or {}).get("breakdowns") or []:
+            if b.get("type") == "ITEM":
+                return float((b.get("subtotal") or {}).get("amount") or 0)
+        unit = (((it.get("product") or {}).get("price") or {}).get("unitPrice") or {}).get("amount") or 0
+        return round(float(unit) * int(it.get("quantityOrdered") or 1), 2)
 
     def open_orders(self, since_iso, max_pages=20, known=None):
-        """Unshipped orders with their items; the ship-to address comes with a restricted-data token (Amazon's rule).
-        known: {order_id: [line ids]} already saved. Those aren't fetched again (Amazon's per-order calls are tightly
-        rate-limited); a saved one that is now cancelled comes back as cancelled lines from the saved ids."""
-        known = known or {}
-        out, nxt = [], None
-        for _ in range(max_pages):
-            url = (self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&OrderStatuses=Unshipped,PartiallyShipped,Canceled"
-                   f"&CreatedAfter={urllib.parse.quote(since_iso)}" + (f"&NextToken={urllib.parse.quote(nxt)}" if nxt else ""))
-            pay = _req("GET", url, self._h()).get("payload") or {}
-            for o in pay.get("Orders", []):
-                oid = o.get("AmazonOrderId")
-                if o.get("FulfillmentChannel") == "AFN":
-                    continue                     # Amazon ships these itself
-                cancelled = o.get("OrderStatus") == "Canceled"
-                if oid in known:                 # saved already: just its lines (cancelled, or still unshipped)
-                    out += [{"channel": "amazon", "order_id": oid, "line_id": li, "cancelled": cancelled} for li in known[oid]]
-                    continue
-                addr = {}
-                if not cancelled:
-                    rdt = _req("POST", self.API + "/tokens/2021-03-01/restrictedDataToken", self._h(), {"restrictedResources": [
-                        {"method": "GET", "path": f"/orders/v0/orders/{oid}/address"}]}).get("restrictedDataToken")
-                    addr = (_req("GET", self.API + f"/orders/v0/orders/{oid}/address", {"x-amz-access-token": rdt, "Accept": "application/json"})
-                            .get("payload") or {}).get("ShippingAddress") or {}
-                items = (_req("GET", self.API + f"/orders/v0/orders/{oid}/orderItems", self._h()).get("payload") or {}).get("OrderItems", [])
-                for it in items:
-                    left = int(it.get("QuantityOrdered", 1) or 0) - int(it.get("QuantityShipped", 0) or 0)
-                    if left <= 0 and not cancelled:
-                        continue                 # this item already shipped
-                    out.append({"channel": "amazon", "order_id": oid, "line_id": it.get("OrderItemId"), "sku": it.get("SellerSKU"),
-                                "cancelled": cancelled, "title": it.get("Title", ""), "qty": max(1, left),
-                                "price": float((it.get("ItemPrice") or {}).get("Amount", 0)), "ship_by": o.get("LatestShipDate"),
-                                "method": o.get("ShipmentServiceLevelCategory", "Standard"),
-                                "ship_to": {"name": addr.get("Name"), "address1": addr.get("AddressLine1"), "address2": addr.get("AddressLine2"),
-                                            "city": addr.get("City"), "state": addr.get("StateOrRegion"), "zip": addr.get("PostalCode"),
-                                            "country": addr.get("CountryCode") or "US", "phone": addr.get("Phone")}})
-            nxt = pay.get("NextToken")
-            if not nxt:
-                break
+        """Our unshipped orders with their items and ship-to address, and cancelled ones (whole or single items)."""
+        out = []
+        for o in self._search(max_pages, createdAfter=since_iso, fulfillmentStatuses="UNSHIPPED,PARTIALLY_SHIPPED,CANCELLED"):
+            f = o.get("fulfillment") or {}
+            ad = (o.get("recipient") or {}).get("deliveryAddress") or {}
+            for it in o.get("orderItems") or []:
+                p, fi, cx = it.get("product") or {}, it.get("fulfillment") or {}, it.get("cancellation") or {}
+                cancelled = f.get("fulfillmentStatus") == "CANCELLED" or bool(cx.get("cancellationExecution"))
+                left = int(fi["quantityUnfulfilled"] if fi.get("quantityUnfulfilled") is not None else it.get("quantityOrdered") or 1)
+                if left <= 0 and not cancelled:
+                    continue                     # this item already shipped
+                asked = (cx.get("cancellationRequest") or {}).get("requester") == "BUYER"
+                out.append({"channel": "amazon", "order_id": o.get("orderId"), "line_id": it.get("orderItemId"), "sku": p.get("sellerSku"),
+                            "cancelled": cancelled, "cancel_requested": asked and not cancelled, "title": p.get("title") or "", "qty": max(1, left),
+                            "price": self._line_total(it), "ship_by": (f.get("shipByWindow") or {}).get("latestDateTime"),
+                            "method": str(f.get("fulfillmentServiceLevel") or "Standard").capitalize(),
+                            "ship_to": {"name": ad.get("name"), "address1": ad.get("addressLine1"), "address2": ad.get("addressLine2"),
+                                        "city": ad.get("city"), "state": ad.get("stateOrRegion"), "zip": ad.get("postalCode"),
+                                        "country": ad.get("countryCode") or "US", "phone": ad.get("phone")}})
         return out
 
     def ship(self, order_id, line_ids, carrier, tracking, qty_by_line=None, **_):
         import time as _t
         return _req("POST", self.API + f"/orders/v0/orders/{order_id}/shipmentConfirmation", self._h(), {
             "marketplaceId": self.MKT, "packageDetail": {
+                **({} if carrier in AMAZON_CARRIERS else {"carrierName": carrier}),
                 "packageReferenceId": str(int(__import__("hashlib").md5(str(tracking).encode()).hexdigest()[:8], 16) % 10**8 + 1),
-                "carrierCode": carrier, "trackingNumber": tracking,
+                "carrierCode": carrier if carrier in AMAZON_CARRIERS else "Other", "trackingNumber": tracking,
             "shipDate": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime()),
             "orderItems": [{"orderItemId": l, "quantity": int((qty_by_line or {}).get(l, 1))} for l in line_ids]}})
 
-    def sales_since(self, iso_ts, max_pages=50):
-        orders, nxt = [], None
-        for _ in range(max_pages):
-            r = _req("GET", self.API + f"/orders/v0/orders?MarketplaceIds={self.MKT}&CreatedAfter={urllib.parse.quote(iso_ts)}"
-                     + (f"&NextToken={urllib.parse.quote(nxt)}" if nxt else ""), self._h())
-            pay = r.get("payload") or {}
-            orders += pay.get("Orders", [])
-            nxt = pay.get("NextToken")
-            if not nxt:
-                break
-        return [{"id": o.get("AmazonOrderId"), "title": "", "qty": int(o.get("NumberOfItemsShipped", 0) or 0) +
-                 int(o.get("NumberOfItemsUnshipped", 0) or 0) or 1,
-                 "amount": float((o.get("OrderTotal") or {}).get("Amount", 0))}
-                for o in orders if o.get("OrderStatus") != "Canceled"]
+    def sales_since(self, iso_ts, max_pages=10):
+        """Paid orders changed since then (a pending one is seen once it's paid), at the item price."""
+        import time as _t
+        at, rows = self.__dict__.get("_sales") or (0, [])
+        if _t.time() - at < 25 * 60:
+            return rows                          # sales_sync asks with an hour of overlap, so nothing is missed
+        rows = []
+        for o in self._search(max_pages, lastUpdatedAfter=iso_ts, fulfillmentStatuses="UNSHIPPED,PARTIALLY_SHIPPED,SHIPPED"):
+            its = [i for i in o.get("orderItems") or [] if not (i.get("cancellation") or {}).get("cancellationExecution")]
+            if its:
+                per = {i.get("orderItemId"): self._line_total(i) for i in its}
+                rows.append({"id": o.get("orderId"), "title": (its[0].get("product") or {}).get("title") or "",
+                             "qty": sum(int(i.get("quantityOrdered") or 1) for i in its), "amount": round(sum(per.values()), 2), "lines": per})
+        self._sales = (_t.time(), rows)
+        return rows
 
 
 ALL = [Shopify(), Etsy(), Gumroad(), Printify(), MetaAds(), TikTokAds(), PinterestAds(), Amazon(), EBayPartner(), ClickBank(), CJDropship(), Walmart(), EBay(), AmazonSP(), MetaCatalog()]

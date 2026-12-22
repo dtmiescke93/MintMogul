@@ -284,10 +284,8 @@ def test_amazon_orders_already_saved_are_not_fetched_again(monkeypatch):
 
     def req(method, url, *a, **k):
         calls.append(url)
-        if "/orders/v0/orders?" in url:
-            return {"payload": {"Orders": [{"AmazonOrderId": "A1", "OrderStatus": "Unshipped"},
-                                           {"AmazonOrderId": "A2", "OrderStatus": "Canceled"}]}}
-        return {"payload": {}}
+        return {"orders": [{"orderId": "A1", "fulfillment": {"fulfillmentStatus": "UNSHIPPED"}, "orderItems": [{"orderItemId": "i1", "quantityOrdered": 1, "product": {}}]},
+                       {"orderId": "A2", "fulfillment": {"fulfillmentStatus": "CANCELLED"}, "orderItems": [{"orderItemId": "i2", "quantityOrdered": 1, "product": {}}]}]}
     monkeypatch.setattr(connectors, "_req", req)
     az = connectors.AmazonSP.__new__(connectors.AmazonSP)
     monkeypatch.setattr(az, "_h", lambda: {}, raising=False)
@@ -436,8 +434,8 @@ def test_handled_refuses_cancelled_lines_and_lines_being_placed(tmp_path):
 
 def test_saved_amazon_orders_still_come_back_so_unshipped_ones_are_rechecked(monkeypatch):
     from midas import connectors
-    monkeypatch.setattr(connectors, "_req", lambda m, url, *a, **k: {"payload": {"Orders": [
-        {"AmazonOrderId": "A1", "OrderStatus": "Unshipped"}]}} if "/orders/v0/orders?" in url else {"payload": {}})
+    monkeypatch.setattr(connectors, "_req", lambda m, url, *a, **k: {"orders": [{"orderId": "A1", "fulfillment": {
+        "fulfillmentStatus": "UNSHIPPED"}, "orderItems": [{"orderItemId": "i1", "quantityOrdered": 1, "product": {}}]}]})
     az = connectors.AmazonSP.__new__(connectors.AmazonSP)
     monkeypatch.setattr(az, "_h", lambda: {}, raising=False)
     out = az.open_orders("2026-12-01T00:00:00Z", known={"A1": ["i1"]})

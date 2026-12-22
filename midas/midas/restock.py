@@ -693,6 +693,50 @@ def verify(db, wm=None):
     return {"accepted": ok, "rejected": bad}
 
 
+LIVE_EVERY = 6 * 3600
+
+
+def confirm_live(db, stores=None, force=False, limit=60):
+    """Accepted isn't live: a store can take an offer and then not show it (missing data, a rule, an account limit).
+    Every listed offer is read back from Walmart and Amazon until it's live, then daily; a problem is told once, and an
+    approval rule becomes an approval request. (eBay publishes at once or refuses, so its answer is already final.)"""
+    from . import approvals, connectors, stock
+    from .doctor import _task
+    now, found = time.time(), {}
+    todo = []
+    for t in sorted(db.get_setting("restock_targets") or [], key=lambda t: t.get("live_ts") or 0):
+        lv = t.get("live") or {}
+        chans = [c for c in stock._channels(t) if c != "ebay"]
+        wait = 86400 if chans and all(lv.get(c) == "ok" for c in chans) else LIVE_EVERY
+        if chans and (force or now - (t.get("live_ts") or 0) > wait) and now - (t.get("listed_ts") or 0) > (0 if stores or force else 3600):
+            todo.append((t, chans))
+    for t, chans in todo[:limit]:
+        for ch in chans:
+            c = (stores or {}).get(ch) or connectors.get({"walmart": "walmart", "amazon": "amazon_sp"}[ch])
+            if not (c and c.configured() and hasattr(c, "live_state")):
+                continue
+            try:
+                st, why = c.live_state(t.get("sku") or f"rs-{t['upc']}")
+            except Exception as e:  # noqa: BLE001
+                db.log("info", "restock", f"live check of {t['title'][:40]} on {ch}: {str(e)[:120]}")
+                continue
+            found.setdefault(str(t["upc"]), {})[ch] = "ok" if st == "ok" else (why or st)[:200]
+            if st == "problem":
+                if approvals.is_needed(why):
+                    approvals.request(db, ch, t, why)
+                else:
+                    _task(db, f"live:{ch}:{t['upc']}", f"{approvals.LABEL[ch]} accepted {t['title'][:45]} but isn't showing it: {why[:80]}", "listing")
+    if found:
+        def put(ts):
+            for t in ts:
+                if str(t.get("upc")) in found:
+                    t["live"] = {**(t.get("live") or {}), **found[str(t["upc"])]}
+                    t["live_ts"] = now
+        stock.with_targets(db, put)
+        approvals.flush(db)
+    return {"checked": len(found), "problems": sum(1 for v in found.values() for x in v.values() if x != "ok")}
+
+
 def _share(db, t, new):
     """What a store that's about to list this item may show: its part of the split, never the whole stock."""
     from . import stock
@@ -750,7 +794,8 @@ def cross_list(db, limit=50, eb=None, am=None):
                         raise RuntimeError("add the distributor's ships-from city, state and ZIP (eBay's item location rule)")
                     pol = eb.policy_for_handling(handling(db, t)) if hasattr(eb, "policy_for_handling") else None
                     r = eb.list_by_upc(t["sku"], t["upc"], fit_title(ti), t["price"], _share(db, t, "ebay"),
-                                       t.get("supplier_image") or None, de, location_key=loc, fulfillment_policy=pol)
+                                       t.get("supplier_image") or None, de, location_key=loc, fulfillment_policy=pol,
+                                       brand=t.get("brand") or "")
                     t.update(ebay_offer=r["offer_id"], ebay_listing=r.get("listing_id"), ebay_error=None)
                     done["ebay"] += 1
                 except Exception as e:  # noqa: BLE001

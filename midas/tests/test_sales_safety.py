@@ -116,7 +116,7 @@ def test_an_upload_that_already_went_through_counts_as_done(tmp_path):
 
 def test_stores_only_hand_over_paid_open_unshipped_units(monkeypatch):
     def fake(method, url, h=None, body=None, **k):
-        if "sell/fulfillment" in url and "creationdate" not in url:
+        if "sell/fulfillment" in url and "lastmodifieddate" not in url:
             return {"total": 3, "orders": [
                 {"orderId": "E1", "orderPaymentStatus": "PENDING", "lineItems": [{"lineItemId": "a", "quantity": 1}]},
                 {"orderId": "E2", "orderPaymentStatus": "PAID", "cancelStatus": {"cancelState": "CANCEL_REQUESTED"},
@@ -124,7 +124,7 @@ def test_stores_only_hand_over_paid_open_unshipped_units(monkeypatch):
                 {"orderId": "E3", "orderPaymentStatus": "PAID", "lineItems": [
                     {"lineItemId": "c", "quantity": 2, "lineItemFulfillmentStatus": "FULFILLED"},
                     {"lineItemId": "d", "quantity": 1}]}]}
-        if "creationdate" in url:
+        if "lastmodifieddate" in url:
             return {"total": 2, "orders": [{"orderId": "E1", "orderPaymentStatus": "PENDING"},
                                            {"orderId": "E3", "orderPaymentStatus": "PAID", "pricingSummary": {"priceSubtotal": {"value": "20"}},
                                             "lineItems": [{"title": "x", "quantity": 1}]}]}

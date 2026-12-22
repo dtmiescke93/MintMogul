@@ -305,6 +305,7 @@ class Engine:
                 from . import restock
                 g("restock_sync", restock.sync, db)
                 g("restock_verify", restock.verify, db)       # Walmart accepted the offer? (a feed can still fail)
+                g("confirm_live", restock.confirm_live, db)   # accepted isn't live: read back what the stores really show
                 g("cross_list", restock.cross_list, db)       # accepted matches also go on eBay + Amazon
             # orders, stock and the self-check run on their own thread (sales_pass), never waiting behind this cycle
             from . import research_teams

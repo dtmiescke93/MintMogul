@@ -403,6 +403,8 @@ def _place_one(db, o, src, http=None, mail=None):
             ok, detail = send(conf["order_email"], f"Purchase order {ref} - blind ship", _po_text(o, src, ref, ship))
         except Exception as e:  # noqa: BLE001
             raise Unsure(f"email {type(e).__name__}: {str(e)[:100]}")
+        if not ok and re.search(r"timed? ?out|reset by|closed|disconnect|incomplete ?read|HTTP Error 5\d\d|broken pipe", str(detail), re.I):
+            raise Unsure(f"email: {str(detail)[:100]}")      # it may have gone out before the connection dropped
         return (True, ref) if ok else (False, f"email not sent: {str(detail)[:120]}")
     return False, f"{src['supplier']} has no order_url or order_email in Settings > Suppliers"
 

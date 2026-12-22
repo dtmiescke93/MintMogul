@@ -413,6 +413,12 @@ def _push(db, upcs, stores, force):
                 _saved(db, p["upc"], "ebay", q, now, "")
                 res["raised" if up else "lowered"] += 1
         except Exception as e:  # noqa: BLE001
+            bad = getattr(e, "failed", None)           # eBay names the ones it refused; the others went through
+            good = [(u, p, q) for u, p, q in ebay_rows if bad is not None and p["sku"] not in bad]
+            for up, p, q in good:
+                _saved(db, p["upc"], "ebay", q, now, "")
+                res["raised" if up else "lowered"] += 1
+            ebay_rows = [x for x in ebay_rows if x not in good]
             for _, p, q in ebay_rows:
                 _saved(db, p["upc"], "ebay", (have.get((p["upc"], "ebay")) or {}).get("qty"), now, str(e)[:150])
             res["failed"] += len(ebay_rows)
